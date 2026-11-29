@@ -51,7 +51,7 @@ function layoutVars() {
   // (1.1.28) Кнопки справа вгорі (налаштування, тип карти, звук, у рейсі — пошук) не повинні діставати до стовпчика над повзунком
   // («Моє місце», ±100 без GPS). Не вміщаються стовпчиком — звук (і пошук) стають ліворуч, другим рядком (rail-tight).
   // (1.1.35, Діма: «налаштування, карта і звук — в один стовпчик, якщо можливо») Один стовпчик тримаємо, доки можна:
-  //  • уміщається й тоді, коли над повзунком стоять ±100 і «Моє місце» (146 px), — таким стовпчик і є завжди, зникнення GPS його не смикає;
+  //  • уміщається й тоді, коли над повзунком стоять ±100 і «Моє місце» (182 px; до п. 14 — 146), — таким стовпчик і є завжди, зникнення GPS його не смикає;
   //  • не вміщається звичайним — кнопки стають трохи меншими й щільніше (48…42 px, rail-compact);
   //  • і так ні — з GPS під кнопками лишаємо місце тільки для «Мого місця» (воно з'являється, коли карту зсунули), ±100 там немає;
   //    без GPS — звук і пошук ліворуч, другим стовпчиком: сім кнопок одна над одною на невисокому екрані не стануть;
@@ -63,7 +63,7 @@ function layoutVars() {
       if (getComputedStyle(rail).flexDirection === 'column' && rr.height > 0 && zr.bottom > 0 && same && n > 1) {
         const dr = z.classList.contains('dr'), room = keep => zr.bottom - keep - 10 - rr.top;
         const fit = h => [[50, 10], [48, 8], [46, 7], [44, 6], [42, 6]].find(([d, g]) => n * d + (n - 1) * g <= h);
-        const f = fit(room(Math.max(146, dr ? zr.height : 0))) || (dr ? null : fit(room(50)));
+        const f = fit(room(Math.max(182, dr ? zr.height : 0))) || (dr ? null : fit(room(50)));   // (п. 14) 182 = ±100 по 56 px + проміжки 10 + «Моє місце»
         if (!f) B.classList.add('rail-tight');
         else if (f[0] < 50) { B.classList.add('rail-compact'); rail.style.setProperty('--rbs', f[0] + 'px'); rail.style.setProperty('--rbg', f[1] + 'px'); rail.style.setProperty('--rbk', (f[0] / 50).toFixed(2)); } } } }
   tiltFit();
@@ -1882,7 +1882,7 @@ export function initUI() {
   bus.on('hazards', () => refresh('trip'));
   bus.on('view', railState);
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
-  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => openPanel('feed')); });
+  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => openPanel('feed'), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним
@@ -1910,8 +1910,8 @@ export function initUI() {
     if (d.reason === 'manual') return;
     if (d.reason === 'spoof') { say(t('voiceSpoof'), { urgent: true }); return; }
     const c = nextCp();
-    if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps')); }
-    else if (g.active && pos.onRoute) { say(t('voiceLostRoute'), { urgent: true }); toast(t('lostRouteToast'), 'yellow', 10000, () => openPanel('gps')); }
+    if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps'), { reply: false, head: true }); }
+    else if (g.active && pos.onRoute) { say(t('voiceLostRoute'), { urgent: true }); toast(t('lostRouteToast'), 'yellow', 10000, () => openPanel('gps'), { reply: false, head: true }); }
     else say(t('voiceLost'), { urgent: true });
   });
   // Контрольний поворот пройдено: тихий «дзинь» завжди; плашка — коли позначку довелось підтягнути чи вона довго чекала

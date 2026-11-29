@@ -2297,8 +2297,9 @@ if (run('18')) try {
   await sleep(3500);
   const lost = await app(page, () => ({ spoken: window.__spoken.slice(), toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '), mode: window.__app.nav.pos.mode, acc: window.__app.nav.pos.acc,
     accN: (s => { const d = s.serialize ? s.serialize().data : s._data; return d && d.features ? d.features.length : -1; })(window.__app.map.map.getSource('acc')), z: window.__app.map.map.getZoom(), spd: window.__app.nav.pos.spd }));
-  ok('водієві пояснено: «нічого страшного», рейс той самий, звірю місце на повороті через …', lost.spoken.some(s => /Нічого страшного/.test(s) && /звірю місце/.test(s) && /Через \d+ (метрів|кілометр)/.test(s)), JSON.stringify(lost.spoken));
-  ok('…і плашка: без перебудови, найближчий поворот і що це за поворот', /без перебудови/.test(lost.toasts) && /найближчий через .* — різкий поворот ліворуч/.test(lost.toasts), lost.toasts.slice(0, 220));
+  // (п. 16, 29.11) коротко: голосом одне речення, на екрані — жирний заголовок і один рядок про найближчий поворот
+  ok('водієві пояснено одним реченням: рейс той самий, звірю місце на повороті через …', lost.spoken.some(s => /тим самим рейсом/.test(s) && /звірю місце на повороті через \d+ (метрів|кілометр)/.test(s) && s.length < 90), JSON.stringify(lost.spoken));
+  ok('…і плашка: заголовок «GPS втрачено — рейс той самий» і рядок «Звірю на повороті через …»', /GPS втрачено — рейс той самий/.test(lost.toasts) && /Звірю на повороті через [\d,]+\s?(км|м)/.test(lost.toasts), lost.toasts.slice(0, 220));
   const cpd = await cpN();
   ok('без GPS на карті — контрольні повороти попереду (на цьому рейсі всі різкі — бордові)', cpd.length >= 3 && cpd.every(c => c === 'red'), JSON.stringify(cpd));
   ok('без GPS масштаб той самий, що з GPS — не віддаляємо карту', lost.z > 15 && Math.abs(lost.z - zG) < 0.6, JSON.stringify({ zG, zD: lost.z, acc: lost.acc, spd: lost.spd }));

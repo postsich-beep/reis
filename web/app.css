@@ -114,8 +114,8 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--green)}
 .chip.weak i{background:var(--yellow)} .chip.lost{background:var(--red);color:#fff} .chip.lost i{background:#fff} .chip.none i{background:var(--line)}
 #bAcceptGps{display:block;width:calc(100% - 20px);margin-inline:10px;min-height:44px;border-radius:12px;background:var(--amber);color:var(--amber-ink);font-weight:600;padding:6px 10px;margin-bottom:6px}
-.nudge{flex:none;display:flex;flex-direction:column;gap:6px}
-.nudge button{width:88px;height:40px;border-radius:999px;border:2px solid var(--ink-2);background:var(--panel);color:var(--ink);display:flex;align-items:center;justify-content:center;gap:4px;font:800 20px/1 var(--f-num)}
+.nudge{flex:none;display:flex;flex-direction:column;gap:10px}
+.nudge button{width:88px;height:56px;border-radius:999px;border:2px solid var(--ink-2);background:var(--panel);color:var(--ink);display:flex;align-items:center;justify-content:center;gap:4px;font:800 20px/1 var(--f-num)}
 .nudge button svg{width:18px;height:18px}
 .nudge button:active{background:var(--ink);color:var(--panel);transform:scale(.96)}
 #tabs{display:grid;grid-template-columns:1fr var(--r) 1fr 1fr;align-items:center;padding:7px 0 calc(var(--sb) + 6px)}
@@ -251,6 +251,9 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 .toast{white-space:pre-line;pointer-events:auto;background:var(--panel);color:var(--ink);border-radius:12px;box-shadow:var(--shadow);padding:5px 10px 5px 15px;position:relative;overflow:hidden;font-size:15px;line-height:1.2;max-width:calc(100% - 66px);animation:slide .25s ease-out}
 .toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--ink-2)}
 .toast.red::before{background:var(--red)}.toast.yellow::before{background:var(--yellow)}.toast.green::before{background:var(--green)}
+/* (п. 14, 16) у дорозі повідомлення крупніші (18 px); коротке повідомлення — жирний заголовок і один рядок */
+.toast-h{display:block;font-weight:700;font-size:17px;line-height:1.2}
+body.trip-on .toast{font-size:18px;line-height:1.22;padding-top:6px;padding-bottom:6px}
 @keyframes slide{from{transform:translateY(-10px);opacity:0}}
 #pick{position:absolute;left:10px;right:10px;bottom:calc(var(--bh,150px) + 130px);background:var(--panel);border-radius:16px;box-shadow:var(--shadow);padding:10px;z-index:9}
 #pick .row{gap:8px;margin-top:8px}#pick .btn{flex:1;min-height:48px;padding:0 6px}
@@ -273,7 +276,7 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
    Без розмиття: воно перетворює плашку на молочне скло і ховає дороги під нею.
    Текст і значки читаються завдяки ореолу — світлому вдень, темному вночі. */
 :root{
-  --ga:.40; --gs:.76; --gm:.70; --gc:.70;
+  --ga:.40; --gs:.76; --gm:.92; --gc:.70;                /* (п. 14) --gm — плашка маневру: щільна за будь-якої «Прозорості» */
   --glass-rgb:255,255,255; --glass2-rgb:206,214,222; --man-rgb:19,23,28;
   --halo:rgba(255,255,255,.95); --edge:rgba(19,23,28,.14);
   --red-ink:#c5252b;                                   /* червоний ТЕКСТ: удень темніший, уночі світліший — читається на щільному тлі панелі */
@@ -542,7 +545,7 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .man-ico svg{width:36px;height:36px}
 .man-main{display:flex;align-items:center;gap:10px}
 .man-dist{font-size:32px;flex:none}
-.man-text{font-size:15px;line-height:1.2;margin-top:0;flex:1;min-width:0}
+.man-text{font-size:19px;font-weight:600;line-height:1.2;margin-top:0;flex:1;min-width:0}   /* (п. 14) вулиця — крупніше й жирніше (було 15 px звичайним) */
 .man.info .man-main{display:block}
 .man.info .man-dist{font-size:20px}
 .man.info .man-text{font-size:14px;margin-top:2px}
@@ -1030,7 +1033,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 
 /* ---------- 1.1.12: кнопка «Поворот» (без GPS) — над ↑100/↓100 ---------- */
 /* «Поворот» стоїть ЛІВОРУЧ від ±100 на всю їхню висоту (а не третім рядком): нижня плашка не росте й не з'їдає карту */
-.nudge.has-turn{display:grid;grid-template-columns:auto 88px;grid-template-rows:40px 40px;gap:6px}
+.nudge.has-turn{display:grid;grid-template-columns:auto 88px;grid-template-rows:56px 56px;gap:10px;align-items:center}
 .nudge.has-turn .turn-btn{grid-column:1;grid-row:1/span 2}
 .nudge.has-turn #bFwd100{grid-column:2;grid-row:1}.nudge.has-turn #bBack100{grid-column:2;grid-row:2}
 .nudge .turn-btn{width:68px;height:86px;border-radius:20px;flex-direction:column;border-width:3px;gap:4px;font:800 16px/1 var(--f-num);padding:0 2px}
@@ -1332,7 +1335,7 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 .tb-main b{font-size:28px}
 #remain span{font-size:17px;line-height:1.12}
 #tabs{padding:10px 0 calc(var(--sb) + 8px)}
-#tabs button{height:68px;font-size:14px;gap:3px}
+#tabs button{height:68px;font-size:14px;gap:3px;font-weight:600;color:var(--ink)}   /* (п. 14) підписи вкладок — жирніше й темніше */
 #tabs button svg{width:30px;height:30px}
 #tabs .tc{width:40px;height:34px} #tabs .tc svg{width:31px;height:31px}
 #tabs button.main .mc{width:60px;height:60px;margin-top:-20px}
@@ -1371,6 +1374,17 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 .strip[data-level="red"]{background:rgba(229,72,77,max(var(--gc),.9))}
 .strip[data-level="yellow"]{background:rgba(246,189,22,max(var(--gc),.9))}
 .strip[data-level="green"]{background:rgba(47,158,98,max(var(--gc),.9))}
+/* (п. 15, 29.11) ніч без яскравих плям: полоса подій — темна (жовта — темно-бурштинова) зі світлим текстом, знак обмеження швидкості
+   й камери — сіріший, увімкнені плитки швидких налаштувань — темні з бурштиновою рамкою. Червона плашка «низький проїзд» (#hzAlert)
+   уночі лишається яскравою — це попередження. */
+body[data-theme="night"] .strip[data-level="yellow"]{background:rgba(112,78,0,max(var(--gc),.94));color:#ffe6a6}
+body[data-theme="night"] .strip[data-level="yellow"] .strip-dot{background:#ffcf4d}
+body[data-theme="night"] .strip[data-level="red"]{background:rgba(120,22,28,max(var(--gc),.94));color:#ffe0e1}
+body[data-theme="night"] .strip[data-level="green"]{background:rgba(20,78,48,max(var(--gc),.94));color:#d6f3e3}
+body[data-theme="night"] :is(#spdLim,#cam .sign){background:#9aa2ab;color:#0b0d10;border-color:#a8242a}
+body[data-theme="night"] .q-tile.on{background:var(--panel-2);color:var(--ink);box-shadow:inset 0 0 0 2.5px var(--amber)}
+body[data-theme="night"] .q-tile.on .q-s{color:var(--ink-2);opacity:1}
+body[data-theme="night"] .ev-air.on{background:#704e00;color:#ffe6a6}
 /* вузький телефон (360): підписи кнопок трохи менші, щоб «Місця» й «Мітки» не злипались */
 @media (max-width:380px){ #tabbar{--s:56px;--r:74px} #tripbar{--s2:56px} #tabs button{font-size:13px} }
 @media (max-width:340px){
@@ -1422,7 +1436,7 @@ body.pip .maplibregl-ctrl,body.pip .rpq,body.pip .mk-pop{display:none!important}
    • ⓘ (про карту) — у кутку між плашкою й виступом, а не в стовпчику кнопок. */
 #tripbar{display:none!important}                       /* кнопки «без GPS» переїхали в стовпчик справа; тут лишився лише прихований кружечок GPS */
 #tabbar{--s:64px}
-.nudge{gap:6px}
+.nudge{gap:10px}                                       /* (п. 14) ±100 — 56 px заввишки, проміжок 10 */
 body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
 @media (max-width:380px){ #tabbar{--s:64px;--r:68px} }
 @media (max-width:340px){ #tabbar{--s:46px;--r:66px} }
@@ -1582,7 +1596,7 @@ body.rail-compact :is(#bMap,#bSnd,#bSearch){margin-top:var(--rbg,7px)}
 /* трохи ширший планшет (1010…1103 px): «Моє місце» й ±100 уже в правому куті, але «Поворот» ліворуч від ±100 ліг би на виступ повзунка
    (плашка 760 px по центру закінчується за 172 px від краю лише з 1104 px) — тут він стає над ±100 */
 @media (min-width:1010px) and (max-width:1103px) and (min-height:521px){
-  .nudge.has-turn{grid-template-columns:88px;grid-template-rows:auto 40px 40px;justify-items:end}
+  .nudge.has-turn{grid-template-columns:88px;grid-template-rows:auto 56px 56px;justify-items:end}
   .nudge.has-turn .turn-btn{grid-column:1;grid-row:1}
   .nudge.has-turn #bFwd100{grid-column:1;grid-row:2}.nudge.has-turn #bBack100{grid-column:1;grid-row:3}
 }
