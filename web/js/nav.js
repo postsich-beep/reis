@@ -4,6 +4,7 @@ import { RouteTracker } from './drpf.js';
 import { motionHint, startMotion } from './sensors.js';
 import { gyroK, calBusy } from './calib.js';
 import { AccelSpeed } from './accel.js';
+import { busSpeed } from './obd.js';
 
 export const pos = {
   mode: 'none',            // 'none' — ще немає позиції, 'approx' — приблизно (вишки, Wi-Fi), 'gps' — довіряємо GPS, 'dr' — рахуємо самі
@@ -167,7 +168,7 @@ function placeOnRoute(d, accBase, reason) {
 }
 // (1.1.34) Повернення на рейс. Рейс іде, GPS зник, а остання точка лежала збоку від лінії рейсу більше ніж на 45–120 м
 // (АЗС, стоянка, з'їзд, або глушіння вже кидало точки вбік). Раніше позначка йшла «вільним» розрахунком за гіроскопом
-// і на рейс уже не поверталась: «перестав вести, збився, хоча їхали по маршруту» (Діма, 26.11). Рейс задано — водій
+// і на рейс уже не поверталась: «перестав вести, збився, хоча їхали по маршруту» (водій, 26.11). Рейс задано — водій
 // їде ним, тож ставимо позначку на найближче місце рейсу (похибка — скільки було вбік) і ведемо далі по рейсу.
 // Далі від рейсу, ніж REJOIN_MAX, — це справді інша дорога: лишаємо вільний розрахунок, але щоп'ять секунд пробуємо знову,
 // і щойно розрахована точка в межах своєї похибки дійде до рейсу — повертаємо на рейс.
@@ -336,12 +337,47 @@ export function detectTurn(hist, now) {
   let e = a; while (e < n - 1 && Math.abs(y - hist[e].yaw) > 4) e++;
   return { dy: best, ago: (now - (hist[a].t + hist[e].t) / 2) / 1000 };
 }
-function onYaw(yaw) {
+/* ---------- (п. 39, 29.11) модуль у фурі: швидкість із шини і його власний гіроскоп ----------
+   • Швидкість: тахограф (TCO1) чи колеса (CCVS1) — obd.js busSpeed. Тахограф може трохи брехати (шини стерлися, інший розмір) — поправку
+     вчимо, поки є чесний GPS: відношення пройдених метрів за GPS і за шиною (лише на ходу, від 18 км/год; пам'ять — ~10 хв їзди),
+     зберігається в телефоні. Без GPS ця швидкість іде в розрахунок окремим каналом (drpf.js step, busV), «їдемо / стоїмо» — теж із шини
+     (вібрація телефона цього не скаже в заторі), а спідометр показує справжню швидкість, а не оцінку.
+   • Курс: модуль прикручений до фури, його гіроскоп не «крутять у руках» — поки він живий (пакет IMU не старший за 3 с), розрахунок бере курс
+     модуля, а не телефона (без «телефон у руках»: модуль у руки не беруть). Перехід між ними — без стрибка курсу. */
+const BUS_K = { MIN: 0.85, MAX: 1.15, MEM_S: 600, NEED_M: 500, MIN_V: 5, MOD_YAW_MS: 3000 };
+let busK = 1, busKn = 0, busSg = 0, busSb = 0, busKsaved = 0, busKT = 0, modYawT = 0, ySrc = null, yOff = 0, yLast = null;
+try { const b = JSON.parse(localStorage.getItem('reis.busK') || 'null'); if (b && b.k >= BUS_K.MIN && b.k <= BUS_K.MAX) { busK = b.k; busKn = b.n || 0; busSg = busSb = b.m || 0; busSg *= busK; } } catch (_) {}
+/** Швидкість фури з шини зараз: { v (м/с, з поправкою), raw (м/с, як каже шина), src, k } або null. */
+export function busNow(now = Date.now()) {
+  if (S.busUse === false) return null;
+  const b = busSpeed(now); if (!b) return null;
+  const raw = b.kmh / 3.6; return { v: raw * busK, raw, src: b.src, k: busK };
+}
+// поки GPS справжній — вчимо поправку шини (сума метрів GPS / сума метрів шини, давні метри поступово забуваються)
+function busLearn(now, dt) {
+  if (S.busLearn === false || pos.mode !== 'gps' || now - lastFixT > 1500 || now - pos.spoofAt < 120000 || simOn || !(dt > 0) || dt > 3) return;
+  const b = busSpeed(now); if (!b || pos.spd < BUS_K.MIN_V || b.kmh / 3.6 < BUS_K.MIN_V) return;
+  const f = Math.exp(-dt / BUS_K.MEM_S); busSg = busSg * f + pos.spd * dt; busSb = busSb * f + b.kmh / 3.6 * dt;
+  if (busSb >= BUS_K.NEED_M) { busK = clamp(busSg / busSb, BUS_K.MIN, BUS_K.MAX); busKn++; }
+  if (now - busKsaved > 30000 && busSb >= BUS_K.NEED_M) { busKsaved = now; try { localStorage.setItem('reis.busK', JSON.stringify({ k: +busK.toFixed(4), n: busKn, m: Math.round(busSb) })); } catch (_) {} }
+}
+/** Стан для екрана «GPS» і журналу: поправка шини, скільки метрів за нею, чи бере розрахунок курс модуля. */
+export const busState = () => ({ k: +busK.toFixed(4), m: Math.round(busSb), now: busNow(), modYaw: Date.now() - modYawT < BUS_K.MOD_YAW_MS });
+// той самий накопичений курс, хоч від телефона, хоч від модуля: при переході — без стрибка
+function yawFrom(src, raw) { if (src !== ySrc) { yOff = yLast != null ? yLast - raw : 0; ySrc = src; } const y = raw + yOff; yLast = y; return y; }
+function onModSens(p) {
+  if (!p || !Number.isFinite(+p.yaw) || S.modYaw === false) return;
+  modYawT = Date.now(); const y = yawFrom('mod', +p.yaw); yawNow = y; onYaw(y, 'mod');
+}
+const modYawLive = () => Date.now() - modYawT < BUS_K.MOD_YAW_MS;
+// їдемо / стоїмо за шиною: true / false, або null — шини немає
+function busMoving(now = Date.now()) { const b = busNow(now); return b ? b.raw > 0.3 : null; }
+function onYaw(yaw, src = 'phone') {
   const now = Date.now();
-  if (trk) trk.addYaw(now / 1000, yaw, !moving, motionHint());
+  if (trk) trk.addYaw(now / 1000, yaw, !moving, src === 'mod' ? null : motionHint());
   yawHist.push({ t: now, yaw }); while (yawHist.length && now - yawHist[0].t > 45000) yawHist.shift();
   const n = yawHist.length;
-  if (n >= 4 && Math.abs(yaw - yawHist[n - 4].yaw) > 6) { moving = true; stillT = 0; }     // машина крутиться — отже, їде
+  if (n >= 4 && Math.abs(yaw - yawHist[n - 4].yaw) > 6 && !busNow(now)) { moving = true; stillT = 0; }     // машина крутиться — отже, їде (шина скаже точніше)
   if (!moving || now - lastTurnEv < 4000) return;
   const tr = detectTurn(yawHist, now); if (!tr) return;
   lastTurnEv = now; gyroSeen = now; yawHist = [{ t: now, yaw }];
@@ -350,6 +386,7 @@ function onYaw(yaw) {
 // Поточна швидкість розрахунку: водій сказав → чесна швидкість GPS → Wi-Fi; стоїмо — 0.
 function curSpeed() {
   if (manualSpd != null) return manualSpd;
+  { const b = busNow(); if (b) return Math.min(b.v, VMAX() * 1.05); }                    // (п. 39) шина знає швидкість точно
   if (!moving) return 0;
   if (kf.on && pos.mode === 'dr') return kf.v;
   if (vCruise > 0.5) return Math.min(vCruise, VMAX());
@@ -430,6 +467,7 @@ export function speedView() {
   const fresh = apSpd != null && Date.now() - apSpdT < 60000, cap = v => Math.min(v, VMAX()) * 3.6;
   if (pos.mode === 'gps') return { kmh: pos.spd * 3.6, kind: 'gps' };
   if (manualSpd != null) return { kmh: manualSpd * 3.6, kind: manualSpd === 0 ? 'still' : 'manual' };
+  { const b = busNow(); if (b) return b.raw < 0.3 ? { kmh: 0, kind: 'still', bus: true } : { kmh: b.v * 3.6, kind: 'bus' }; }   // (п. 39) справжня швидкість із шини фури
   if (!moving) return { kmh: 0, kind: 'still' };
   if (pos.mode === 'dr' && kf.on) return { kmh: cap(kf.v), kind: kf.src === 'plan' && !kfAcc ? 'plan' : 'est', acc: kfAcc };
   if (pos.mode === 'dr' && vCruise > 0.5) return { kmh: cap(pos.spd), kind: 'est' };
@@ -584,6 +622,8 @@ export function nudge(d) {
 
 function tick() {
   const now = Date.now(), dt = clamp((now - lastTick) / 1000, 0, 300); lastTick = now;
+  busLearn(now, dt);                                                // (п. 39) поправка швидкості шини — поки GPS справжній
+  { const bm = busMoving(now); if (bm != null) { moving = bm; if (!bm) stillT = 6; } }
   if (pos.mode === 'gps' && now - lastFixT > 5000) enterDR('timeout');
   if (pos.mode === 'approx' && route && !simOn) tryLock();
   if (pos.mode !== 'dr') { kf.on = false; return; }          // фільтр живе лише під час розрахунку; наступний старт — з поточного місця
@@ -592,9 +632,9 @@ function tick() {
   if (kf.on && route && pos.onRoute && pos.rd != null && drTracker()) {
     const T = dt + carry; carry = 0;
     const before = trk.est.d;
-    const av = accUse();
-    trk.step(now / 1000, Math.max(T, 0.2), { moving, manualV: manualSpd, proven: now - gyroSeen < 40 * 60000, accV: av });
-    kfAcc = !!(av && av.sig < 2);
+    const av = accUse(), bv = busNow(now);
+    trk.step(now / 1000, Math.max(T, 0.2), { moving, manualV: manualSpd, proven: now - gyroSeen < 40 * 60000, accV: av, busV: bv ? { v: bv.v } : null });
+    kfAcc = !!(av && av.sig < 2) && !bv;
     const e = trk.est;
     kf.d = e.d; kf.v = manualSpd != null ? manualSpd : (moving ? e.v : 0);
     if (trk.o.gate) gateEvents(now); else calibrationCheck(now, before, e);
@@ -650,7 +690,7 @@ function tick() {
 
 // Замок на повороті: що сталося на контрольних точках за цей крок — на екран і в журнал
 const CP_ASK = { next: 'телефон відчув поворот, схожий на наступний', turn: 'телефон відчув поворот, якого тут на рейсі немає', net: 'вишки кажуть, що фура вже далі' };
-const CP_BY = { gyro: 'телефон відчув поворот', button: 'водій натиснув «Поворот»', skip: 'відчули вже наступний поворот', auto: 'без гіроскопа, за швидкістю', net: 'за вишками' };
+const CP_BY = { gyro: 'телефон відчув поворот', button: 'водій натиснув «Поворот»', skip: 'відчули вже наступний поворот', auto: 'без гіроскопа, за швидкістю', net: 'за вишками', pair: 'два відчуті повороти поспіль збіглися з рейсом (бік, кут, відстань)' };
 function cpView() {
   const G = trk && trk.on && trk.o.gate ? trk.g : null, c = G && G.cp;
   return c ? { state: G.state, since: Math.round(G.since * 1000), dist: Math.round(Math.max(0, c.d0 - trk.est.d)), d: c.d, ang: c.ang, cls: c.cls, sgn: c.sgn, prog: G.prog, handled: !!G.handled, alive: !!G.alive, ask: G.ask || null } : null;
@@ -765,9 +805,12 @@ export const accelState = () => acc ? { ...acc.stats(), use: !!accUse(), mode: S
 function onSens(s) {
   if (s.hdg != null) compass = s.hdg;
   if (s.yaw != null) {
-    const y = calYaw(s.yaw); yawNow = y;
-    if (calBusy()) yawHist.length = 0;                   // іде калібрування: телефон крутять у руках — це не повороти фури
-    else onYaw(y);
+    const y = calYaw(s.yaw);
+    if (!modYawLive()) {                                 // (п. 39) курс модуля живий — гіроскоп телефона в розрахунок не йде
+      const yy = yawFrom('phone', y); yawNow = yy;
+      if (calBusy()) yawHist.length = 0;                 // іде калібрування: телефон крутять у руках — це не повороти фури
+      else onYaw(yy);
+    }
   }
   if (s.var == null) { accStep(s, false); return; }
   lastVar = s.var;
@@ -777,7 +820,9 @@ function onSens(s) {
   }
   // поріг «їдемо» — ближче до рівня стоянки (чутливіше удвічі, ніж середнє геометричне); «стоїмо» — лише після 6 с спокою
   const thr = (varStop != null && varMove != null && varMove > 2.5 * varStop) ? varStop * Math.pow(varMove / varStop, 0.3) : 0.002;
-  if (s.var > thr) { moving = true; stillT = 0; } else if (++stillT >= 6) moving = false;
+  const bm = busMoving();
+  if (bm != null) { moving = bm; stillT = bm ? 0 : 6; }   // (п. 39) «їдемо / стоїмо» — з шини фури, а не з вібрації телефона
+  else if (s.var > thr) { moving = true; stillT = 0; } else if (++stillT >= 6) moving = false;
   accStep(s, s.var <= thr);
   // (до 1.1.12 сильну тряску вважали «телефон у руках» і на хвилину глушили гіроскоп — але фуру на бруківці трясе так само.
   //  Тепер «у руках» визначаємо за нахилом телефона — див. sensors.js.)
@@ -804,6 +849,7 @@ export function start() {
   if (timer) return;
   bus.on('gps', onGps);
   bus.on('sens', onSens);
+  bus.on('modSens', onModSens);             // (п. 39) секундна зведена датчика модуля (obd.js, пакет IMU)
   startMotion();
   bus.on('gnss', g => { pos.sats = g; });
   bus.on('gnssq', onGq);
@@ -825,9 +871,11 @@ export function start() {
 }
 export const routeTurns = () => turns.slice();
 // Стенд перевірки ведення без GPS (tests/bench): ті самі обробники, але час і такт задає стенд
-export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); lastTick = Date.now(); }
+export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); lastTick = Date.now(); }
+/** Стенд: забути поправку шини й курс модуля (свіжий телефон). */
+export function busReset() { busK = 1; busKn = 0; busSg = busSb = 0; modYawT = 0; ySrc = null; yOff = 0; yLast = null; }
 export const benchTick = () => tick();
-export const debugState = () => ({ accel: accelState(), yawHist: yawHist.slice(-12), lastVar, lastTurnEv, vCruise, vCruiseT, moving, varStop, varMove, net, compass, yawNow, cand: cand.length, badRun, apSpd, apSpdErr, apSpdT, manualSpd, turns: turns.length, holdSince, gq: { ...gq }, kf: { ...kf, out: kf.out.length }, gyroSeen,
+export const debugState = () => ({ accel: accelState(), bus: busState(), yawHist: yawHist.slice(-12), lastVar, lastTurnEv, vCruise, vCruiseT, moving, varStop, varMove, net, compass, yawNow, cand: cand.length, badRun, apSpd, apSpdErr, apSpdT, manualSpd, turns: turns.length, holdSince, gq: { ...gq }, kf: { ...kf, out: kf.out.length }, gyroSeen,
   pf: trk && trk.on ? { d: Math.round(trk.est.d), v: +trk.est.v.toFixed(1), sig: Math.round(trk.est.sig), bias: +trk.bias.toFixed(3), trust: trk.trust, cps: trk.cps.length, cpi: trk.cpi, gate: trk.o.gate ? { ...cpView(), align: trk.align, off: trk.off == null ? null : Math.round(trk.off) } : null, mMed: trk.mMed == null ? null : +trk.mMed.toFixed(2), tw: (trk.tw || []).length } : null });
 /** Журнал GPS для розбору: усе, що віддав телефон за останні 40 хв, і що з цим зробив застосунок. */
 export function gpsJournal() {

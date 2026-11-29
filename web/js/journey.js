@@ -141,19 +141,35 @@ const K_CUR = 'jrCur', K_PEND = 'jrPend', K_IDX = 'jrIdx', K_PTS = id => 'jr:' +
 let dirty = false, drawT = 0, readyP = Promise.resolve();
 // (1.1.39) Без GPS позначка їде рейсом, але не рівно: її підтягує підтверджений поворот, повертає водій (дотик до повороту, ↓100),
 // вона може забігти вперед. Раніше в шлях ішло «де стояла позначка щоразу», і кожен стрибок лишав на карті пряму сіру риску через
-// квартали, а забіг уперед — пунктир там, де фура ще не їхала (Олексій, 27.11: «розберись з артефактами — сірі пунктири»).
+// квартали, а забіг уперед — пунктир там, де фура ще не їхала (власник, 27.11: «розберись з артефактами — сірі пунктири»).
 // Тепер шлях без GPS — це лінія рейсу від місця, де GPS зник, до місця, де позначка зараз:
 //   • позначка пішла вперед (хоч би й стрибком) — дописуємо дорогою рейсу;
 //   • позначку повернули назад — зайве стираємо;
 //   • позначку переставили деінде (інший рейс, «Я тут» осторонь) — розрив, пряму туди не ведемо.
 // run: { idx — лінія рейсу, rds — відстань уздовж рейсу для кожної точки цього відрізка (вони — останні в шляху) }
-let run = null;
+let run = null, route0 = null;                            // route0 — маршрут, яким ішла поїздка останнім (п. 27: рахуємо перебудови)
 const now = () => Math.round(Date.now() / 1000);
 const pointNow = () => [+pos.lat.toFixed(6), +pos.lon.toFixed(6), now(), Math.max(0, Math.round((pos.spd || 0) * 3.6)), pos.mode === 'gps' ? 0 : 1];
 const changed = force => { const t = Date.now(); if (force || t - drawT >= JR.DRAW_EVERY) { drawT = t; bus.emit('journey', jr); } };
 
+/* ---------- (п. 27, 29.11) план і факт ----------
+   У поїздку пишемо, скільки обіцяв маршрут на старті: час на картці (t), час сервера (srv — як для легковика), сервера з обмежувачем
+   фури (truck) і оцінку за класом доріг із поворотами (cls — навіть коли на картці стояв сервер, бо карта покривала менше 0,9 шляху);
+   на фініші — скільки їхали насправді (fact: усього, у русі, км) і скільки разів маршрут перебудовувався (rr). Через 3–5 рейсів видно,
+   яка оцінка ближча до правди (відкрите питання 0т), — без переписки: у кожної поїздки в «Архіві поїздок» рядок «план · факт». */
+const rnd = x => x == null || !Number.isFinite(+x) ? null : Math.round(+x);
+export function planOf(r) {
+  if (!r || !(r.dist > 0)) return null;
+  const G = r.gate || {}, cls = r.est ? r.time : G.t != null ? G.t + 20 * (G.turns || 0) : null;
+  return { t: rnd(r.time), srv: rnd(r.timeSrv != null ? r.timeSrv : r.time), truck: rnd(r.timeTruck != null ? r.timeTruck : r.time), cls: rnd(cls), src: r.est ? 'class' : 'srv',
+    cov: r.estCov != null ? r.estCov : G.cov != null ? G.cov : null, km: Math.round(r.dist / 100) / 10 };
+}
+/** Факт поїздки зі зведення stats: усього й у русі (с), км; arrived — доїхали до фінішу (а не зупинили рейс посеред дороги). */
+export const factOf = (st, why) => ({ t: rnd(st.dur), moving: rnd(st.moving), km: Math.round((st.dist || 0) / 100) / 10, arrived: why === 'arrived' });
 function begin(trip) {
-  jr.cur = { id: 'j' + Date.now().toString(36), tripId: trip.id, title: tripTitle(trip), a: (trip.a && trip.a.label) || '', b: (trip.b && trip.b.label) || '', t0: now(), sim: !!pos.sim, pts: [] };
+  jr.cur = { id: 'j' + Date.now().toString(36), tripId: trip.id, title: tripTitle(trip), a: (trip.a && trip.a.label) || '', b: (trip.b && trip.b.label) || '', t0: now(), sim: !!pos.sim, pts: [],
+    plan: planOf(g.route || trip.route), rr: 0 };
+  route0 = g.route || null;
   run = null;
   if (pos.lat != null) jr.cur.pts.push(pointNow());         // точка відбуття — звідки рушили, є GPS чи немає
   dirty = true; changed(true);
@@ -218,9 +234,11 @@ function finish(why) {
   if (st.dist < JR.MIN_SAVE_M) { log('info', `пройдений шлях: ${st.dist} м — закороткий, не пропонуємо зберігати`); changed(true); return; }
   const pts = simplify(c.pts);
   if (jr.pending) bus.emit('journeyAuto', savePending());   // на попереднє запитання так і не відповіли — той шлях зберігаємо самі
-  jr.pending = { id: c.id, title: c.title, a: c.a, b: c.b, sim: !!c.sim, why, st: stats(pts), raw: c.pts.length, pts };
+  const fact = factOf(st, why), plan = c.plan || null;
+  jr.pending = { id: c.id, title: c.title, a: c.a, b: c.b, sim: !!c.sim, why, st: stats(pts), raw: c.pts.length, pts, plan, fact, rr: c.rr || 0 };
   db.set('kv', K_PEND, jr.pending);
   log('info', `пройдений шлях: ${st.dist} м, точок ${c.pts.length} → ${pts.length}; чекаємо на відповідь «зберегти?»`);
+  if (plan) log('info', `план і факт: на картці ${Math.round(plan.t / 60)} хв (${plan.src === 'class' ? 'клас доріг' : 'сервер'}; сервер ${Math.round(plan.srv / 60)}, з обмежувачем ${Math.round(plan.truck / 60)}${plan.cls != null ? ', клас доріг ' + Math.round(plan.cls / 60) : ''}) · насправді ${Math.round(fact.t / 60)} хв, у русі ${Math.round(fact.moving / 60)}${c.rr ? ', перебудов ' + c.rr : ''}${fact.arrived ? '' : ', рейс зупинено'}`);
   changed(true); bus.emit('journeyDone', jr.pending);
 }
 async function onTrip() {
@@ -238,7 +256,7 @@ function persist() { if (dirty && jr.cur) { dirty = false; return db.set('kv', K
 export const flush = () => persist();
 
 /* ---------- архів ---------- */
-const meta = p => ({ id: p.id, title: p.title, a: p.a, b: p.b, sim: !!p.sim, why: p.why, ...p.st });
+const meta = p => ({ id: p.id, title: p.title, a: p.a, b: p.b, sim: !!p.sim, why: p.why, ...p.st, plan: p.plan || null, fact: p.fact || null, rr: p.rr || 0 });
 /** Зберегти шлях, що чекає на відповідь. Повертає його зведення. */
 export function savePending() {
   const p = jr.pending; if (!p) return null;
@@ -246,6 +264,7 @@ export function savePending() {
   jr.list = [m, ...jr.list.filter(x => x.id !== m.id)];
   db.set('kv', K_PTS(p.id), p.pts); db.set('kv', K_IDX, jr.list); db.del('kv', K_PEND);
   jr.pending = null; changed(true); bus.emit('journeys', jr);
+  bus.emit('journeySaved', p);                     // (1.1.40) «Безпечний шлях»: виписка проїздів (safe.js)
   return m;
 }
 export function dropPending() { if (!jr.pending) return; jr.pending = null; db.del('kv', K_PEND); changed(true); }
@@ -278,6 +297,8 @@ export function init() {
     jr.ready = true; changed(true); bus.emit('journeys', jr); if (jr.pending) bus.emit('journeyDone', jr.pending);
   }).catch(e => { jr.ready = true; log('warn', 'архів поїздок: ' + e.message); });
   bus.on('trip', onTrip);
+  // (п. 27) маршрут перебудовано посеред поїздки (з'їзд, контрольна точка, новий маршрут) — план зі старту вже не порівнюваний «чисто»
+  bus.on('route', () => { const c = jr.cur; if (c && g.active && g.trip && g.trip.id === c.tripId && g.route && route0 !== g.route) { if (route0) { c.rr = (c.rr || 0) + 1; dirty = true; } route0 = g.route; } });
   bus.on('arrived', () => finish('arrived'));
   bus.on('pos', onPos);
   setInterval(persist, JR.SAVE_EVERY);

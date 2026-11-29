@@ -39,15 +39,15 @@ function listHtml() {
 }
 async function listClick(e) {
   const del = e.target.closest('[data-jdel]');
-  if (del) { const undo = await remove(del.dataset.jdel); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }); return; }
+  if (del) { const undo = await remove(del.dataset.jdel); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }, { reply: true }); return; }   // (п. 16) відповідь на дотик і після await
   const op = e.target.closest('[data-jopen]'); if (op) jvOpen(op.dataset.jopen);
 }
 definePanel('journeys', {
-  title: () => t('jrTitle'), back: 'settings',
+  title: () => t('jrTitle'), back: 'archive', tab: 'trip',          // (п. 20.7) поїздки — поруч з «Архівом рейсів», а не в «Налаштуваннях»
   render(body) { body.innerHTML = listHtml(); body.onclick = listClick; body.oninput = null; body.onfocusin = null; },
   update(body) { body.innerHTML = listHtml(); }
 });
-/** Кнопка в «Налаштуваннях»: «Архів поїздок» із кількістю. */
+/** Кнопка «Архів поїздок» із кількістю — згори в «Архіві рейсів» (п. 20.7; до 1.1.40 — у «Налаштуваннях»). */
 export const journeysBtnHtml = () => `<div class="btns jr-entry"><button class="btn wide" data-act="journeys">${ICON.archive}<span>${t('jrTitle')}</span>${jr.list.length ? `<i>${jr.list.length}</i>` : ''}</button></div>`;
 
 /* ---------- одна поїздка на карті ---------- */
@@ -83,6 +83,12 @@ function chartPick(e) {
   const r = box.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
   select(f * jv.cum[jv.cum.length - 1]);
 }
+// (п. 27) «план · факт»: скільки обіцяв маршрут на старті (і чим рахував — класом доріг чи сервером) і скільки їхали насправді
+function planHtml(m) {
+  const p = m.plan, f = m.fact; if (!p || !f || !(p.t > 0)) return '';
+  const src = p.src === 'class' ? t('jvPlanCls', fmtDur(p.srv)) : p.cls != null ? t('jvPlanSrv', fmtDur(p.cls)) : t('jvPlanSrv0');
+  return `<div class="jv-stops jv-plan"><span>${esc(t('jvPlan', fmtDur(p.t), src, fmtDur(f.t)) + (m.rr ? ' · ' + t('jvPlanRr', m.rr) : '') + (f.arrived ? '' : ' · ' + t('jvPlanStop')))}</span></div>`;
+}
 function html() {
   const m = jv.m, cell = (v, l) => `<div><b>${esc(v)}</b><small>${esc(l)}</small></div>`, share = m.dist > 0 ? Math.round(m.est / m.dist * 100) : 0;
   const B = JR.BUCKETS, lg = [t('jvTo', B[0]), `${B[0]}–${B[1]}`, `${B[1]}–${B[2]}`, `${B[2]}–${B[3]}`, `${B[3]}+`];
@@ -91,6 +97,7 @@ function html() {
     <div class="jv-body">
       <div class="jv-kv">${cell(fmtDist(m.dist), t('jvDist'))}${cell(fmtDur(m.dur), t('jvDur'))}${cell(fmtDur(m.moving), t('jvMoving'))}${cell(kmh(m.avg), t('jvAvg'))}${cell(m.max ? kmh(m.max) : '—', t('jvMax'))}${cell(m.est >= 200 ? `${fmtDist(m.est)} · ${share} %` : t('jvEstNone'), t('jvEst'))}</div>
       <div class="jv-stops"><span>${m.stops ? t('jvStops', m.stops, fmtDur(m.stopS)) : t('jvStopsNone')}</span>${m.est >= 200 ? `<span class="est"><i></i>${t('jvNoGps')}</span>` : ''}</div>
+      ${planHtml(m)}
       ${chartHtml()}
       <div class="jv-read muted" id="jvRead">${t('jvPickHint')}</div>
       <div class="jv-legend" aria-label="${t('jvLegend')}">${lg.map((x, i) => `<span><i style="background:${SPEED_COLORS[i]}"></i>${esc(x)}</span>`).join('')}</div>
@@ -101,7 +108,7 @@ function html() {
 function fit() { const box = $('jv'); if (!box) return; requestAnimationFrame(() => fitJourney(26, box.getBoundingClientRect().height + 30)); }
 /** Відкрити поїздку з архіву на карті. */
 export async function jvOpen(id) {
-  const d = await load(id); if (!d) { toast(t('jvGone'), 'yellow', 5000); return; }
+  const d = await load(id); if (!d) { toast(t('jvGone'), 'yellow', 5000, undefined, { reply: true }); return; }
   if (currentPanel()) closePanel();
   jv.m = d.meta; jv.pts = d.pts; jv.prof = profile(d.pts, 160); jv.cum = cumDist(d.pts); jv.sel = -1; jv.min = false;
   const box = $('jv'); box.innerHTML = html(); box.classList.remove('min'); box.hidden = false; document.body.classList.add('jv-on');
@@ -129,7 +136,7 @@ async function click(e) {
   else if (k === 'fit') fit();
   else if (k === 'min') { jv.min = !jv.min; $('jv').classList.toggle('min', jv.min); b.setAttribute('aria-expanded', String(!jv.min)); }
   else if (k === 'gpx') { const n = exportGpx(jv.m, jv.pts); toast(n ? t('jvGpxSaved', n) : t('jvGpxFail'), n ? 'green' : 'yellow', 6000); }
-  else if (k === 'del') { const undo = await remove(jv.m.id); jvClose(true); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }); }
+  else if (k === 'del') { const undo = await remove(jv.m.id); jvClose(true); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }, { reply: true }); }
   else if (k === 'done') jvClose(true);
 }
 

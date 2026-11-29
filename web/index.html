@@ -2,6 +2,8 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
+<!-- (1.1.40) захист сторінки (CSP) за вимикачем у «Лабораторії»: має виконатись раніше за всі інші стилі й скрипти -->
+<script src="js/csp.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#13171c">
 <meta name="mobile-web-app-capable" content="yes">
@@ -76,7 +78,7 @@
   <div id="updBar" hidden><button id="updGo"></button><button id="updX"></button></div>
   <button id="bAcceptGps" hidden></button>
   <div id="tripbar"><button class="chip none" id="gpsChip"><i></i><span id="gpsText">GPS</span></button></div>
-  <!-- (1.1.24) Нижня плашка — за контуром, який намалював Олексій: посередині низька (лише кнопки), по краях два виступи вгору.
+  <!-- (1.1.24) Нижня плашка — за контуром, який намалював власник: посередині низька (лише кнопки), по краях два виступи вгору.
        Лівий виступ — час прибуття, під ним скільки лишилось (км, хв). Правий — стрілка нахилу карти на всю висоту.
        Кнопки: Події · РЕЙС · Місця · Мітки; «Рейс» стоїть рівно посередині екрана (лівий виступ = одна кнопка + правий виступ).
        «Телефон» (калібрування) — плитка у швидких налаштуваннях (кнопка праворуч угорі). Контур малює ui.js (barShape). -->

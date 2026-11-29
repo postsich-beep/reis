@@ -15,6 +15,7 @@ let NOW = Date.UTC(2026, 10, 23, 8, 0, 0); const realNow = Date.now; Date.now = 
 globalThis.performance = { now: () => NOW };
 const core = await import('../../web/js/core.js');
 const nav = await import('../../web/js/nav.js');
+const obd = await import('../../web/js/obd.js');
 const { AccelSpeed, rotVec } = await import('../../web/js/accel.js');
 const { RouteIndex, bus, S } = core;
 S.truck = { ...S.truck, vmax: 90 };
@@ -177,6 +178,13 @@ export function run(name, o = {}) {
   }
   // скидаємо стан навігатора
   nav.setManualSpeed(null); mem.clear(); if (globalThis.__accWarm) mem.set('reis.acc', globalThis.__accWarm); nav.setRoute(null);
+  // (п. 39) модуль у фурі: o.bus — швидкість із шини (CCVS1 щосекунди) з похибкою o.bus (0,02 = +2 %); BENCH_BUS=0,02 — для всіх сценаріїв.
+  // Поправку шини навігатор учить за GPS сам (перші gpsSec секунд); BENCH_BUSK=off — не вчити (шина бреше на всі 2 %).
+  // o.mod / BENCH_MOD=1 — ще й гіроскоп модуля (прикручений до фури: бачить лише повороти фури, а не те, як крутять телефон)
+  nav.busReset(); obd.st.vals = {}; obd.st.demo = false;
+  const busErr = o.bus != null ? o.bus : process.env.BENCH_BUS ? +process.env.BENCH_BUS : null, useMod = o.mod != null ? !!o.mod : !!process.env.BENCH_MOD;
+  S.busLearn = process.env.BENCH_BUSK !== 'off';
+  const modBias = ((sd * 0.37) % 1 - 0.5) * 0.6 / 60;                                       // дрейф гіроскопа модуля, °/с (до ±0,3°/хв)
   NOW += 3600e3;
   nav.setRoute(new RouteIndex(trip.coords), trip.mans);
   let seed = o.seed || 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) - 0.5;
@@ -222,6 +230,8 @@ export function run(name, o = {}) {
       imu = { a: mvv(Rg, x.a.map((c, i) => c - x.ba[i])).map((c, i) => c + x.ba[i]), w: mvv(Rg, x.w.map((c, i) => c - x.bw[i])).map((c, i) => c + x.bw[i] + wX[i]) };
     }
     const yaw = o.noGyro ? undefined : s.yaw + bias * s.t + gauss() * 0.7 + w + yawOff;
+    if (busErr != null) { const k = Math.round(Math.max(0, s.v * 3.6 * (1 + busErr)) * 256); obd.feed('18FEF100', [0, k & 255, (k >> 8) & 255, 0, 0, 0, 0, 0]); }   // CCVS1: швидкість за колесами
+    if (useMod) bus.emit('modSens', { yaw: s.yaw + modBias * s.t + gauss() * 0.3 + w });        // перестроювання фура робить сама — модуль його теж бачить
     bus.emit('sens', { var: s.v > 0.3 ? 0.08 + Math.abs(gauss()) * 0.02 : 0.0004 + Math.abs(gauss()) * 0.0001, yaw, ...imu });
     if (o.place != null && s.t === gpsUntil + 10) nav.placeAtD(Math.max(0, s.d + o.place));     // стартова помилка (напр. з вишок)
     // (1.1.34) водій торкається на карті контрольного повороту, біля якого фура зараз: перед ним (за 20 м) чи щойно за ним (+30 м)
@@ -251,19 +261,27 @@ export const SCEN = {
   // 1.1.12 — як на справжній дорозі: план удвічі повільніший за водія (Львів: 17 за планом, 42 насправді), GPS зник ще на стоянці,
   // телефон беруть у руки (ривком; повільно — з підказкою датчика нахилу і без неї)
   'city:план÷2': { road: 'city', planK: 0.5 }, 'city:зі стоянки': { road: 'city', gpsSec: 2, planK: 0.5 }, 'mix:план÷1.6': { road: 'mix', planK: 0.6 },
-  // (1.1.34) Діма, Черкащина: GPS зник, коли останні точки вже лягли збоку від рейсу, — позначка пішла «вільно» і на рейс не повернулась
+  // (1.1.34) Водій, у рейсі: GPS зник, коли останні точки вже лягли збоку від рейсу, — позначка пішла «вільно» і на рейс не повернулась
   'mix:точки збоку 200': { road: 'mix', lastOff: 200 }, 'hwy:АЗС збоку 350': { road: 'hwy', lastOff: 350, lastSec: 40 }, 'city:точки збоку 150': { road: 'city', lastOff: 150 },
   // (1.1.34) позначка відстала на 500 м (чи випередила на 600), водій торкається повороту на карті — перед ним чи вже за ним
   'mix:дотик перед поворотом': { road: 'mix', tapOff: -600, tapCp: 2 }, 'mix:дотик за поворотом': { road: 'mix', tapOff: 700, tapCp: 2, tapAfter: true },
   'city:дотик перед поворотом': { road: 'city', tapOff: 300, tapCp: 4 }, 'hwy:дотик за з\'їздом': { road: 'hwy', tapOff: -900, tapCp: 1, tapAfter: true },
   'mix:телефон ривком': { road: 'mix', grab: 'fast' }, 'mix:телефон у руках': { road: 'mix', grab: 'hint' }, 'mix:крутили непомітно': { road: 'mix', grab: 'slow' },
 };
+// (п. 39) модуль у фурі: швидкість із шини з похибкою +2 % (поправку навігатор учить за GPS), а в двох останніх — ще й гіроскоп модуля.
+// Окремий набір (BENCH_SET=bus або за назвою): загальні числа стенду лишаються порівнянними з попередніми.
+export const SCEN_BUS = {
+  'mix:затор · шина': { road: 'mix', jam: { d0: 9000, d1: 13000, v: 4 }, bus: 0.02 }, 'mix:стоп-поїхали · шина': { road: 'mix', jam: { d0: 9000, d1: 12000, v: 7, go: true }, bus: 0.02 },
+  'mix · шина': { road: 'mix', bus: 0.02 }, 'hwy · шина': { road: 'hwy', bus: 0.02 }, 'city:план÷2 · шина': { road: 'city', planK: 0.5, bus: 0.02 }, 'mix:зсув−500 · шина': { road: 'mix', place: -500, bus: 0.02 },
+  'mix:крутили непомітно · шина': { road: 'mix', grab: 'slow', bus: 0.02 }, 'mix:крутили непомітно · модуль': { road: 'mix', grab: 'slow', bus: 0.02, mod: true }, 'mix:телефон ривком · модуль': { road: 'mix', grab: 'fast', bus: 0.02, mod: true },
+};
+const ALL = { ...SCEN, ...SCEN_BUS };
 // Кожен сценарій — в окремому процесі: стан навігатора не переходить із прогону в прогін (як свіжий телефон)
 const one = process.argv.indexOf('--one');
-if (one > 0) { const k = process.argv[one + 1], seed = +process.argv[one + 2] || 7; const r = run(k, { ...SCEN[k], seed }); if (process.argv.includes('--slim')) delete r.errs; else r.errs = r.errs.map(x => ({ e: x.e })); process.stdout.write(JSON.stringify(r)); }
+if (one > 0) { const k = process.argv[one + 1], seed = +process.argv[one + 2] || 7; const r = run(k, { ...ALL[k], seed }); if (process.argv.includes('--slim')) delete r.errs; else r.errs = r.errs.map(x => ({ e: x.e })); process.stdout.write(JSON.stringify(r)); }
 else if (process.argv[1] && process.argv[1].endsWith('drbench.mjs')) {
   const { execFileSync } = await import('child_process');
-  const pick = (process.argv[2] && !process.argv[2].startsWith('--')) ? process.argv[2].split(',') : Object.keys(SCEN);
+  const pick = (process.argv[2] && !process.argv[2].startsWith('--')) ? process.argv[2].split(',') : Object.keys(process.env.BENCH_SET === 'bus' ? SCEN_BUS : SCEN);
   const rows = [];
   const seeds = (process.env.BENCH_SEEDS || '7').split(',').map(Number);
   for (const k of pick) for (const sd of seeds) { const r = JSON.parse(execFileSync(process.execPath, [process.argv[1], '--one', k, String(sd)], { maxBuffer: 64 << 20, env: process.env }).toString()); r.name = k + (seeds.length > 1 ? '#' + sd : ''); rows.push(r);

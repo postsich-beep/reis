@@ -36,8 +36,14 @@ import * as uiJourney from './ui_journey.js';
 import { initOfferUi } from './ui_offer.js';
 import { initSearch } from './ui_search.js';
 import { initObdUi } from './ui_obd.js';
+import { initOnboard } from './ui_onboard.js';
 import * as obd from './obd.js';
 import * as share from './share.js';
+import * as safe from './safe.js';
+import * as backup from './backup.js';
+import * as sec from './sec.js';
+import { initSecUi } from './ui_sec.js';
+import * as review from './review.js';
 
 async function boot() {
   log('info', `Рейс ${VERSION.name}, web ${VERSION.web}, ${P.isNative ? 'застосунок' : 'браузер'}`);
@@ -50,16 +56,17 @@ async function boot() {
   bus.on('offlineReady', () => { if (mapM.map) mapM.applyMapSource(); });
   bus.on('offlineBad', () => { if (mapM.map) mapM.applyMapSource(); });
   nav.start(); guide.init(); poi.init(); track.init(); journey.init(); weather.init(); roads.init(); hzwarn.init(); rough.init();
-  initUI(); initLab(); lab.initLabApp(); uiJourney.initJourneyUi(); initOfferUi(); initSearch(); initObdUi(); pipWin.init();
+  initUI(); initLab(); lab.initLabApp(); uiJourney.initJourneyUi(); initOfferUi(); initSearch(); initObdUi(); pipWin.init(); initSecUi();
   await route.loadTrips();
   await feed.init();
-  stopsdb.load(); vplaces.init(); reports.init(); limits.init();
+  stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init();
   share.init();                             // (оболонка №11) «Поділитись» → «Рейс»: обробник — до того, як оболонка віддасть чергу подій
   P.nativeReady(); P.startLocation(); P.keepAwake(S.keepAwake !== false);
   resumeTrip().catch(() => false).then(() => journey.afterResume());   // (1.1.25) рейс не відновлено — недописаний пройдений шлях завершуємо й питаємо, чи зберегти
+  initOnboard();                          // (п. 17) перший запуск — екран «навіщо місце»; немає доступу — плашка «Дозволити»
   const b = document.getElementById('boot');
   setTimeout(() => b.classList.add('gone'), 500); setTimeout(() => b.remove(), 1200);
   if ('serviceWorker' in navigator && !P.isNative && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
+window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, safe, backup, sec, review, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
 boot().catch(e => log('err', 'запуск: ' + (e && e.stack || e)));

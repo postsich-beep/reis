@@ -2,7 +2,7 @@
 // Дані — web/data/verified.json (приходять з оновленням застосунку). Без переходу в Google Maps.
 import { bus, log, S, hav } from './core.js';
 import { pos } from './nav.js';
-import { g } from './guide.js';
+import { g, say, distWords } from './guide.js';
 import { t } from './i18n.js';
 
 export const vp = { ready: false, list: [], date: '' };
@@ -26,6 +26,46 @@ export async function load() {
   bus.emit('vplaces', vp);
 }
 export const byId = id => vp.list.find(p => p.id === id);
+
+/* (п. 59) Рівень перевірки — поле level у verified.json: 'visit' — були на місці (зірки rating), 'remote' — перевірено дистанційно
+   (форум, відгуки, ціни, як розташоване; зірок немає, бо там ще не були), 'none' — не перевірено (лише реклама). Без поля — 'visit'
+   (старі записи), крім рекламного місця без дати перевірки: реклама сама по собі «Перевірено» не дає. */
+export function level(p) {
+  if (!p) return null;
+  if (p.level === 'visit' || p.level === 'remote') return p.level;
+  if (p.level === 'none') return null;
+  return p.ad && !p.checked ? null : 'visit';
+}
+/** Зірки — лише за перевірку на місці. */
+export const starsOf = p => level(p) === 'visit' ? Math.max(0, Math.min(5, Math.round(+p.rating || 0))) : 0;
+const LV_RANK = { visit: 0, remote: 1 };
+const lvRank = p => { const l = level(p); return l in LV_RANK ? LV_RANK[l] : 2; };
+/* (п. 24) Реклама — окремий від перевірки признак: ad: { until: 'РРРР-ММ-ДД' } (діє до цього дня включно). Місце в списку, зірки
+   й «Перевірено» вона не змінює; на картці — «Реклама · оплачено закладом»; голосом — зі слова «Реклама». */
+export function adOn(p, now = Date.now()) {
+  const a = p && p.ad; if (!a) return false;
+  if (!a.until) return true;
+  const d = Date.parse(String(a.until).slice(0, 10) + 'T23:59:59');
+  return isNaN(d) || now <= d;
+}
+/* Лічильники реклами — лише в цьому телефоні (нікуди не надсилаються): картка, у списку, голосом, маршрутів, скарг. */
+const AD_KEY = 'reis.adStats', CX_KEY = 'reis.vpCx';
+export function adStats() { try { return JSON.parse(localStorage.getItem(AD_KEY) || '{}'); } catch (_) { return {}; } }
+export function adCount(p, field) {
+  if (!p || !adOn(p)) return;
+  const st = adStats(), r = st[p.id] || (st[p.id] = {}); r[field] = (r[field] || 0) + 1;
+  try { localStorage.setItem(AD_KEY, JSON.stringify(st)); } catch (_) {}
+}
+/** Скарги водія на місце (Поскаржитись): зберігаються в телефоні; на рекламне місце після скарги голосом більше не рекламуємо. */
+export function complaints() { try { return JSON.parse(localStorage.getItem(CX_KEY) || '[]'); } catch (_) { return []; } }
+export function complain(p, reason) {
+  const list = complaints(), rec = { id: p.id, name: p.name, reason, t: Date.now(), ad: adOn(p) };
+  list.push(rec); try { localStorage.setItem(CX_KEY, JSON.stringify(list.slice(-50))); } catch (_) {}
+  if (rec.ad) adCount(p, 'cx');
+  log('info', 'скарга на місце ' + p.id + ': ' + reason);
+  return rec;
+}
+const complained = id => complaints().some(c => c.id === id);
 
 // Водій ставить місцю точку на карті (коли координат у базі ще немає)
 export function setLocation(id, p) {
@@ -60,28 +100,44 @@ export function listed() {
     if (pos.lat != null) { const d = hav(pos, p); out.push({ p, k: 1e9 + d, w: { dist: d, route: false } }); }
     else out.push({ p, k: 8e12 });
   }
-  return out.sort((a, b) => a.k - b.k);
+  // (п. 59) однакова відстань (до 100 м) — спершу місця, де ми були, потім перевірені дистанційно, потім лише рекламні
+  return out.sort((a, b) => Math.abs(a.k - b.k) < 100 ? lvRank(a.p) - lvRank(b.p) || a.k - b.k : a.k - b.k);
 }
 export function sorted() {
   return vp.list.slice().sort((a, b) => {
     const wa = whereIs(a), wb = whereIs(b);
     const ka = !wa ? 1e12 : wa.route ? (wa.ahead >= -500 ? wa.ahead : 5e11 - wa.ahead) : 1e9 + wa.dist;
     const kb = !wb ? 1e12 : wb.route ? (wb.ahead >= -500 ? wb.ahead : 5e11 - wb.ahead) : 1e9 + wb.dist;
-    return ka - kb;
+    return Math.abs(ka - kb) < 100 ? lvRank(a) - lvRank(b) || ka - kb : ka - kb;
   });
 }
 
-// У дорозі: перевірене місце на маршруті за 25 км — одне повідомлення (голос і шторка)
+// У дорозі: перевірене місце на маршруті за 25 км — одне повідомлення (голос і шторка). (п. 20.3) Лише коли шар «Перевірені» ввімкнено:
+// раніше місця оголошувались і з вимкненим шаром. (п. 59) Дистанційно перевірене — без зірок і зі словами «перевірено дистанційно».
+// (п. 24) Рекламне без перевірки — лише голосом (без шторки поверх карти), зі слова «Реклама», не частіше ніж раз за рейс.
+let adSaidTrip = null, lastTrip = null;
 function check() {
-  const now = Date.now(); if (now - lastCheck < 15000) return; lastCheck = now;
-  if (!vp.ready || !g.active || !g.idx || pos.rd == null) return;
+  if (!vp.ready || !g.active || !g.idx || pos.rd == null || S.mapVerified === false) return;
+  const now = Date.now(), tripId = g.trip && g.trip.id;
+  if (tripId === lastTrip && now - lastCheck < 15000) return;           // раз на 15 с; новий рейс — одразу
+  lastCheck = now; lastTrip = tripId;
   for (const p of vp.list) {
     const w = whereIs(p); if (!w || !w.route || w.off > 600 || w.ahead < 1500 || w.ahead > 25000) continue;
-    const key = 'vp:' + p.id + ':' + (g.trip && g.trip.id);
-    if (said.has(key)) continue; said.add(key);
-    const km = Math.round(w.ahead / 1000);
-    bus.emit('feedPush', { src: 'stop', level: 'green', key, lat: p.lat, lon: p.lon,
-      text: t('vpAhead', p.name, t('vpKind_' + (p.kind || 'food')), km), voice: (v => v === 'vpAheadVoice_' + p.kind ? t('vpAheadVoice', p.name, km) : v)(t('vpAheadVoice_' + p.kind, p.name, km)) });
+    const key = 'vp:' + p.id + ':' + tripId;
+    if (said.has(key)) continue;
+    const km = Math.round(w.ahead / 1000), lv = level(p), ad = adOn(p);
+    if (!lv) {                                                     // лише реклама
+      if (!ad || adSaidTrip === tripId || complained(p.id)) { said.add(key); continue; }
+      said.add(key); adSaidTrip = tripId; adCount(p, 'voice');
+      say(t('vpAdVoice', p.name, distWords(w.ahead)));
+      continue;
+    }
+    said.add(key);
+    const kind = t('vpKind_' + (p.kind || 'food')), st = starsOf(p);
+    const text = lv === 'remote' ? t('vpAheadRemote', p.name, kind, km) : t('vpAhead', p.name, kind + (st ? ', ' + '★'.repeat(st) : ''), km);
+    let voice = lv === 'remote' ? t('vpAheadVoiceRemote', p.name, distWords(w.ahead)) : (v => v === 'vpAheadVoice_' + p.kind ? t('vpAheadVoice', p.name, km) : v)(t('vpAheadVoice_' + p.kind, p.name, km));
+    if (ad && !complained(p.id)) { voice = t('vpAdPre') + ' ' + voice; adCount(p, 'voice'); }
+    bus.emit('feedPush', { src: 'stop', level: 'green', key, lat: p.lat, lon: p.lon, vpId: p.id, text, voice });
   }
 }
 export function init() { load(); bus.on('pos', check); bus.on('settings', k => { if (k === 'lang') bus.emit('vplaces', vp); }); }

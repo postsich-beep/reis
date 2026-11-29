@@ -9,13 +9,15 @@ on:
     branches: [main]
     paths: ['.github/workflows/voices.yml']
 
-permissions:
-  contents: write
+# (1.1.40) права — мінімальні й на кожну задачу окремо
+permissions: {}
 
 jobs:
   voices:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write          # лише щоб оновити реліз voices
     steps:
       - name: 'Український голос (ukrainian_tts, 3 диктори — Лада, Микита, Тетяна)'
         run: |
@@ -58,14 +60,16 @@ jobs:
           cat out/voices.json
 
       - name: Реліз voices
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: voices
-          name: Голоси для «Рейсу»
-          make_latest: 'false'
-          body: |
-            Офлайн-голоси для застосунку «Рейс». Завантажуються із застосунку: Налаштування → Голос.
-            voice-uk.zip — український голос Piper «ukrainian_tts» (medium): Тетяна, Лада (жіночі), Микита (чоловічий).
-          files: |
-            out/voice-uk.zip
-            out/voices.json
+        # (1.1.40) замість стороннього softprops/action-gh-release — gh, як у restore.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          NOTES="Офлайн-голоси для застосунку «Рейс». Завантажуються із застосунку: Налаштування → Голос.
+          voice-uk.zip — український голос Piper «ukrainian_tts» (medium): Тетяна, Лада (жіночі), Микита (чоловічий)."
+          if gh release view voices -R "$R" >/dev/null 2>&1; then
+            gh release edit voices -R "$R" --title "Голоси для «Рейсу»" --notes "$NOTES" --latest=false
+            gh release upload voices -R "$R" out/voice-uk.zip out/voices.json --clobber
+          else
+            gh release create voices -R "$R" --title "Голоси для «Рейсу»" --notes "$NOTES" --latest=false out/voice-uk.zip out/voices.json
+          fi

@@ -17,7 +17,7 @@ import { t } from './i18n.js';
 const nat = () => window.ReisNative || null;
 export const supported = () => { const n = nat(); return !!(n && typeof n.modScan === 'function'); };
 
-// (1.1.35, Олексій) Логіка: модуль «апріорі вимкнений», доки пристрій зчитування не підключено, — перемикач неактивний. Пристрій
+// (1.1.35, власник) Логіка: модуль «апріорі вимкнений», доки пристрій зчитування не підключено, — перемикач неактивний. Пристрій
 // підключився (про це каже оболонка) — модуль умикається сам, і тоді перемикачем його можна вимкнути чи ввімкнути знову.
 // conn — пристрій зчитування підключено (оболонка бачить модуль); link: 'none' — пристрою немає; 'conn' — підключено, показань ще
 // немає; 'ok' — показання йдуть; 'lost' — пристрій є, але показань немає понад 5 с
@@ -98,6 +98,17 @@ export function feed(id, data, now = Date.now()) {
   return k;
 }
 export const fresh = (k, now = Date.now()) => { const x = st.vals[k]; return x && now - x.t < STALE ? x.v : null; };
+/** (п. 39) Швидкість фури з шини — для ведення без GPS і спідометра: { kmh, src: 'T' (тахограф, TCO1) | 'W' (колеса, CCVS1), age } або null.
+ *  Тахограф — першим (його повіряють), колеса — запасом. Не беремо «приклад» (ні з вікна модуля, ні режим «приклад» самого модуля)
+ *  і показання, старші за 3 с (модуль шле пачку кадрів кожні 100 мс): швидкість, що «застигла» на 5 с, у «стоп-поїхали» зашкодила б більше, ніж допомогла. */
+export function busSpeed(now = Date.now(), maxAge = 3000) {
+  if (st.demo || modDemo(now)) return null;
+  for (const [k, src] of [['speedT', 'T'], ['speedW', 'W']]) {
+    const x = st.vals[k]; if (!x || !Number.isFinite(x.v) || x.v < 0 || x.v > 200) continue;
+    const age = now - x.t; if (age >= 0 && age <= maxAge) return { kmh: x.v, src, age };
+  }
+  return null;
+}
 export const freshCount = (now = Date.now()) => Object.keys(st.vals).filter(k => fresh(k, now) != null).length;
 
 /* ---------- як показати ---------- */

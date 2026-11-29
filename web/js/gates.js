@@ -1,8 +1,8 @@
 // (1.1.39) «Ворота»: рейс хорошими дорогами — як веде Google.
 //
 // Навіщо. Сервер маршрутів (Valhalla) здорожчує дороги в щільній забудові (до 44 %) і кожне міське перехрестя (до 3,5 раза),
-// тож у місто він заходить об'їзною й дворами, а головною вулицею — ні. Приклад Олексія (27.11): Милятичі → Рядова, 26.
-// Google веде Стрийською до міста (23 хв); у нас такого варіанта не було зовсім, і запитом це не вимикається.
+// тож у місто він заходить об'їзною й дворами, а головною вулицею — ні. Приклад власника (27.11): рейс із південного
+// передмістя до Львова — Google веде Стрийською до міста (23 хв); у нас такого варіанта не було зовсім, і запитом це не вимикається.
 //
 // Як. 1) З векторного квадрата карти (офлайн-карта в телефоні або OpenFreeMap) беремо головні дороги біля фінішу й старту.
 //     2) «Ворота» — місця, де головна дорога (траса чи магістральна вулиця) перетинає коло довкола фінішу з боку старту
@@ -192,14 +192,62 @@ export function loopsAt(r, p, m = GATE.LOOP_M, gap = GATE.LOOP_GAP_M) {
   return n > 1;
 }
 /** Різкі повороти варіанта (перехрестя, кільця, круті з'їзди — ті самі червоні контрольні точки, що й без GPS) — лише там, де карта
- *  покрита квадратами: деінде час дає сервер, і повороти він уже врахував. */
-export function sharpTurns(r, ix) {
+ *  покрита квадратами: деінде час дає сервер, і повороти він уже врахував.
+ *  at — (п. 27) масив, куди скласти місце кожного повороту (метрів від початку варіанта), щоб віднести його 20 с до свого маневру. */
+export function sharpTurns(r, ix, at = null) {
   const c = r.coords; if (!c || c.length < 2) return 0;
-  let n = 0, run = [];
-  const flush = () => { if (run.length >= 2) { const idx = new RouteIndex(run); if (idx.total > 60) n += controlPoints(headingProfile(idx)).filter(p => p.cls === 'red').length; } run = []; };
-  for (const p of c) { if (ix.covered(p)) run.push(p); else flush(); }
+  let n = 0, run = [], d0 = 0, s = 0;
+  const flush = () => { if (run.length >= 2) { const idx = new RouteIndex(run); if (idx.total > 60) for (const p of controlPoints(headingProfile(idx))) if (p.cls === 'red') { n++; if (at) at.push(d0 + p.d); } } run = []; };
+  for (let i = 0; i < c.length; i++) { const p = c[i]; if (i) s += dist(c[i - 1], p); if (ix.covered(p)) { if (!run.length) d0 = s; run.push(p); } else flush(); }
   flush();
   return n;
+}
+/* ---------- (п. 27, 29.11) час на картці — та сама оцінка, за якою ставимо порядок ----------
+   Раніше на картці стояв час сервера (на прикладі ~34 хв там, де Google пише 23), а порядок — за прихованою оцінкою
+   за класом доріг, тож «найшвидший» міг стояти не на першій картці. Тепер, коли карта покрита квадратами на 0,9 шляху й більше
+   (у кожного показаного варіанта), на картці — одне число: час за класом доріг + 20 с за кожен різкий поворот, той самий, що
+   важить три чверті в порядку. На прикладі: сервер помилився на +48 %, клас із поворотами — до −11 % (один рейс).
+   Рахуємо по маневрах (як truckTime): кожен маневр — час за класом доріг на своїх метрах (фурі — не швидше за обмежувач,
+   той самий «м'який мінімум»), де квадратів немає — його час від сервера, плюс 20 с за кожен різкий поворот на ньому.
+   Так за цією ж оцінкою йдуть і час прибуття, і час до кожного маневру, і планова швидкість ведення без GPS. */
+export const EST_COV = 0.9;
+const softMin = (v, L) => L > 0 ? Math.pow(Math.pow(v, -6) + Math.pow(L, -6), -1 / 6) : v;
+/** Оцінка варіанта r за класом доріг і поворотами: { t — с, mans — секунди кожного маневру, cov, turns }. kmh — обмежувач фури (0 — немає). */
+export function estimate(r, ix, kmh = 0) {
+  const c = r.coords, n = c.length, L = kmh > 0 ? kmh / 3.6 : 0, cum = new Float64Array(n);
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + dist(c[i - 1], c[i]);
+  const at = [], turns = sharpTurns(r, ix, at);
+  const part = (i0, i1, t0) => {                       // відрізок лінії [i0, i1]: час за класом там, де є квадрати; решта — частка t0 (час сервера)
+    let tC = 0, lIn = 0, lAll = 0;
+    for (let i = i0 + 1; i <= i1; i++) { const d = cum[i] - cum[i - 1]; if (!d) continue; lAll += d;
+      const m = [(c[i - 1][0] + c[i][0]) / 2, (c[i - 1][1] + c[i][1]) / 2]; if (!ix.covered(m)) continue;
+      tC += d / softMin(CLASS_KMH[ix.classAt(m)] / 3.6, L); lIn += d; }
+    return { t: tC + (lAll > 0 ? t0 * (lAll - lIn) / lAll : t0), lIn, lAll };
+  };
+  const mans = (r.mans || []).filter(m => m), out = []; let tot = 0, lIn = 0, lAll = 0;
+  if (mans.length) {
+    for (let k = 0; k < mans.length; k++) {
+      const m = mans[k], i0 = Math.max(0, Math.min(n - 1, m.i0 | 0)), i1 = Math.max(i0, Math.min(n - 1, m.i1 | 0)), P = part(i0, i1, m.time || 0);
+      const last = k === mans.length - 1, nT = at.filter(d => d >= cum[i0] && (d < cum[i1] || (last && d <= cum[i1]))).length;
+      const t = P.t + GATE.TURN_S * nT; out.push(t); tot += t; lIn += P.lIn; lAll += P.lAll;
+    }
+  } else { const P = part(0, n - 1, r.time || 0); tot = P.t + GATE.TURN_S * turns; lIn = P.lIn; lAll = P.lAll; }
+  return { t: tot, mans: out, cov: lAll > 0 ? lIn / lAll : 0, turns };
+}
+/** Поставити оцінку на картки: лише коли КОЖЕН варіант списку покритий квадратами на EST_COV і більше (інакше на картках змішалися б
+ *  два різні годинники — сервер і клас доріг). Час сервера лишається в timeSrv, час сервера для фури (обмежувач) — у timeTruck.
+ *  → true, якщо поставили. */
+export function applyEstimate(list, ix, kmh = 0) {
+  if (!ix || !list.length) return false;
+  const E = list.map(r => r.est ? null : estimate(r, ix, kmh));
+  if (!list.every((r, i) => r.est || E[i].cov >= EST_COV)) return false;
+  list.forEach((r, i) => {
+    const e = E[i]; if (!e) return;
+    if (r.timeSrv == null) { r.timeSrv = r.time; for (const m of r.mans || []) if (m.timeSrv == null) m.timeSrv = m.time; }   // легкова: час сервера — окремо
+    (r.mans || []).forEach((m, k) => { if (e.mans[k] != null) { m.timeTruck = m.time; m.time = e.mans[k]; } });
+    r.timeTruck = r.time; r.time = Math.round(e.t); r.est = 'class'; r.estCov = +e.cov.toFixed(2);
+  });
+  return true;
 }
 /** (п. 25, 29.11) Порядок варіантів. Оцінка = (час за класом доріг + 20 с × різкі повороти)^0,75 × (час сервера)^0,25: клас доріг і
  *  повороти важать три чверті, сервер — чверть (він знає обмеження швидкості, але не знає, що в місті головною вулицею швидше).
@@ -259,7 +307,34 @@ export async function withGates(a, b, base, ask, { pause = null, ends = 'ab' } =
     } catch (e) { tried.push(g.cls + ' — ' + String(e && e.message || e).slice(0, 40)); }
   }
   const ranked = rankByClass(list, ix);
+  for (const r of ranked) r.gp = gatesOf(r, gs);                                                     // (п. 29) якими воротами йде кожен варіант
   const info = `ворота (${R.src}, z${R.z}${both ? '' : ', лише біля фінішу'}): знайдено ${gs.length}, запитів ${asked}: ${tried.join('; ') || '—'}; порядок: ` + ranked.map(r => `${Math.round(r.gate.t / 60)} хв${r.gate.cls ? '*' : ''} (${Math.round(r.gate.major * 100)} % головними, ${r.gate.turns} пов.)`).join(', ');
   log('info', info);
-  return { list: ranked, info, meta: { src: R.src, z: R.z, tiles: R.cover.length, fails: gateStat.fails - fails0, last: gateStat.fails > fails0 ? gateStat.last : '', ends: both ? 'ab' : 'b', found: gs.map(g => g.cls + '@' + g.end), asked, tried } };
+  return { list: ranked, info, ix, meta: { src: R.src, z: R.z, tiles: R.cover.length, fails: gateStat.fails - fails0, last: gateStat.fails > fails0 ? gateStat.last : '', ends: both ? 'ab' : 'b', found: gs.map(g => g.cls + '@' + g.end), asked, tried } };
+}
+/* ---------- (п. 29, 29.11) ворота й оцінка — і для перебудови в дорозі ----------
+   Раніше з'їхали з рейсу — і програма віддавала вибір серверу: точки «назад на вибраний рейс» стоять раз на 3 км (далі — раз на 40),
+   а повз ворота сервер знову заходить у місто об'їзною. Тепер ворота вибраного варіанта (точка, курс, клас дороги) лежать у самому рейсі
+   (trip.gates) і йдуть у запит як точка «через», поки вони попереду; а «повернення на рейс» і «новий шлях» порівнюються тією самою
+   оцінкою, що й під час побудови (квадрати карти здебільшого вже в пам'яті), а не часом сервера. */
+function gatesOf(r, gs) {
+  return gs.filter(g => passesNear(r, g.p)).slice(0, 2).map(g => ({ lat: +g.p[0].toFixed(6), lon: +g.p[1].toFixed(6), brg: Math.round(g.inward), cls: g.cls, end: g.end }));
+}
+/** Чи ворота G ({ lat, lon, brg }) ще попереду для фури в точці p на шляху до фінішу b — і чи не дадуть вони гака: до воріт — у їхньому
+ *  напрямку (не з того боку, де довелося б розвертатися), і шлях «сюди → ворота → фініш» по прямій не довший за 1,25 прямої + 800 м. */
+export function gateAhead(G, p, b) {
+  if (!G || !p || !b || G.passed) return false;
+  const P = [p.lat, p.lon], Q = [G.lat, G.lon], Bq = [b.lat, b.lon], dPG = dist(P, Q), dGB = dist(Q, Bq), dPB = dist(P, Bq);
+  if (dPG < 60) return false;                                                       // уже на воротах — далі веде сам шлях
+  if (G.brg != null && dPG > 150 && adiff(brg(P, Q), G.brg) > 75) return false;      // під'їжджаємо з іншого боку — крюк із розворотом
+  return dPG + dGB <= 1.25 * dPB + 800;
+}
+/** Оцінити варіанти тією самою оцінкою, що й під час побудови (rankByClass: r.gate.score, cov, turns). a — звідки, b — фініш.
+ *  → ix (індекс класів доріг) або null — даних карти немає чи рейс короткий (тоді лишається час сервера). */
+export async function scoreRoutes(list, a, b, { ms = 2500 } = {}) {
+  if (S.gates === false || !a || !b || !list || !list.length) return null;
+  const A = [a.lat, a.lon], B = [b.lat, b.lon], D = dist(A, B); if (D < GATE.MIN_TRIP_M) return null;
+  let R = null; try { R = await Promise.race([roadsAround([B, A], rhoOf(D)), new Promise(res => setTimeout(() => res(null), ms))]); } catch (_) {}
+  if (!R || !R.cover.length) return null;
+  const ix = classIndex(R); rankByClass(list, ix); return ix;
 }

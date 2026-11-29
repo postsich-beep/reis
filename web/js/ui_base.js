@@ -10,7 +10,7 @@ export function applyGlass() {
   const a = GLASS[S.glass] ?? GLASS.high, r = document.documentElement.style, cl = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   r.setProperty('--ga', a.toFixed(2));
   r.setProperty('--gs', cl(a + 0.36, 0.6, 0.95).toFixed(2));
-  r.setProperty('--gm', cl(a + 0.3, 0.55, 0.92).toFixed(2));
+  r.setProperty('--gm', cl(a + 0.5, 0.92, 0.96).toFixed(2));        // (п. 14) плашка маневру щільна за будь-якої прозорості: відстань і вулицю не перебиває підпис карти
   r.setProperty('--gc', cl(a + 0.3, 0.62, 0.92).toFixed(2));
 }
 const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -100,12 +100,19 @@ export function manIcon(type) {
 // (1.1.25) Повідомлення-відповідь на дотик у відкритій панелі («Видалено. Торкніться — повернути», «Збережено») показуємо ПОВЕРХ панелі,
 // під її заголовком: раніше воно лишалось під панеллю, і його ніхто не бачив. Повідомлення з дороги (події, позначки) панель,
 // як і раніше, закриває — гортати не заважають; вони чекають на карті.
-let tapT = 0;
-document.addEventListener('click', () => { tapT = Date.now(); }, true);
-export function toast(text, level = '', ms = 7000, onTap) {
+// (п. 16, 29.11) Чи це відповідь на дотик, каже сам виклик: toast(…, { reply: true }) — так (і після await), { reply: false } — ні
+// (повідомлення з дороги). Не сказано — відповідь лише тоді, коли toast() викликано прямо з обробника дотику (браузер саме розносить
+// дотик), а не «будь-що впродовж 1,5 с після дотику», як було: тривога, що прийшла одразу після відкриття «Рейсу», лягала поверх поля.
+// { head: true } — перший рядок тексту стає жирним заголовком (коротке повідомлення в дорозі: заголовок і один рядок).
+const inTap = () => { const e = window.event; return !!(e && e.isTrusted && /^(click|pointerup|mouseup|touchend|keydown|keyup|change|input|submit)$/.test(e.type)); };
+export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   const box = $('toasts'); if (!box) return;
-  const el = document.createElement('div'); el.className = 'toast ' + level; el.textContent = text;
-  const P = $('panel'); if (P && !P.hidden && P.classList.contains('full') && Date.now() - tapT < 1500) el.classList.add('over');
+  const el = document.createElement('div'); el.className = 'toast ' + level;
+  const nl = o.head ? String(text).indexOf('\n') : -1;
+  if (nl > 0) { const h = document.createElement('b'); h.className = 'toast-h'; h.textContent = text.slice(0, nl); el.append(h, document.createTextNode(text.slice(nl + 1))); }
+  else el.textContent = text;
+  const reply = o.reply != null ? !!o.reply : inTap();
+  const P = $('panel'); if (reply && P && !P.hidden && P.classList.contains('full')) el.classList.add('over');
   el.onclick = () => { el.remove(); toastSync(); if (onTap) onTap(); };
   box.appendChild(el);
   while (box.children.length > 3) box.firstChild.remove();
