@@ -1292,7 +1292,8 @@ export function gmapsDirUrl(tr) {
 function orderWhyHtml() {
   const e = plan.routes.length && plan.routes[0].orderLog; if (!e || !e.rows || e.rows.length < 2) return '';
   const sel = plan.routes[plan.sel], selN = sel && sel.orderN ? sel.orderN - 1 : -1;
-  return `<div class="rwhy"><div class="rwhy-t">${t('whyTitle')}</div>${e.rows.map((w, i) => `<div class="rwhy-r${w.shown ? '' : ' off'}${i === selN ? ' on' : ''}"><b>${w.n}.</b> <span>${esc(w.roads || t('altLocal'))}${/^ворота/.test(w.src) ? ' · ' + t('whyGate') : ''}${w.shown ? '' : ' · ' + t('whyHidden')}</span> <em>${esc(orderText(w))}</em></div>`).join('')}</div>`;
+  // (п. 27) під заголовком — яким годинником рахується час на картках
+  return `<div class="rwhy"><div class="rwhy-t">${t('whyTitle')}</div><div class="rwhy-n">${t(e.est ? 'whyEstOn' : 'whyEstOff')}</div>${e.rows.map((w, i) => `<div class="rwhy-r${w.shown ? '' : ' off'}${i === selN ? ' on' : ''}"><b>${w.n}.</b> <span>${esc(w.roads || t('altLocal'))}${/^ворота/.test(w.src) ? ' · ' + t('whyGate') : ''}${w.shown ? '' : ' · ' + t('whyHidden')}</span> <em>${esc(orderText(w))}</em></div>`).join('')}</div>`;
 }
 function planSumHtml() {
   const tr = plan.trip, r = tr.route, alt = r.alt;
