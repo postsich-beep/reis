@@ -7282,14 +7282,19 @@ if (run('59')) try {
   // ґ) (ідея 1) свій шлях водія: з'їзд у г) записано (за GPS); той самий з'їзд удруге — один запис, 2 рази; наступна побудова повз це
   //    місце пропонує його шлях. Для пропозиції — з'їзд із відомою геометрією (на рейсі за 2,5 км від старту, дорога водія — 350 м праворуч)
   const w1 = await app(page, async () => { const M = await import('/js/myways.js'); return M.list(); });
-  const w2 = await app(page, async c => { const M = await import('/js/myways.js'), core = window.__app.core; M.clear();
-    const p = new core.RouteIndex(c).at(2500), via = core.destPoint(p, (p.brg + 90) % 360, 350);
-    M.record({ lat: p.lat, lon: p.lon, brg: p.brg }, via);
-    const p2 = new core.RouteIndex(c).at(2520), via2 = core.destPoint(p2, (p2.brg + 95) % 360, 380);
-    M.record({ lat: p2.lat, lon: p2.lon, brg: p2.brg + 5 }, via2);
-    return M.list(); }, FX.routes.stry.coords);
-  ok(`(ідея 1) з'їзд на свою дорогу в г) записано в телефоні (${w1.map(x => x.n + '×, курс ' + x.brg + '°').join('; ')}); той самий з'їзд удруге (за 20 м, курс +5°, та сама дорога) — той самий запис: ${w2.length} запис, ${w2[0] && w2[0].n} рази`,
-    w1.length >= 1 && w1.every(x => x.n >= 1 && x.via) && w2.length === 1 && w2[0].n === 2, JSON.stringify({ w1, w2 }));
+  // на кожному з трьох шляхів (котрий стане першим, залежить від порядку варіантів — тут він не перевіряється)
+  const w2 = await app(page, async cs => { const M = await import('/js/myways.js'), core = window.__app.core; M.clear(); const one = [];
+    for (const c of cs) {
+      const p = new core.RouteIndex(c).at(2500), via = core.destPoint(p, (p.brg + 90) % 360, 350);
+      M.record({ lat: p.lat, lon: p.lon, brg: p.brg }, via);
+      if (!one.length) one.push(M.list().length);
+      const p2 = new core.RouteIndex(c).at(2520), via2 = core.destPoint(p2, (p2.brg + 95) % 360, 380);
+      M.record({ lat: p2.lat, lon: p2.lon, brg: p2.brg + 5 }, via2);
+      if (one.length === 1) one.push(M.list().length, M.list()[0].n);
+    }
+    return { list: M.list(), one }; }, [FX.routes.stry.coords, FX.routes.n09.coords, FX.routes.byp.coords]);
+  ok(`(ідея 1) з'їзд на свою дорогу в г) записано в телефоні (${w1.map(x => x.n + '×, курс ' + x.brg + '°').join('; ')}); той самий з'їзд удруге (за 20 м, курс +5°, та сама дорога) — той самий запис (записів ${w2.one[0]} → ${w2.one[1]}, ${w2.one[2]} рази)`,
+    w1.length >= 1 && w1.every(x => x.n >= 1 && x.via) && w2.one[0] === 1 && w2.one[1] === 1 && w2.one[2] === 2 && w2.list.every(x => x.n >= 2), JSON.stringify({ w1, w2 }));
   // водій знову стоїть на старті (як в а): перший варіант — той самий шлях головною вулицею, повз місце з'їзду
   for (let k = 0; k < 5; k++) { await emitN('loc', { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(400); if (await app(page, () => window.__app.nav.pos.mode === 'gps')) break; await app(page, () => window.__app.nav.acceptPending()); }
   await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
@@ -7301,10 +7306,10 @@ if (run('59')) try {
   const nW = routeReqs.length;
   await app(page, () => { const e = [...document.querySelectorAll('#toasts > *')].find(x => /свою дорогу/.test(x.textContent)); if (e) e.click(); });
   for (let i = 0; i < 24 && routeReqs.length <= nW; i++) await sleep(500); await sleep(2500);
-  const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => hv([l.lat, l.lon], [w2[0].via.lat, w2[0].via.lon]) < 30));
-  const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'), L = window.__app.route.routeLog().slice(-1)[0]; return { list: M.list(), first: L && L.rows[0] && L.rows[0].roads, log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях|маршрут:/.test(m)).slice(-5), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
+  const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => w2.list.some(x => hv([l.lat, l.lon], [x.via.lat, x.via.lon]) < 30)));
+  const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'), L = window.__app.route.routeLog().slice(-1)[0]; return { list: M.list(), first: L && L.rows[0] && L.rows[0].roads, log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях|маршрут:|ворота/.test(m)).slice(-6), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
   ok(`(ідея 1) рейс повз це місце не дорогою водія — пропозиція: «${(wt.match(/Тут ви вже[^.]*\.[^.]*\./) || [wt.slice(0, 80)])[0]}»; дотик — точка «через» на його шляху (запити: ${wq.join(', ')})`,
-    /Тут ви вже 2 рази звертали на свою дорогу\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd }));
+    /Тут ви вже звертали на свою дорогу \(разів: [2-9]\)\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd }));
   ok('прохід 59а–г без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
   ROUTE.fn = null;
