@@ -265,7 +265,7 @@ function noteOrder(list, nShown, o) {
   const l = routeLog(); l.push(e); while (l.length > RLOG_MAX) l.shift();
   try { localStorage.setItem(RLOG_KEY, JSON.stringify(l)); } catch (_) {}
   log('info', `порядок варіантів (${e.kind}${e.from ? ', у дорозі' : ''}, ${e.km} км по прямій${e.tiles ? '; карта ' + e.tiles : ''}${e.gates ? '; ворота ' + e.gates + ', запитів ' + e.asked : ''}):`);
-  for (const w of rows) log('info', `  ${w.n}${w.shown ? '' : ' (не показано)'}. ${w.src} · ${w.km} км · ${orderText(w)}${w.score != null ? ' · оцінка ' + w.score : ''}${w.cov != null ? ' · покриття ' + Math.round(w.cov * 100) + ' %' : ''} · ${w.roads || '—'}`);
+  for (const w of rows) log('info', `  ${w.n}${w.shown ? '' : ' (не показано)'}. ${w.src} · ${w.km} км · ${orderText(w).replace(/\u00a0/g, ' ')}${w.score != null ? ' · оцінка ' + w.score : ''}${w.cov != null ? ' · покриття ' + Math.round(w.cov * 100) + ' %' : ''} · ${w.roads || '—'}`);
   return e;
 }
 /** Рядок для «Деталей»: «сервер 34 · клас 22 · 36 % · 5 пов.» (+ червоні місця, якщо є). */
@@ -431,7 +431,7 @@ export async function buildRoute(trip, { from = null, heading = null, skipA = fa
   // (п. 28) «Фура: як Google»: червоні місця (вісь, маса, висота, заборона для вантажівок) рахуємо й тут — варіанти з ними стоять нижче
   // (менше червоних — вище; серед рівних порядок той самий). Для «суворо» лише пишемо в журнал (обмеження там перевіряє сервер).
   if (S.vehicle !== 'auto' && (free || costing === 'truck')) {
-    try { await loadHazards(); } catch (_) {}
+    try { await Promise.race([loadHazards(), sleep(3000)]); } catch (_) {}            // довідник місць — у самій програмі; не чекаємо довше 3 с
     for (const x of list) x.red = redCount(x);
     if (free && list.length > 1 && list.some(x => x.red)) list = list.map((x, i) => ({ x, i })).sort((p, q) => ((p.x.red || 0) - (q.x.red || 0)) || (p.i - q.i)).map(o => o.x);
   }

@@ -639,11 +639,11 @@ if (run('1')) try {
   await page.click('#panelBody .seg.veh [data-kind="free"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
   const rqF = routeReqs[routeReqs.length - 1], pickF = await app(page, () => ({ warn: (document.querySelector('#routePick .rp-warn') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), free: !!window.__app.S && window.__app.S.routeMode === 'free' && window.__app.S.vehicle === 'truck' }));
   ok('«Фура: як Google» — той самий рейс дорогами загального користування: сервер обмежень для фур не рахує (costing auto) і (1.1.39) дороги вибирає, як для легковика, — обмежувач фури йому НЕ передаємо (він змушував обминати швидкі траси)', rqF.costing === 'auto' && rqF.costing_options && rqF.costing_options.auto && rqF.costing_options.auto.top_speed === undefined && rqF.costing_options.auto.use_highways === 1 && pickF.free, JSON.stringify({ costing: rqF.costing, opt: rqF.costing_options, S: pickF.free }));
-  ok(`…і на екрані вибору маршруту чесно сказано: «${pickF.warn.slice(0, 100)}…»`, /Рейс «як Google»/.test(pickF.warn) && /як у Google Maps/.test(pickF.warn) && /обмеження для фур .* не враховано/.test(pickF.warn) && /стежте за знаками самі/.test(pickF.warn), pickF.warn);
+  ok(`…і на екрані вибору маршруту чесно сказано: «${pickF.warn.slice(0, 100)}…»`, /Рейс «як Google»/.test(pickF.warn) && /як у Google Maps/.test(pickF.warn) && /обмеження для фур .* не врахову/.test(pickF.warn) && /варіанти з ними нижче/.test(pickF.warn) && /стежте за знаками самі/.test(pickF.warn), pickF.warn);
   await shot(page, '02d-kinds-free');
   await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .seg.veh');
   const k1 = await kinds();
-  ok(`у формі вибрано «як Google», пояснення — жовта рамка: «${k1.hint.slice(0, 80)}…»; у деталях рейсу — те саме попередження`, k1.btns[0].on && !k1.btns[1].on && /free/.test(k1.hintCls) && /Як Google Maps: найшвидший шлях головними дорогами/.test(k1.hint) && /програма НЕ перевіряє/.test(k1.hint) && await app(page, () => /Рейс «як Google»/.test((document.querySelector('#planSum .softcard') || { textContent: '' }).textContent)), JSON.stringify({ hint: k1.hint, cls: k1.hintCls }));
+  ok(`у формі вибрано «як Google», пояснення — жовта рамка: «${k1.hint.slice(0, 80)}…»; у деталях рейсу — те саме попередження`, k1.btns[0].on && !k1.btns[1].on && /free/.test(k1.hintCls) && /Як Google Maps: найшвидший шлях головними дорогами/.test(k1.hint) && /сервер НЕ перевіряє/.test(k1.hint) && /про низький проїзд попередимо/.test(k1.hint) && await app(page, () => /Рейс «як Google»/.test((document.querySelector('#planSum .softcard') || { textContent: '' }).textContent)), JSON.stringify({ hint: k1.hint, cls: k1.hintCls }));
   await page.click('#panelBody .seg.veh [data-veh="auto"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
   ok('легкова: маршрут без обмежень для фур (costing auto), без обмежувача фури', routeReqs[routeReqs.length - 1].costing === 'auto' && !((routeReqs[routeReqs.length - 1].costing_options || {}).auto || {}).top_speed && await app(page, () => window.__app.S.vehicle === 'auto'), JSON.stringify(routeReqs[routeReqs.length - 1].costing_options));
   // (1.1.28) вид транспорту видно й на екрані вибору маршруту (сюди приходять і з точки на карті, і з «Їхати сюди»): натиснули інший — той самий рейс перераховано
@@ -5923,6 +5923,85 @@ if (run('49')) try {
     await ctx.close(); }
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 49 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 52: (пп. 25, 26, 28, 30 — 29.11) порядок варіантів: журнал, червоні місця в «як Google», ворота — своєю дорогою ============
+   Ті самі дані, що в проході 49 (головні дороги Львова й чотири шляхи справжніми дорогами), плюс проблемні місця, як на справжній карті
+   (звіт «Маршрути», п. 4): на Н-09 і «через села» — навантаження на вісь 7 т, на об'їзній — заборона для вантажівок, Стрийська чиста. */
+if (run('52')) try {
+  const FXD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates');
+  const FX = JSON.parse(readFileSync(join(FXD, 'routes.json'), 'utf8')), cors = { 'access-control-allow-origin': '*' };
+  const hv = (a, b) => { const x = (b[1] - a[1]) * D2R * Math.cos((a[0] + b[0]) / 2 * D2R), y = (b[0] - a[0]) * D2R; return Math.hypot(x, y) * R; };
+  const bg = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * D2R), b[0] - a[0]) / D2R + 360) % 360;
+  const mkTc = (c, km, secs, name) => { const n = c.length; return { legs: [{ shape: enc6(c), maneuvers: [{ type: 1, instruction: 'Рушайте.', street_names: Array.isArray(name) ? name : [name], length: km, time: secs, begin_shape_index: 0, end_shape_index: n - 1 }, { type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n - 1, end_shape_index: n - 1 }], summary: { length: km, time: secs } }], summary: { length: km, time: secs }, status: 0 }; };
+  const G52 = { rev: false, stry: 2700, mid: true }, gateReqs = [];
+  const mkT = (k, secs, name) => mkTc(G52.rev ? FX.routes[k].coords.slice().reverse() : FX.routes[k].coords, FX.routes[k].km, secs, name);
+  // проблемне місце — посередині шляху, уздовж нього (як у web/data/hazards.json, формат 2)
+  const HZL = (() => { const groups = [['a', 7, 'Н-09', 200, 0], ['a', 7, 'С141224', 200, 0], ['g', 0, 'М-06', 300, 0]], raw = [];
+    [['n09', 0], ['mid', 1], ['byp', 2]].forEach(([k, gid]) => { const c = FX.routes[k].coords, i = Math.floor(c.length * 0.55); raw.push([c[i], bg(c[i], c[i + 1]), gid]); });
+    const pts = []; let pla = 0, plo = 0, pg = 0;
+    for (const [c, b, gid] of raw) { const a = Math.round(c[0] * 1e5), o = Math.round(c[1] * 1e5); pts.push(a - pla, o - plo, Math.floor(b / 5), gid - pg); pla = a; plo = o; pg = gid; }
+    return { v: 2, date: '20261129', groups, pts }; })();
+  const { page, ctx, errors } = await newPage(true, { googleDefault: true, viewport: { width: 393, height: 800 }, before: p => p.route('**/data/hazards.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HZL) })) });
+  await page.route('https://tiles.openfreemap.org/planet', r => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }));
+  await page.route('https://tiles.openfreemap.org/planet/**', r => { const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort(); const f = join(FXD, `${m[2]}_${m[3]}_${m[4]}.pbf`); r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
+  // сервер: три свої варіанти по 34 хв (Н-09, об'їзна, «через села»); шлях Стрийською (через ворота) — G52.stry секунд
+  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push({ ...L[1], costing: q.costing }); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? mkT('stry', G52.stry, ['Стрийська вулиця', 'М-06']) : mkT('mid', 2040, 'С141224') } }; }
+    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }, ...(G52.mid ? [{ trip: mkT('mid', 2040, 'С141224') }] : [])].slice(0, q.alternates) } : { trip: mkT('n09', 2040, 'Н-09') } }; };
+  const build = (opt = { alternates: 2 }, kind = 'free', back = false) => app(page, async ([a, b, opt, kind]) => { const Rt = window.__app.route, S = window.__app.S, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Старт' }, null, { lat: b[0], lon: b[1], label: 'Фініш' });
+    S.vehicle = kind === 'car' ? 'auto' : 'truck'; tr.costing = kind === 'strict' ? 'truck' : 'auto'; if (kind === 'free') tr.free = true;
+    if (opt.from) opt = { ...opt, from: { lat: opt.from[0], lon: opt.from[1] } };
+    const r = await Rt.buildRoute(tr, opt), all = [r, ...(r.alts || [])]; S.vehicle = 'truck';
+    return { info: r.gateInfo || '', log: Rt.routeLog().slice(-1)[0] || null, list: all.map(x => ({ street: (x.mans[0] || {}).street, srv: Math.round((x.timeSrv != null ? x.timeSrv : x.time) / 60), red: x.red == null ? null : x.red, born: x.gate && x.gate.cls || '', costing: x.costing })) }; }, back ? [FX.b, FX.a, opt, kind] : [FX.a, FX.b, opt, kind]);
+  // а) «Фура: як Google»: Стрийська в сервера повільна (45 хв) — за самою оцінкою першою була б «через села»; але на Н-09, «через села»
+  //    й об'їзній — червоні місця (вісь 7 т, заборона для вантажівок), тож першою — Стрийська
+  const n0 = routeReqs.length, ra = await build(), reqs = routeReqs.slice(n0), qa = (reqs[0].costing_options || {}).auto || {}, g0 = gateReqs[gateReqs.length - 1] || {};
+  ok(`«як Google»: варіанти з червоними місцями — нижче: ${ra.list.map(x => `«${x.street}» (сервер ${x.srv} хв, обмежень ${x.red})`).join(' → ')}`,
+    ra.list.length === 3 && ra.list[0].street === 'Стрийська вулиця' && ra.list[0].red === 0 && ra.list.slice(1).every(x => x.red === 1) && ra.list[1].street === 'С141224' && ra.list[2].street === 'Н-09', JSON.stringify(ra.list));
+  ok(`«як Google» для фури: серверу — габарити (висота ${qa.height} м, ширина ${qa.width} м, довжина ${qa.length} м), маси немає (${qa.weight}); обмежувача теж (${qa.top_speed})`,
+    reqs[0].costing === 'auto' && qa.height === 4 && qa.width === 2.55 && qa.length === 16.5 && qa.weight === undefined && qa.top_speed === undefined && reqs.every(q => (q.costing_options.auto || {}).height === 4), JSON.stringify(qa));
+  ok(`точка воріт (Стрийська) — лише на дорозі класу воріт: search_filter.min_road_class «${g0.search_filter && g0.search_filter.min_road_class}», радіус ${g0.radius} м, курс ${g0.heading}°`,
+    !!g0.search_filter && g0.search_filter.min_road_class === 'primary' && g0.radius === 40 && g0.costing === 'auto', JSON.stringify(g0));
+  const L = ra.log || { rows: [] }, w0 = L.rows[0] || {}, w3 = L.rows[3] || {};
+  ok(`журнал порядку (${L.rows.length} варіанти, і відкинутий четвертий): «${L.rows.map(w => `${w.n}${w.shown ? '' : '×'}. ${w.src}, ${w.km} км, сервер ${w.srv}, клас ${w.cls}, оцінка ${w.score}, ${w.major} %, покриття ${w.cov}, ${w.turns} пов., обмежень ${w.red}, ${w.roads}`).join(' | ')}»; карта: ${L.tiles}; ворота: ${L.gates}, запитів ${L.asked}`,
+    L.kind === 'free' && L.rows.length === 4 && w0.src === 'ворота primary біля фінішу' && w0.srv === 45 && Math.abs(w0.cls - 22.4) <= 0.6 && w0.major === 36 && w0.turns >= 3 && w0.red === 0 && w0.cov === 1 && w0.shown && /Стрийська|М-06/.test(w0.roads) &&
+    !w3.shown && w3.src === 'сервер' && w3.red === 1 && /^ofm z11, квадратів \d/.test(L.tiles) && /primary@b/.test(L.gates) && L.asked >= 1 && /новий варіант/.test(L.tried), JSON.stringify(L));
+  const lg = await app(page, () => { const l = window.__app.core.getLog().map(x => x.msg), i = l.map((m, k) => /^порядок варіантів/.test(m) ? k : -1).filter(k => k >= 0).pop(); return i == null ? [] : l.slice(i, i + 5); });
+  ok(`у журналі «Лабораторії» — те саме рядками: «${lg[0]}» / «${(lg[1] || '').trim()}» …`, lg.length === 5 && /^порядок варіантів \(free/.test(lg[0]) && /1\. ворота primary біля фінішу · 16\.5 км · сервер 45 · клас 2\d · 36 % · \d+ пов\./.test(lg[1]) && /не показано/.test(lg[4]), JSON.stringify(lg));
+  const keep = await app(page, () => { const l = window.__app.route.routeLog(); return { n: l.length, stored: JSON.parse(localStorage.getItem('reis.routeLog') || '[]').length }; });
+  for (let i = 0; i < 4; i++) await build({ alternates: 1 });
+  const keep2 = await app(page, () => ({ n: window.__app.route.routeLog().length, stored: JSON.parse(localStorage.getItem('reis.routeLog') || '[]').length }));
+  ok(`журнал тримає п'ять останніх побудов, і в телефоні теж (після ще чотирьох — ${keep2.n}, збережено ${keep2.stored})`, keep.n >= 1 && keep2.n === 5 && keep2.stored === 5, JSON.stringify({ keep, keep2 }));
+  // б) «Фура: суворо»: обмеження перевіряє сервер — порядок лише за оцінкою (червоні місця тільки пишемо в журнал)
+  const rs = await build({ alternates: 2 }, 'strict');
+  ok(`«суворо»: порядок за оцінкою, без перестановки за червоними місцями — ${rs.list.map(x => `«${x.street}» (${x.red})`).join(' → ')}; у журналі вид «${rs.log && rs.log.kind}»`,
+    rs.list[0].street === 'С141224' && rs.list[1].street === 'Стрийська вулиця' && rs.list.every(x => x.costing === 'truck') && rs.log && rs.log.kind === 'strict' && rs.log.rows.every(w => w.red != null), JSON.stringify(rs));
+  // в) «Легкова»: ні габаритів, ні червоних місць
+  const n1 = routeReqs.length, rc = await build({ alternates: 2 }, 'car'), qc = (routeReqs[n1].costing_options || {}).auto || {};
+  ok(`«Легкова»: запит без габаритів (висота ${qc.height}), червоних місць не рахуємо (${rc.list.map(x => x.red).join(', ')}); порядок — за оцінкою: першою «${rc.list[0].street}»`,
+    qc.height === undefined && qc.width === undefined && rc.list.every(x => x.red === null) && rc.log.kind === 'car' && rc.list[0].street === 'С141224', JSON.stringify({ qc, rc }));
+  // г) (п. 30) «Новий маршрут» у дорозі (від поточного місця, з варіантами): ворота — лише біля фінішу
+  const gq0 = gateReqs.length, rn = await build({ alternates: 1, altsFrom: true, skipA: true, from: FX.a.map((v, i) => v + (i ? 0.0004 : 0.0003)) });
+  ok(`«Новий маршрут» до міста: ворота біля фінішу (Стрийська) — шукаємо й питаємо (${gateReqs.length - gq0} запит): «${rn.info.slice(0, 70)}…»`, gateReqs.length === gq0 + 1 && /лише біля фінішу/.test(rn.info) && rn.list[0].street === 'Стрийська вулиця', JSON.stringify(rn));
+  G52.rev = true; const gq1 = gateReqs.length, rr = await build({ alternates: 1, altsFrom: true, skipA: true, from: FX.b }, 'free', true); G52.rev = false;
+  ok(`«Новий маршрут» із міста (Стрийська — біля місця, де фура зараз): воріт навколо себе не шукаємо — ${gateReqs.length - gq1} додаткових запитів; ${rr.log ? 'у журналі: ' + (rr.log.info || '—').slice(0, 60) : ''}`,
+    gateReqs.length === gq1 && rr.list.every(x => !x.born) && !!rr.log && rr.log.from === true, JSON.stringify(rr));
+  // д) на екрані, як водій: «Фура: як Google», стоїмо біля старту, тицяємо у фініш → картки варіантів; червоні — з позначкою «обмежень: 1»
+  await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && document.querySelectorAll('#routePick .alt').length >= 3, null, { timeout: 20000 }); await sleep(700);
+  const cards = await app(page, () => [...document.querySelectorAll('#routePick .alt')].map(x => ({ txt: x.textContent.replace(/\s+/g, ' ').trim(), bad: [...x.querySelectorAll('.fl i.bad')].map(i => i.textContent) })));
+  await shot(page, '52-cards-red');
+  ok(`картки «як Google»: ${cards.map(c => '«' + c.txt + '»').join(' | ')} — на другій і третій червоне «обмежень: 1», перша чиста`,
+    cards.length === 3 && !cards[0].bad.length && cards[1].bad.join() === 'обмежень: 1' && cards[2].bad.join() === 'обмежень: 1', JSON.stringify(cards));
+  await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .rwhy', { timeout: 10000 }); await sleep(300);
+  const why = await app(page, () => { const b = document.querySelector('#panelBody .rwhy'), r = b.getBoundingClientRect(); return { rows: [...b.querySelectorAll('.rwhy-r')].map(x => ({ txt: x.textContent.replace(/\s+/g, ' ').trim(), on: x.classList.contains('on') })), head: b.querySelector('.rwhy-t').textContent, inView: r.left >= 0 && r.right <= innerWidth + 1 }; });
+  await app(page, () => document.querySelector('#panelBody .rwhy').scrollIntoView({ block: 'center' })); await sleep(200); await shot(page, '52-why');
+  const rdw = await readCheck(page, '#panelBody .rwhy');
+  ok(`«Деталі» → «${why.head}»: ${why.rows.map(x => '«' + x.txt + '»').join(' ')}`,
+    why.rows.length === 4 && /^1\. .*сервер 45 · клас 2\d · 36 % · \d+ пов\.$/.test(why.rows[0].txt) && why.rows[0].on && /обмежень 1/.test(why.rows[1].txt) && /не показано/.test(why.rows[3].txt) && why.inView && !rdw.length, JSON.stringify({ why, rdw }));
+  ok('прохід 52 без помилок JS', errors.length === 0, errors.join(' | '));
+  ROUTE.fn = null; await ctx.close();
+} catch (e) { ROUTE.fn = null; ok('прохід 52 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід 53: (п. 56, просьба Діми 29.11) низький проїзд — за 5 км, за 1 км і за 100 м, навіть із вимкненим звуком ============
    «Якщо будуть обмеження по висоті, обов'язково навіть з відключеним звуком попереджати, ну заздалегідь, і звук проходження посилювати —
    за 5 кілометрів, за кілометр і за 100 метрів». Підставний рейс (Харків → «Полтава»): проїзд 4,2 м (≈9 км від старту — «впритул»,

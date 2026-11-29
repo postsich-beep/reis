@@ -967,7 +967,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 /* (п. 26) «Чому такий порядок» у «Деталях»: рядок на варіант — номер, дороги, «сервер 34 · клас 22 · 36 % · 5 пов.» */
 .rwhy{margin:2px 0 8px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent);font-size:13px;line-height:1.35;color:var(--ink-2)}
 .rwhy-t{font-weight:700;color:var(--ink);margin-bottom:2px}
-.rwhy-r{padding:2px 0;overflow-wrap:anywhere}.rwhy-r b{color:var(--ink)}.rwhy-r em{font-style:normal;font-variant-numeric:tabular-nums}
+.rwhy-r{padding:3px 0;overflow-wrap:anywhere}.rwhy-r b{color:var(--ink)}.rwhy-r em{display:block;padding-left:1.25em;font-style:normal;font-variant-numeric:tabular-nums}
 .rwhy-r.on{color:var(--ink);font-weight:600}.rwhy-r.off{opacity:.8}
 .gm-cmp{display:flex;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}.gm-cmp .muted{flex:1 1 180px;min-width:0;font-size:13px;line-height:1.3}
 .rp-warn{margin:6px 0 2px;padding:8px 10px;border-radius:12px;font:500 14px/1.3 var(--f-ui);background:rgba(var(--glass2-rgb),.7);color:var(--ink)}
