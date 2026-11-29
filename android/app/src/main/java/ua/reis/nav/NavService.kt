@@ -34,6 +34,8 @@ import kotlin.math.sqrt
 /**
  * Фонова служба: тримає GPS і датчики живими, коли екран вимкнено або застосунок згорнуто.
  * Шле в інтерфейс: loc (GPS і мережеве місце), gnss (супутники), sens (поворот, вібрація, тиск).
+ * (оболонка №11) Тут же живе зв'язок із модулем OBD по Bluetooth (ModLink): служба стартувала — підключаємось до
+ * запам'ятованого модуля; тип служби — location і (коли модуль вибрано й є дозвіл Bluetooth) connectedDevice.
  */
 class NavService : Service(), SensorEventListener {
 
@@ -221,10 +223,19 @@ class NavService : Service(), SensorEventListener {
         ensureChannels(this)
     }
 
+    /** Тип фонової служби — лише той, на який є дозвіл (Android 14 інакше не дає її запустити). */
+    private fun fgsType(): Int {
+        var t = 0
+        if (has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (ModLink.remembered(this) && ModLink.canConnect(this)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        return if (t == 0) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else t
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val n = buildNotification()
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            // повторний старт (модуль щойно вибрали, дали дозвіл) — той самий виклик оновлює тип служби
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, fgsType())
             else startForeground(NOTIF_ID, n)
         } catch (e: Exception) {
             Log.w("Reis", "startForeground failed", e)
@@ -242,6 +253,7 @@ class NavService : Service(), SensorEventListener {
             emitState()
             emitLastKnown()
         }
+        ModLink.attach(this)
         return START_STICKY
     }
 
@@ -347,6 +359,7 @@ class NavService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
+        ModLink.detach()
         handler.removeCallbacks(ticker)
         try { lm.removeUpdates(gpsListener) } catch (_: Exception) {}
         try { lm.removeUpdates(netListener) } catch (_: Exception) {}

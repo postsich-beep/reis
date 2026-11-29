@@ -555,7 +555,7 @@ function aboutHtml() {
   else if (upd.state === 'checking') u = `<div class="muted">${t('updChecking')}</div>`;
   else if (upd.state === 'error') u = `<div class="muted">${t('updError')} ${esc(upd.error)}</div>`;
   else if (upd.state === 'done') u = (upd.apk ? `<div class="card">${t('updApk', esc(upd.apk.name))}<div class="btns"><button class="btn pri wide" data-act="apk">${t('updInstall')}</button></div></div>` : '')
-    + (upd.web ? `<div class="card" style="margin-top:8px">${t('updWebNew', upd.web.ver)}</div>` : '') + (!upd.apk && !upd.web ? `<div class="muted">${t('updNone')}</div>` : '');
+    + (upd.web ? `<div class="card" style="margin-top:8px">${t(upd.sigBad ? 'updSigBad' : 'updWebNew', upd.web.ver)}</div>` : '') + (!upd.apk && !upd.web ? `<div class="muted">${t('updNone')}</div>` : '');
   return `<div class="card"><b style="font:800 34px var(--f-num)">РЕЙС</b><div class="muted">${t('aboutText')}</div>
     <div style="margin-top:8px">${t('diagVer')}: ${VERSION.name} · web ${VERSION.web}${info.native ? ' · apk ' + esc(info.app) + ' (' + info.code + ')' : ''}</div></div>
   <div class="sec">${t('updSec')}</div>${u}
@@ -590,6 +590,8 @@ export function initLab() {
     updBar();
   });
   bus.on('native:webUpdated', d => {
+    // (оболонка №11) підпис не зійшовся — оновлення не встановлено, працюємо на поточній; кажемо один раз на версію
+    if (d && !d.ok && d.sig) { log('warn', 'оновлення інтерфейсу' + (d.ver ? ' №' + d.ver : '') + ' НЕ прийнято: підпис ' + d.sig); const k = String(d.ver || d.sig); if (upd.sigBad !== k) { upd.sigBad = k; toast(t('updSigBad'), 'yellow', 9000); refresh('about'); } return; }
     if (!(d && d.ok)) { log('warn', 'оновлення інтерфейсу: ' + ((d && d.error) || '')); return; }
     upd.webReady = true; upd.webName = (upd.web && upd.web.name) || ''; updBar();
     if (!P.canReloadUi()) return;

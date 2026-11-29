@@ -106,7 +106,8 @@ class NeuralTts(private val ctx: Context, private val emit: (String, JSONObject)
     fun unload() { stop(); exec.execute { release() } }
 
     /* ---------- фраза: синтез → гучність → відтворення з приглушенням музики ---------- */
-    fun speak(pack: String, sid: Int, text: String, rate: Float, id: String, onFail: (String) -> Unit) {
+    /** usage — (оболонка №11) потік: звичайні фрази — навігаційні підказки; гучні попередження — будильник (USAGE_ALARM). */
+    fun speak(pack: String, sid: Int, text: String, rate: Float, id: String, usage: Int = AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, onFail: (String) -> Unit) {
         val my = gen.incrementAndGet()
         stopTrack()
         exec.execute {
@@ -132,7 +133,7 @@ class NeuralTts(private val ctx: Context, private val emit: (String, JSONObject)
             // 2) Відтворення. Звуковий вихід міг на мить зникнути (Bluetooth машини, дзвінок) — ще одна спроба через 0,3 с.
             for (attempt in 0..1) {
                 try {
-                    play(a.samples, a.sampleRate, my)
+                    play(a.samples, a.sampleRate, my, usage)
                     if (my == gen.get()) emit("voice", JSONObject().put("state", "spoke").put("eng", "neural").put("ms", ms).put("sid", sid))
                     done(); return@execute
                 } catch (e: Throwable) {
@@ -152,7 +153,7 @@ class NeuralTts(private val ctx: Context, private val emit: (String, JSONObject)
         try { tr.pause(); tr.flush() } catch (_: Exception) {}
     }
 
-    private fun play(raw: FloatArray, sr: Int, my: Int) {
+    private fun play(raw: FloatArray, sr: Int, my: Int, usage: Int) {
         if (raw.isEmpty()) return
         // рівна гучність: пік ~0,9 (тихі фрази підсилюємо не більше ніж утричі), 60 мс тиші на початку — щоб Bluetooth не «з'їв» перший склад
         var peak = 0f
@@ -164,7 +165,7 @@ class NeuralTts(private val ctx: Context, private val emit: (String, JSONObject)
 
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+            .setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
         try { am.requestAudioFocus(focus) } catch (_: Exception) {}

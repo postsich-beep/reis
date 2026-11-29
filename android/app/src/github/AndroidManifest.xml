@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- (оболонка №11) Лише варіант «github» (reis.apk з випусків GitHub): застосунок сам завантажує новий APK і відкриває
+     системне встановлення. У варіанті «play» цього немає — Google Play оновлює застосунок сам і забороняє інші способи. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- оновлення з плашки в застосунку: завантажений reis.apk відкриваємо системним встановлювачем -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="ua.reis.nav.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

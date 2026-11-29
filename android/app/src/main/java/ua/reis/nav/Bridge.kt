@@ -6,17 +6,23 @@ import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import android.util.Log
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import org.json.JSONObject
@@ -31,11 +37,13 @@ import java.util.concurrent.Executors
 /**
  * Місток між інтерфейсом (JavaScript) і телефоном. У JS це об'єкт window.ReisNative.
  * Відповіді й події йдуть назад через MainActivity.emit → window.__reis(type, data).
+ * (оболонка №11) Спільна частина обох варіантів; встановлення APK — лише у варіанті github (src/github/…/AppBridge.kt),
+ * у варіанті play AppBridge нічого не додає.
  */
-class Bridge(private val act: MainActivity) {
+open class Bridge(protected val act: MainActivity) {
 
-    private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newFixedThreadPool(4)
+    protected val main = Handler(Looper.getMainLooper())
+    protected val io = Executors.newFixedThreadPool(4)
 
     // Запити через місток дозволені лише до цих сайтів (вони не віддають дані сторінкам напряму).
     private val httpHosts = setOf("t.me", "api.alerts.in.ua", "alerts.in.ua", "api.anthropic.com")
@@ -48,7 +56,16 @@ class Bridge(private val act: MainActivity) {
     private var notifId = 100
     private var update: JSONObject? = null
 
-    private fun emit(type: String, o: JSONObject) = act.emit(type, o.toString())
+    /** Чи вміє ця збірка сама завантажити й поставити новий APK (github — так; play — ні: оновлює Google Play). */
+    protected open val canInstall: Boolean get() = false
+    /** Новішого APK немає — прибрати завантажений раніше файл (лише github). */
+    protected open fun dropApk() {}
+
+    protected fun emit(type: String, o: JSONObject) {
+        // гучне попередження договорене — гучність будильника повертаємо, щойно фраза скінчилась
+        if (type == "tts" && urgentId.isNotEmpty() && o.optString("id") == urgentId && o.optString("state") != "") main.postDelayed({ restoreVolume() }, 700)
+        act.emit(type, o.toString())
+    }
 
     // Якісний голос із завантажуваного пакета (sherpa-onnx, Piper). Не вибрано чи не вдалося — системний голос телефону.
     private val neural = NeuralTts(act.applicationContext) { t, o -> emit(t, o) }
@@ -56,12 +73,16 @@ class Bridge(private val act: MainActivity) {
     @Volatile private var voiceSel: VoiceSel? = null
 
     /* ---------- загальне ---------- */
+    // (оболонка №11) store — варіант збірки; inst — сама ставить APK (лише github); bt — є Bluetooth LE для модуля;
+    // share — приймає «Поділитись»; urgent — гучні попередження; sig — перевірка підпису оновлень: on · off (ключів немає) · broken
     @JavascriptInterface
     fun info(): String = JSONObject()
         .put("native", true).put("app", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE)
         .put("web", WebStore.activeVersion).put("bundledWeb", WebStore.bundledVersion)
         .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MANUFACTURER + " " + Build.MODEL)
-        .put("repo", BuildConfig.UPDATE_REPO).put("nativeRev", BuildConfig.NATIVE_REV).put("inst", true).put("voices", 1).toString()
+        .put("repo", BuildConfig.UPDATE_REPO).put("nativeRev", BuildConfig.NATIVE_REV).put("inst", canInstall).put("voices", 1)
+        .put("store", if (BuildConfig.SELF_UPDATE) "github" else "play").put("bt", ModLink.supported(act)).put("share", true)
+        .put("urgent", true).put("sig", WebSig.state(act)).put("files", true).toString()
 
     @JavascriptInterface
     fun ready() { act.onJsReady() }
@@ -84,10 +105,11 @@ class Bridge(private val act: MainActivity) {
     @JavascriptInterface
     fun setPip(on: Boolean): Boolean = try { act.setPip(on) } catch (_: Exception) { false }
 
+    /** (оболонка №11) https:// і http:// — браузер (лише перегляд, ACTION_VIEW), tel: — набір номера (дзвонить водій сам). */
     @JavascriptInterface
     fun openUrl(url: String) {
-        if (!url.startsWith("https://")) return
-        main.post { try { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {} }
+        if (Links.intentFor(url) == null) return
+        main.post { Links.open(act, url) }
     }
 
     /** Системні налаштування геолокації (кнопка «Увімкнути геолокацію»). */
@@ -177,7 +199,7 @@ class Bridge(private val act: MainActivity) {
         systemSpeak(text, lang, rate, id)
     }
 
-    private fun systemSpeak(text: String, lang: String, rate: Float, id: String) {
+    private fun systemSpeak(text: String, lang: String, rate: Float, id: String, alarm: Boolean = false) {
         main.post {
             if (ttsFailed) { emit("tts", JSONObject().put("id", id).put("state", "error")); return@post }
             withTts {
@@ -190,7 +212,10 @@ class Bridge(private val act: MainActivity) {
                         emit("ttsLang", JSONObject().put("ok", false).put("lang", lang).put("reason", "voice"))
                 }
                 t.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
-                val res = t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+                // гучне попередження — потоком будильника: звучить і тоді, коли звук мультимедіа на нулі
+                val p = Bundle()
+                if (alarm) p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+                val res = t.speak(text, TextToSpeech.QUEUE_FLUSH, p, id)
                 if (res != TextToSpeech.SUCCESS) emit("tts", JSONObject().put("id", id).put("state", "error"))
             }
         }
@@ -198,6 +223,88 @@ class Bridge(private val act: MainActivity) {
 
     @JavascriptInterface
     fun stopSpeak() { neural.stop(); main.post { try { tts?.stop() } catch (_: Exception) {} } }
+
+    /* ---------- (оболонка №11, просьба Діми) гучне попередження ----------
+       Обмеження висоти попереду: звучить завжди — навіть коли звук програми вимкнено кнопкою, а звук мультимедіа на нулі.
+       Звук іде потоком будильника (USAGE_ALARM): тон, потім фраза (якісним голосом, якщо вибрано, інакше голосом телефону),
+       вібрація з тими ж правами. level — ступінь, відстань у метрах: 5000, 1000, 100. На ступені 100 м і ближче гучність
+       будильника на час фрази піднімаємо до 80 % (якщо була тихіша) і потім повертаємо, як була. */
+    @Volatile private var urgentId = ""
+    private var volSaved = -1
+    private val volBack = Runnable { restoreVolume() }
+
+    @JavascriptInterface
+    fun urgentAlert(level: Int, text: String) {
+        val say = text.take(300)
+        main.post {
+            val am = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val near = level in 0..150
+            if (near) {
+                try {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                    val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    val want = Math.ceil(max * 0.8).toInt()
+                    if (cur < want) { if (volSaved < 0) volSaved = cur; am.setStreamVolume(AudioManager.STREAM_ALARM, want, 0) }
+                } catch (e: Exception) { Log.w("Reis", "alarm volume", e) }
+                main.removeCallbacks(volBack); main.postDelayed(volBack, 25_000)      // запасне повернення, якщо фраза «загубилась»
+            }
+            urgentBuzz(level)
+            val ms = urgentTone(level)
+            if (say.isBlank()) { if (near) { main.removeCallbacks(volBack); main.postDelayed(volBack, ms + 800L) }; return@post }
+            val id = "urgent-" + SystemClock.uptimeMillis()
+            urgentId = id
+            main.postDelayed({ urgentSpeak(say, id) }, ms + 150L)
+        }
+    }
+
+    private fun urgentSpeak(text: String, id: String) {
+        val lang = if (ttsLang.isNotEmpty()) ttsLang else "uk-UA"
+        val v = voiceSel
+        if (v != null && lang.lowercase().startsWith(v.lang) && neural.installed(v.pack)) {
+            main.post { try { tts?.stop() } catch (_: Exception) {} }
+            neural.speak(v.pack, v.sid, text, 1.0f, id, AudioAttributes.USAGE_ALARM) { systemSpeak(text, lang, 1.0f, id, alarm = true) }
+            return
+        }
+        neural.stop()
+        systemSpeak(text, lang, 1.0f, id, alarm = true)
+    }
+
+    /** Тон потоком будильника; повертає, скільки він триває, мс. */
+    private fun urgentTone(level: Int): Int {
+        val (tone, ms) = when {
+            level in 0..150 -> ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD to 700
+            level in 151..1500 -> ToneGenerator.TONE_PROP_BEEP2 to 400
+            else -> ToneGenerator.TONE_PROP_BEEP to 250
+        }
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            tg.startTone(tone, ms)
+            main.postDelayed({ try { tg.release() } catch (_: Exception) {} }, ms + 300L)
+        } catch (e: Exception) { Log.w("Reis", "tone", e) }
+        return ms
+    }
+
+    @Suppress("DEPRECATION")          // вібрація з правами будильника (і в беззвучному режимі): з Android 13 є новіший виклик, старий працює
+    private fun urgentBuzz(level: Int) {
+        val pat = when {
+            level in 0..150 -> longArrayOf(0, 600, 200, 600, 200, 600)
+            level in 151..1500 -> longArrayOf(0, 300, 150, 300)
+            else -> longArrayOf(0, 250)
+        }
+        try {
+            val vb = act.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+            vb.vibrate(VibrationEffect.createWaveform(pat, -1), attrs)
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreVolume() {
+        main.removeCallbacks(volBack)
+        urgentId = ""
+        if (volSaved < 0) return
+        try { (act.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_ALARM, volSaved, 0) } catch (_: Exception) {}
+        volSaved = -1
+    }
 
     /* ---------- голоси: системний або якісний із пакета ---------- */
     /** pack = "" — системний голос; інакше пакет (напр. "uk") і диктор sid; lang — для якої мови інтерфейсу (напр. "uk"). */
@@ -254,7 +361,7 @@ class Bridge(private val act: MainActivity) {
     }
 
     /* ---------- мережа ---------- */
-    private fun readLimited(c: HttpURLConnection, limit: Int): ByteArray {
+    protected fun readLimited(c: HttpURLConnection, limit: Int): ByteArray {
         val stream = (if (c.responseCode >= 400) c.errorStream else c.inputStream) ?: return ByteArray(0)
         val out = ByteArrayOutputStream()
         stream.use { s ->
@@ -269,7 +376,7 @@ class Bridge(private val act: MainActivity) {
         return out.toByteArray()
     }
 
-    private fun open(url: String, timeout: Int): HttpURLConnection {
+    protected fun open(url: String, timeout: Int): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = timeout.coerceIn(3000, 30000)
         c.readTimeout = timeout.coerceIn(3000, 90000)
@@ -381,7 +488,7 @@ class Bridge(private val act: MainActivity) {
     fun offlineDelete() { OfflineMap.delete(act) }
 
     /* ---------- оновлення: версія на сторінці останнього релізу GitHub ---------- */
-    private fun releaseUrl(file: String) = "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest/download/" + file
+    protected fun releaseUrl(file: String) = "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases/latest/download/" + file
 
     @JavascriptInterface
     fun checkUpdate() {
@@ -397,11 +504,12 @@ class Bridge(private val act: MainActivity) {
                 // Новий APK пропонуємо, лише коли змінилася сама оболонка (native); інтерфейс приходить окремо, без перевстановлення
                 val apkNewer = v.optInt("apkCode", 0) > BuildConfig.VERSION_CODE
                 val needApk = if (v.has("native")) v.optInt("native", 0) > BuildConfig.NATIVE_REV else apkNewer
-                if (apkNewer && needApk)
+                // варіант play новий APK не пропонує: його ставить Google Play
+                if (canInstall && apkNewer && needApk)
                     o.put("apk", JSONObject().put("code", v.optInt("apkCode")).put("name", v.optString("apkName")))
                 if (v.optInt("web", 0) > WebStore.activeVersion)
                     o.put("web", JSONObject().put("ver", v.optInt("web")).put("name", v.optString("name")))
-                if (!apkNewer) try { apkFile().delete() } catch (_: Exception) {}
+                if (!apkNewer) dropApk()
             } catch (e: Exception) {
                 o.put("error", e.message ?: e.javaClass.simpleName)
             } finally {
@@ -411,116 +519,123 @@ class Bridge(private val act: MainActivity) {
         }
     }
 
+    /** (оболонка №11) Підпис web.zip не зійшовся або його немає. kind: missing · bad · nokey (ключі в APK не читаються). */
+    private class SigError(val kind: String) : IOException("sig:$kind")
+
+    /** Невеликий файл випуску (підпис); null — його немає (404). */
+    private fun fetchSmall(url: String, limit: Int): ByteArray? {
+        var c: HttpURLConnection? = null
+        try {
+            c = open(url, 15000)
+            val code = c.responseCode
+            if (code == 404) return null
+            if (code != 200) throw IOException("HTTP $code")
+            return readLimited(c, limit)
+        } finally {
+            try { c?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Оновлення інтерфейсу. (оболонка №11) Спершу підпис, потім web.zip — у тимчасовий файл; підпис перевіряємо відкритими
+     * ключами з APK (WebSig) і лише тоді розпаковуємо (WebStore.install). Не зійшлося — лишаємось на поточній версії й кажемо
+     * інтерфейсу: webUpdated { ok:false, error:"sig:…", sig }. Ключів в APK немає — перевірки немає (як до №11), це в журналі.
+     */
     @JavascriptInterface
     fun applyWebUpdate() {
         io.execute {
             val o = JSONObject()
             var c: HttpURLConnection? = null
+            val dir = File(act.cacheDir, "upd").apply { mkdirs() }
+            val tmp = File(dir, "web.zip.part")
+            val want = update?.optInt("web", 0) ?: 0
             try {
                 if (BuildConfig.UPDATE_REPO.isEmpty()) throw IOException("norepo")
+                val keys = WebSig.keys(act)
+                var sig: ByteArray? = null
+                if (keys.required) {
+                    if (keys.list.isEmpty()) throw SigError("nokey")
+                    if (WebSig.recentlyFailed(act, want)) throw SigError("bad")          // цю версію вже відкинули — не качаємо знову
+                    sig = fetchSmall(releaseUrl("web.zip.sig"), 4096) ?: throw SigError("missing")
+                } else Log.w("ReisSig", "оновлення інтерфейсу без перевірки підпису: у цьому APK немає відкритих ключів")
                 c = open(releaseUrl("web.zip"), 60000)
                 if (c.responseCode != 200) throw IOException("HTTP " + c.responseCode)
-                val ver = c.inputStream.use { WebStore.install(act, it) }
+                c.inputStream.use { inp ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(65536); var total = 0L
+                        while (true) {
+                            val n = inp.read(buf); if (n < 0) break
+                            total += n; if (total > 64L * 1024 * 1024) throw IOException("zip too large")
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                try { c.disconnect() } catch (_: Exception) {}
+                c = null
+                if (sig != null) {
+                    if (!WebSig.verify(tmp, sig, keys.list)) { WebSig.markFailed(act, want); throw SigError("bad") }
+                    o.put("sig", "ok")
+                } else o.put("sig", "off")
+                val ver = tmp.inputStream().use { WebStore.install(act, it) }
                 o.put("ok", true).put("ver", ver)
+            } catch (e: SigError) {
+                Log.e("ReisSig", "оновлення інтерфейсу ${if (want > 0) "№$want " else ""}НЕ прийнято: підпис ${e.kind}")
+                o.put("ok", false).put("error", e.message).put("sig", e.kind)
+                if (want > 0) o.put("ver", want)
             } catch (e: Exception) {
                 o.put("ok", false).put("error", e.message ?: e.javaClass.simpleName)
             } finally {
                 try { c?.disconnect() } catch (_: Exception) {}
+                try { tmp.delete() } catch (_: Exception) {}
             }
             emit("webUpdated", o)
         }
     }
 
+    /* ---------- (оболонка №11) модуль OBD по Bluetooth (ModLink) ---------- */
+    /** Сумісність із веб-частиною 1.1.33–1.1.39 (вона кличе це при кожному запуску): нічого не питає й не шукає —
+     *  лише каже стан; запам'ятований модуль служба підключає сама. */
+    @JavascriptInterface
+    fun obdStart() { act.emit("obdLink", ModLink.status().toString()) }
+
+    /** «Знайти модуль»: дозвіл Bluetooth — саме тут (і лише тут чи в obdConnect), далі 12 с пошуку; список — obdDevs. */
+    @JavascriptInterface
+    fun obdScan() { main.post { act.withBt(true) { ModLink.scan(act) } } }
+
+    @JavascriptInterface
+    fun obdStopScan() { main.post { ModLink.stopScan(); act.emit("obdLink", ModLink.status().toString()) } }
+
+    /** Вибрали модуль у списку: запам'ятати й підключитись; зв'язок далі тримає служба. */
+    @JavascriptInterface
+    fun obdConnect(addr: String) {
+        val a = addr.trim().uppercase()
+        if (!Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(a)) return
+        main.post { act.withBt(false) { ModLink.connect(act, a); act.ensureService() } }
+    }
+
+    @JavascriptInterface
+    fun obdForget() { ModLink.forget(act) }
+
+    @JavascriptInterface
+    fun obdStatus(): String = ModLink.status().toString()
+
+    /** Запис у характеристику модуля (ctrl — команди модулю). h — base64 або hex. */
+    @JavascriptInterface
+    fun obdWrite(c: String, h: String): Boolean {
+        val s = h.trim()
+        val data = try {
+            if (s.length % 2 == 0 && Regex("^[0-9a-fA-F]+$").matches(s)) ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+            else Base64.decode(s, Base64.DEFAULT)
+        } catch (_: Exception) { return false }
+        return ModLink.write(c.lowercase(), data)
+    }
+
+    /** Запис усієї шини у файл (Download/Reis) — пише служба, не JS. Відповідь — busRec. */
+    @JavascriptInterface
+    fun obdRecord(on: Boolean) { ModLink.record(act, on) }
+
     @JavascriptInterface
     fun reloadUi() = act.reloadUi()
-
-    /* ---------- оновлення застосунку з плашки: завантажуємо reis.apk у телефон і відкриваємо системне встановлення ---------- */
-    private fun apkFile(): File = File(File(act.cacheDir, "upd").apply { mkdirs() }, "reis.apk")
-    @Volatile private var apkBusy = false
-
-    /** Завантажений файл — справді наш застосунок і новіший за встановлений. */
-    private fun apkReady(f: File): Boolean {
-        if (!f.exists() || f.length() < 100_000) return false
-        @Suppress("DEPRECATION")
-        val pi = act.packageManager.getPackageArchiveInfo(f.path, 0) ?: return false
-        @Suppress("DEPRECATION")
-        val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
-        return pi.packageName == act.packageName && code > BuildConfig.VERSION_CODE.toLong()
-    }
-
-    @JavascriptInterface
-    fun installApk() {
-        if (BuildConfig.UPDATE_REPO.isEmpty() || apkBusy) return
-        apkBusy = true
-        io.execute {
-            try {
-                val f = apkFile()
-                if (!apkReady(f)) {
-                    val tmp = File(f.parentFile, "reis.apk.part")
-                    var c: HttpURLConnection? = null
-                    try {
-                        c = open(releaseUrl("reis.apk"), 30000)
-                        if (c.responseCode != 200) throw IOException("HTTP " + c.responseCode)
-                        val total = c.contentLengthLong
-                        var got = 0L
-                        var lastPct = -1
-                        emit("apk", JSONObject().put("state", "dl").put("pct", 0))
-                        c.inputStream.use { inp ->
-                            tmp.outputStream().use { out ->
-                                val buf = ByteArray(65536)
-                                while (true) {
-                                    val n = inp.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    got += n
-                                    val pct = if (total > 0) (got * 100 / total).toInt() else -1
-                                    if (pct >= lastPct + 2 || (pct == 100 && lastPct != 100)) {
-                                        lastPct = pct
-                                        emit("apk", JSONObject().put("state", "dl").put("pct", pct).put("got", got))
-                                    }
-                                }
-                            }
-                        }
-                    } finally {
-                        try { c?.disconnect() } catch (_: Exception) {}
-                    }
-                    if (f.exists()) f.delete()
-                    if (!tmp.renameTo(f)) throw IOException("rename")
-                    if (!apkReady(f)) { f.delete(); throw IOException("bad apk") }
-                }
-                main.post { launchInstall() }
-            } catch (e: Exception) {
-                emit("apk", JSONObject().put("state", "error").put("error", e.message ?: e.javaClass.simpleName))
-            } finally {
-                apkBusy = false
-            }
-        }
-    }
-
-    private fun launchInstall() {
-        try {
-            if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-                // перший раз Android просить дозволити «встановлення з цього джерела» — відкриваємо цей перемикач
-                emit("apk", JSONObject().put("state", "perm"))
-                act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.packageName)))
-                return
-            }
-            val uri = Uri.parse("content://" + act.packageName + ".apk/reis.apk")
-            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            act.startActivity(i)
-            emit("apk", JSONObject().put("state", "install"))
-        } catch (e: Exception) {
-            emit("apk", JSONObject().put("state", "error").put("error", e.message ?: e.javaClass.simpleName))
-        }
-    }
-
-    /** Запасний шлях: завантажити reis.apk браузером (як раніше). */
-    @JavascriptInterface
-    fun apkInBrowser() {
-        if (BuildConfig.UPDATE_REPO.isEmpty()) return
-        openUrl(releaseUrl("reis.apk"))
-    }
 
     fun shutdown() {
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}

@@ -93,14 +93,18 @@ jobs:
           rm -rf android/app/src/main/assets/web
           cp -r web android/app/src/main/assets/web
 
+      # (оболонка №11) Варіантів два: github (reis.apk, як досі) і play (для Google Play — збирається лише в apk-check.yml).
+      # Варіант github кладе файл у apk/github/release — копіюємо туди, звідки його бере крок «Файли релізу».
       - name: Збірка APK
         working-directory: android
-        run: >
-          gradle --no-daemon :app:assembleRelease
-          -PvCode=${{ steps.v.outputs.code }}
-          -PvName=${{ steps.v.outputs.name }}
-          -PupdateRepo=${{ github.repository }}
-          -PnativeRev=${{ steps.v.outputs.native }}
+        run: |
+          gradle --no-daemon :app:assembleGithubRelease \
+            -PvCode=${{ steps.v.outputs.code }} \
+            -PvName=${{ steps.v.outputs.name }} \
+            -PupdateRepo=${{ github.repository }} \
+            -PnativeRev=${{ steps.v.outputs.native }}
+          mkdir -p app/build/outputs/apk/release
+          cp app/build/outputs/apk/github/release/app-github-release.apk app/build/outputs/apk/release/app-release.apk
 
       - name: Файли релізу
         run: |
@@ -113,6 +117,14 @@ jobs:
           git archive --format=tar.gz --prefix=reis-${{ steps.v.outputs.name }}/ -o out/source.tar.gz HEAD
           ls -la out
 
+      # (оболонка №11) Підпис оновлення інтерфейсу. Телефон з оболонкою №11, у якій є відкриті ключі
+      # (android/app/src/main/assets/webkeys/*.pem), приймає web.zip лише з правильним web.zip.sig.
+      # Закритий ключ — секрет WEB_SIGN_KEY (PEM, ECDSA P-256), у сховище й журнал він не потрапляє.
+      - name: Підпис web.zip
+        env:
+          WEB_SIGN_KEY: ${{ secrets.WEB_SIGN_KEY }}
+        run: bash tools/sign-web.sh out/web.zip
+
       - name: Реліз
         uses: softprops/action-gh-release@v2
         with:
@@ -124,6 +136,7 @@ jobs:
           make_latest: 'true'
           files: |
             out/reis.apk
+            out/web.zip.sig
             out/web.zip
             out/version.json
             out/SHA256SUMS
@@ -141,6 +154,7 @@ jobs:
             SHA256SUMS — контрольні суми; source.tar.gz — вихідний код саме цієї версії.
           files: |
             out/reis.apk
+            out/web.zip.sig
             out/web.zip
             out/version.json
             out/SHA256SUMS

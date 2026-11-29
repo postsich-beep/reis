@@ -22,6 +22,10 @@ window.__reis = (type, d) => {
     }
     else if (type === 'tts') { if (d.id === ttsId && ttsResolve) { const r = ttsResolve; ttsResolve = null; r(); } }
     else if (type === 'stt') { if (sttHandler) sttHandler(d); }
+    // (оболонка №11) модуль OBD: пакети — одразу на шину «mod» (часті, без префікса); список і стан — ще й запам'ятати
+    else if (type === 'mod') { if (d && d.c) { mod.n++; mod.last = Date.now(); bus.emit('mod', d); } }
+    else if (type === 'obdDevs') { mod.devs = Array.isArray(d && d.list) ? d.list : []; mod.done = !!(d && d.done); mod.err = (d && d.err) || ''; bus.emit('native:obdDevs', d); }
+    else if (type === 'obdLink') { mod.link = d || null; bus.emit('native:obdLink', d); }
     else bus.emit('native:' + type, d);
   } catch (e) { log('err', 'native event ' + type + ': ' + e); }
 };
@@ -224,4 +228,33 @@ export function installApk() { if (N) { try { N.installApk(); return true; } cat
 /** Запасний шлях оновлення — reis.apk браузером (оболонка з 1.1.1; старіші й так відкривають браузер в installApk). */
 export function apkInBrowser() { if (N) { try { if (typeof N.apkInBrowser === 'function') N.apkInBrowser(); else N.installApk(); return true; } catch (_) {} } return false; }
 export function nativeReady() { if (N) { try { N.ready(); } catch (_) {} } }
+
+/* ---------- (оболонка №11) модуль OBD по Bluetooth ----------
+   Пошук — лише по кнопці (дозвіл Bluetooth оболонка питає саме тоді); вибраний модуль оболонка запам'ятовує, тримає зв'язок у
+   фоновій службі й сама перепідключається. Події: obdLink { state: off · search · connecting · ok · lost · err, dev, addr, msg },
+   obdDevs { list: [{ addr, name, rssi, known }], done, err }, mod { c: info · stat · can · imu · wifi, h: байти base64 } — розбір
+   пакетів тут, у веб-частині (новий параметр шини — без нового APK). */
+export const mod = { devs: [], done: true, err: '', link: null, n: 0, last: 0 };
+export const modCapable = () => !!(N && typeof N.obdScan === 'function');
+const modCall = (fn, ...a) => { if (!modCapable() || typeof N[fn] !== 'function') return false; try { const r = N[fn](...a); return r === undefined ? true : r; } catch (e) { log('warn', fn + ' ' + e); return false; } };
+export const obdScan = () => modCall('obdScan');
+export const obdStopScan = () => modCall('obdStopScan');
+export const obdConnect = addr => modCall('obdConnect', String(addr || ''));
+export const obdForget = () => modCall('obdForget');
+export const obdWrite = (c, h) => !!modCall('obdWrite', String(c || ''), String(h || ''));
+export const obdRecord = on => modCall('obdRecord', !!on);
+export function obdStatus() { const r = modCall('obdStatus'); try { return typeof r === 'string' ? JSON.parse(r) : null; } catch (_) { return null; } }
+/** base64 з пакета mod → байти */
+export function modBytes(h) { try { const s = atob(String(h || '')); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; } catch (_) { return new Uint8Array(0); } }
+
+/* ---------- (оболонка №11, просьба Діми) гучне попередження ----------
+   Звучить і тоді, коли звук програми вимкнено, а звук мультимедіа на нулі (потік будильника), з вібрацією.
+   level — ступінь, відстань у метрах: 5000 · 1000 · 100 (на 100 м оболонка ще й піднімає гучність будильника до 80 % на час фрази).
+   Повертає true, якщо сказала оболонка; false — оболонка старіша за №11 (тоді попередження — звичайним голосом). */
+export const urgentCapable = () => !!(N && typeof N.urgentAlert === 'function');
+export function urgentAlert(level, text) {
+  if (!urgentCapable()) return false;
+  const say = neuralOn() ? ukSpeech(String(text || '')) : String(text || '');
+  try { N.urgentAlert(Math.max(0, Math.round(+level || 0)), say); return true; } catch (e) { log('warn', 'urgentAlert ' + e); return false; }
+}
 export const online = () => navigator.onLine !== false;

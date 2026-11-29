@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -18,6 +20,7 @@ import android.util.Rational
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -25,6 +28,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /** Єдиний екран: WebView з інтерфейсом. Уся «залізна» робота — в NavService і Bridge. */
 class MainActivity : Activity() {
@@ -33,15 +37,31 @@ class MainActivity : Activity() {
         @Volatile var instance: MainActivity? = null
         private const val REQ_LOCATION = 11
         private const val REQ_MIC = 12
+        private const val REQ_FILE = 13
+        private const val REQ_BT = 14
+        private const val REQ_BT_SCAN = 15
+        private const val REQ_BT_ON = 16
         private const val BG = "#13171C"
+
+        // (оболонка №11) Черга подій до готовності сторінки. Часті (місце, датчики, пакети модуля) до готовності не потрібні —
+        // їх не тримаємо: раніше потік кадрів забивав чергу на 50 місць, і губились дозволи, оновлення, стан модуля.
+        private val DROP_EARLY = setOf("loc", "sens", "gnss", "gnssq", "mod", "obd")
+        // стан — лише останній
+        private val LATEST_ONLY = setOf("locstate", "obdLink", "obdDevs", "pip")
+        // ці черга не губить ніколи (їх мало)
+        private val MUST_KEEP = setOf("perm", "update", "webUpdated", "share", "obdLink", "obdDevs", "apk", "saved", "busRec")
+        private const val PENDING_MAX = 50
     }
 
     lateinit var web: WebView
         private set
     private lateinit var bridge: Bridge
     private var jsReady = false
-    private val pending = ArrayList<String>()
+    private val pending = ArrayList<Pair<String, String>>()
     private var micThen: (() -> Unit)? = null
+    private var btThen: (() -> Unit)? = null
+    private var fileCb: ValueCallback<Array<Uri>>? = null
+    private val shareIo = Executors.newSingleThreadExecutor()
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     var userAgent: String = "ReisNav"
         private set
@@ -72,7 +92,7 @@ class MainActivity : Activity() {
         userAgent = s.userAgentString + " ReisNav/" + BuildConfig.VERSION_NAME
         s.userAgentString = userAgent
 
-        bridge = Bridge(this)
+        bridge = AppBridge(this)          // варіант github — з установленням APK, play — без (src/github, src/play)
         web.addJavascriptInterface(bridge, "ReisNative")
 
         web.webViewClient = object : WebViewClient() {
@@ -88,7 +108,8 @@ class MainActivity : Activity() {
                 val u = request.url
                 if (u.host == WebStore.HOST) return false
                 // Чужі сторінки всередині застосунку не відкриваємо: місток ReisNative бачить лише наш інтерфейс.
-                try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) {}
+                // Назовні — лише перегляд сторінки чи набір номера (Links), посилання Google Maps — не в самого себе.
+                Links.open(this@MainActivity, u.toString())
                 return true
             }
         }
@@ -101,10 +122,45 @@ class MainActivity : Activity() {
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                 callback.invoke(origin, false, false)       // місце дає NavService, не браузер
             }
+
+            // (оболонка №11) <input type="file"> — «Завантажити дані з файлу»: системний вибір файлу (дозволів не треба —
+            // Android дає доступ лише до вибраного файлу). Тип не звужуємо: .json у телефонах часто без типу.
+            override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+                fileCb?.onReceiveValue(null)
+                fileCb = cb
+                val i = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                return try { startActivityForResult(i, REQ_FILE); true } catch (e: Exception) {
+                    Log.w("Reis", "file chooser", e); fileCb = null; false
+                }
+            }
         }
         watchNetwork()
         web.loadUrl("https://" + WebStore.HOST + "/index.html")
+        if (savedInstanceState == null) takeShare(intent)
     }
+
+    /* ---------- (оболонка №11) «Поділитись» → «Рейс» ---------- */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeShare(intent)
+    }
+
+    private fun takeShare(i: Intent?) {
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return     // з «Останніх» — уже показували
+        val item = try { Share.from(i) } catch (e: Exception) { Log.w("Reis", "share", e); null } ?: return
+        Log.i("Reis", "share: " + item.src + " " + (if (item.lat != null) "з координатами" else "текст"))
+        // коротке посилання Google Maps — розгортаємо (є інтернет), щоб одразу показати точку
+        if (item.lat == null && Share.isShort(item.url) && online()) {
+            shareIo.execute {
+                try { Share.expand(item, userAgent) } catch (e: Exception) { Log.w("Reis", "share expand", e) }
+                emit("share", item.json().toString())
+            }
+        } else emit("share", item.json().toString())
+    }
+
+    private fun online(): Boolean = try { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).activeNetwork != null } catch (_: Exception) { false }
 
     /** WebView сам не знає, чи є мережа: повідомляємо, щоб інтерфейс перемикався на збережену карту. */
     private fun watchNetwork() {
@@ -126,8 +182,11 @@ class MainActivity : Activity() {
     fun emit(type: String, json: String) {
         val js = "window.__reis&&window.__reis('$type',$json)"
         runOnUiThread {
-            if (jsReady) web.evaluateJavascript(js, null)
-            else if (type != "loc" && type != "sens" && type != "gnss" && pending.size < 50) pending.add(js)
+            if (jsReady) { web.evaluateJavascript(js, null); return@runOnUiThread }
+            if (type in DROP_EARLY) return@runOnUiThread
+            if (type in LATEST_ONLY) pending.removeAll { it.first == type }
+            if (pending.size >= PENDING_MAX && type !in MUST_KEEP) return@runOnUiThread
+            pending.add(type to js)
         }
     }
 
@@ -144,7 +203,7 @@ class MainActivity : Activity() {
         WebStore.bootOk(this)
         runOnUiThread {
             jsReady = true
-            for (p in pending) web.evaluateJavascript(p, null)
+            for (p in pending) web.evaluateJavascript(p.second, null)
             pending.clear()
         }
     }
@@ -172,6 +231,33 @@ class MainActivity : Activity() {
         stopService(Intent(this, NavService::class.java))
     }
 
+    /* ---------- (оболонка №11) Bluetooth для модуля OBD ---------- */
+    /** Дозвіл Bluetooth питаємо лише тоді, коли водій сам шукає чи підключає модуль. scan — потрібен ще й пошук. */
+    fun withBt(scan: Boolean, then: () -> Unit) {
+        val need = ModLink.missingPerms(this, scan)
+        if (need.isEmpty()) { btOn(then); return }
+        btThen = then
+        requestPermissions(need.toTypedArray(), if (scan) REQ_BT_SCAN else REQ_BT)
+    }
+
+    private fun btOn(then: () -> Unit) {
+        val ad = ModLink.adapter(this) ?: run { ModLink.fail("nobt"); return }
+        if (!ad.isEnabled) {
+            btThen = then
+            try { startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ON) }      // системне «Увімкнути Bluetooth?»
+            catch (e: Exception) { btThen = null; ModLink.fail("btoff") }
+            return
+        }
+        then()
+    }
+
+    /** Служба тримає зв'язок із модулем: запускаємо (чи оновлюємо її тип), якщо є хоч один потрібний дозвіл. */
+    fun ensureService() {
+        val loc = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (!loc && !(ModLink.remembered(this) && ModLink.canConnect(this))) return
+        try { startForegroundService(Intent(this, NavService::class.java)) } catch (e: Exception) { Log.w("Reis", "service start failed", e) }
+    }
+
     fun withMic(then: () -> Unit) {
         if (has(Manifest.permission.RECORD_AUDIO)) { then(); return }
         micThen = then
@@ -189,6 +275,34 @@ class MainActivity : Activity() {
             val t = micThen
             micThen = null
             if (ok) t?.invoke() else emit("stt", JSONObject().put("state", "error").put("code", "denied").toString())
+        } else if (requestCode == REQ_BT || requestCode == REQ_BT_SCAN) {
+            val t = btThen
+            btThen = null
+            val ok = ModLink.missingPerms(this, requestCode == REQ_BT_SCAN).isEmpty()
+            // «більше не питати»: системне вікно вже не з'явиться — веб-частина пропонує відкрити налаштування програми
+            val again = permissions.any { shouldShowRequestPermissionRationale(it) }
+            emit("perm", JSONObject().put("bt", ok).put("ask", again).toString())
+            if (ok && t != null) btOn(t) else if (!ok) ModLink.fail("noperm")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILE) {
+            val cb = fileCb
+            fileCb = null
+            var uris: Array<Uri>? = null
+            if (resultCode == RESULT_OK && data != null) {
+                val clip = data.clipData
+                uris = if (clip != null && clip.itemCount > 0) Array(clip.itemCount) { clip.getItemAt(it).uri }
+                       else data.data?.let { arrayOf(it) }
+            }
+            cb?.onReceiveValue(uris)
+        } else if (requestCode == REQ_BT_ON) {
+            val t = btThen
+            btThen = null
+            val on = ModLink.adapter(this)?.isEnabled == true
+            if (on && t != null) t() else if (!on) ModLink.fail("btoff")
         }
     }
 
@@ -259,6 +373,8 @@ class MainActivity : Activity() {
             netCallback?.let { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) }
         } catch (_: Exception) {}
         bridge.shutdown()
+        try { shareIo.shutdownNow() } catch (_: Exception) {}
+        fileCb?.onReceiveValue(null); fileCb = null
         if (isFinishing) stopTracking()
         web.removeJavascriptInterface("ReisNative")
         web.destroy()

@@ -36,6 +36,7 @@ import { initOfferUi } from './ui_offer.js';
 import { initSearch } from './ui_search.js';
 import { initObdUi } from './ui_obd.js';
 import * as obd from './obd.js';
+import * as share from './share.js';
 
 async function boot() {
   log('info', `Рейс ${VERSION.name}, web ${VERSION.web}, ${P.isNative ? 'застосунок' : 'браузер'}`);
@@ -52,6 +53,7 @@ async function boot() {
   await route.loadTrips();
   await feed.init();
   stopsdb.load(); vplaces.init(); reports.init(); limits.init();
+  share.init();                             // (оболонка №11) «Поділитись» → «Рейс»: обробник — до того, як оболонка віддасть чергу подій
   P.nativeReady(); P.startLocation(); P.keepAwake(S.keepAwake !== false);
   resumeTrip().catch(() => false).then(() => journey.afterResume());   // (1.1.25) рейс не відновлено — недописаний пройдений шлях завершуємо й питаємо, чи зберегти
   const b = document.getElementById('boot');

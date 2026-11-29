@@ -1,5 +1,7 @@
 # Перевірка, що оболонка Android збирається, — на гілці, ДО злиття в main (злиття в main одразу випускає реліз).
 # Потрібна, коли міняється сама оболонка (android/**): зібрати APK локально на робочій машині нема чим.
+# (оболонка №11) Два варіанти: github — як reis.apk у випуску (підпис нашим ключем); play — для Google Play (без
+# установлення APK; нашим ключем не підписується — тут лише перевіряємо, що збирається і що в ньому немає зайвого).
 name: Перевірка збірки APK (гілка)
 
 on:
@@ -19,7 +21,7 @@ jobs:
   compile:
     name: Збірка APK без випуску
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -32,13 +34,54 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Збірка (без голосового рушія й інтерфейсу всередині — перевіряємо лише код оболонки й маніфест)
+      - name: Відкриті ключі підпису оновлень (якщо вже є) — справжні ключі P-256
+        run: |
+          K=android/app/src/main/assets/webkeys
+          ls $K/*.pem >/dev/null 2>&1 || { echo "::notice::Відкритих ключів у $K немає — телефон підпис оновлень не перевірятиме"; exit 0; }
+          for k in $K/*.pem; do
+            openssl pkey -pubin -in "$k" -noout -text 2>/dev/null | grep -Eq 'prime256v1|P-256' || { echo "::error::$k — не відкритий ключ ECDSA P-256 (PEM «BEGIN PUBLIC KEY»)"; exit 1; }
+            echo "ключ $k — P-256"
+          done
+
+      - name: Збірка варіанта github (без голосового рушія й інтерфейсу всередині — перевіряємо лише код оболонки й маніфест)
         working-directory: android
         run: >
-          gradle --no-daemon :app:assembleRelease
+          gradle --no-daemon :app:assembleGithubRelease
           -PvCode=1 -PvName=check
           -PupdateRepo=${{ github.repository }}
           -PnativeRev=$(python3 -c "import json;print(json.load(open('../web/version.json')).get('native',0))")
 
-      - name: Що вийшло
-        run: ls -la android/app/build/outputs/apk/release/
+      - name: Збірка варіанта play (пакет для Google Play і APK, без підпису нашим ключем)
+        working-directory: android
+        run: >
+          gradle --no-daemon :app:bundlePlayRelease :app:assemblePlayRelease
+          -PvCode=1 -PvName=check
+          -PupdateRepo=${{ github.repository }}
+          -PnativeRev=$(python3 -c "import json;print(json.load(open('../web/version.json')).get('native',0))")
+
+      - name: Що вийшло і що в маніфестах
+        run: |
+          set -e
+          find android/app/build/outputs \( -name '*.apk' -o -name '*.aab' \) -exec ls -la {} \;
+          G=android/app/build/outputs/apk/github/release/app-github-release.apk
+          P=$(ls android/app/build/outputs/apk/play/release/*.apk | head -1)
+          test -s "$G"; test -s "$P"; ls android/app/build/outputs/bundle/playRelease/*.aab
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt
+          if [ ! -x "$AAPT" ]; then echo "::warning::aapt не знайдено — маніфести не перевірено"; exit 0; fi
+          for f in "$G" "$P"; do echo "== $f"; "$AAPT" dump permissions "$f" | sed -n 's/.*name=.\(android\.permission\.[A-Z_]*\).*/\1/p' | sort; done
+          # play: без дозволу на встановлення APK і без ApkProvider; github — з ними, як досі
+          if "$AAPT" dump permissions "$P" | grep -q REQUEST_INSTALL_PACKAGES; then echo "::error::play: є REQUEST_INSTALL_PACKAGES"; exit 1; fi
+          if "$AAPT" dump xmltree "$P" AndroidManifest.xml | grep -q ApkProvider; then echo "::error::play: є ApkProvider"; exit 1; fi
+          "$AAPT" dump permissions "$G" | grep -q REQUEST_INSTALL_PACKAGES || { echo "::error::github: немає REQUEST_INSTALL_PACKAGES"; exit 1; }
+          "$AAPT" dump xmltree "$G" AndroidManifest.xml | grep -q ApkProvider || { echo "::error::github: немає ApkProvider"; exit 1; }
+          for f in "$G" "$P"; do
+            "$AAPT" dump xmltree "$f" AndroidManifest.xml | grep 'android:allowBackup' | grep -q '=(type 0x12)0x0$' || { echo "::error::$f: allowBackup не false"; exit 1; }
+            "$AAPT" dump xmltree "$f" AndroidManifest.xml | grep -q 'android.intent.action.SEND' || { echo "::error::$f: немає «Поділитись»"; exit 1; }
+          done
+          # github підписано нашим ключем (як reis.apk), play — ні
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          if [ -x "$SIGNER" ]; then
+            "$SIGNER" verify --print-certs "$G" | grep -i 'certificate SHA-256' || { echo "::error::github APK не підписано"; exit 1; }
+            if "$SIGNER" verify "$P" >/dev/null 2>&1; then echo "::warning::play APK чомусь підписано"; else echo "play APK без підпису — як і треба"; fi
+          fi
+          echo "### Оболонка: обидва варіанти зібрано" >> "$GITHUB_STEP_SUMMARY"

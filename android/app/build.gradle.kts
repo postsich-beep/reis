@@ -34,11 +34,27 @@ android {
             keyPassword = "reis-nav-2026"
         }
     }
-    buildTypes {
-        release {
-            isMinifyEnabled = false
+    // (оболонка №11) Два варіанти застосунку.
+    //  github — як досі: reis.apk з випусків GitHub, сам пропонує й ставить новий APK (src/github: дозвіл на встановлення,
+    //           ApkProvider, installApk / apkInBrowser), підпис — нашим ключем.
+    //  play   — для Google Play: магазин забороняє застосунку оновлювати самого себе, тож встановлення APK у ньому немає зовсім;
+    //           оновлення інтерфейсу (web.zip, з підписом) лишається. Нашим ключем НЕ підписуємо — у магазин іде пакет,
+    //           підписаний ключем завантаження з Play Console (його тут немає).
+    // Підпис стоїть на варіанті, а не на типі збірки: підпис типу збірки (release) переважив би підпис варіанта.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
             signingConfig = signingConfigs.getByName("release")
+            buildConfigField("boolean", "SELF_UPDATE", "true")
         }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
+    buildTypes {
+        release { isMinifyEnabled = false }
         debug { signingConfig = signingConfigs.getByName("release") }
     }
     compileOptions {
