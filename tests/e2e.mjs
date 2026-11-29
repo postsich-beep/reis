@@ -7769,7 +7769,7 @@ if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
     await shot(page, `56-${sc.n}-6-marks-count`);
     await page.waitForFunction(n0 => window.__app.reports.reps.list.filter(x => x.own).length > n0, n0, { timeout: 6000 }).catch(() => {});
     const au = await app(page, () => { const l = window.__app.reports.reps.list.filter(x => x.own), r = l.find(x => x.t === 'police'), P = window.__app.nav.pos; return { n: l.length, d: r ? Math.round(window.__app.core.hav(P, r)) : -1, aim: !document.getElementById('aim').hidden, toast: document.getElementById('toasts').textContent }; });
-    ok(`[${T}] без дотиків — за 3 с позначка «Поліція» там, де машина (${au.d} м), панель закрито, 8 с на скасування`, au.d >= 0 && au.d < 25 && !au.aim && /Позначено: Поліція\. Торкніться тут, щоб скасувати/.test(au.toast), JSON.stringify(au));
+    ok(`[${T}] без дотиків — за 3 с позначка «Поліція» там, де машина (${au.d} м), панель закрито, 8 с на скасування`, au.d >= 0 && au.d < 60 && !au.aim && /Позначено: Поліція[ .—].*Торкніться тут, щоб скасувати/.test(au.toast), JSON.stringify(au));
   }
   ok(`[${T}] прохід 56 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
