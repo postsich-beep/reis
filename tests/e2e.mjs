@@ -4870,7 +4870,10 @@ if (run('39')) try {
   ok('прохід 39 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 39 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
-/* ============ прохід 40 (1.1.32): пошук — набрав місто, карта одразу там; далі вулиці в цьому місті; повзунок масштабу ============ */
+/* ============ прохід 40 (1.1.32, змінено в 1.1.40): пошук — набрав ПОВНУ назву міста, карта там; далі вулиці в цьому місті; повзунок масштабу ============
+   1.1.32 було: «від трьох літер міста — карта одразу там» («Киї» → Київ). Через це на «Дов» («Довженка») карта летіла в Довжанськ.
+   1.1.40 (погодив Олексій): карта летить, лише коли назву міста чи селища від 20 тисяч набрано цілком і ви на 0,7 с зупинились;
+   решта збігів (перші літери, село) — рядок із кнопкою «Показати на карті»; догадка відпала чи пошук закрито без вибору — карта назад. */
 if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].includes(x.n)).filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
   const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h } });
   const T = sc.title, full = sc.n === 'xiaomi', emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
@@ -4879,16 +4882,23 @@ if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].in
     const m = window.__app.map.map, c = m.getCenter(), body = document.getElementById('srBody'), zb = document.getElementById('zoomBar'), tl = document.getElementById('tilt').getBoundingClientRect();
     const fb = document.body.classList.contains('kb') ? innerHeight : document.getElementById('bottom').getBoundingClientRect().top, pb = body && body.offsetHeight ? body.getBoundingClientRect().bottom : 0;
     const mid = document.elementFromPoint(Math.round(innerWidth / 2) - 40, Math.round((pb + fb) / 2));
-    return { map: document.body.classList.contains('sr-map'), open: !document.getElementById('search').hidden, c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), zb: R(zb), body: R(body), fb: Math.round(fb), W: innerWidth, H: innerHeight,
+    return { map: document.body.classList.contains('sr-map'), open: !document.getElementById('search').hidden, c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), zb: R(zb), body: R(body), fb: Math.round(fb), W: innerWidth, H: innerHeight, follow: window.__app.map.view.follow,
       axis: Math.round((tl.left + tl.right) / 2), midMap: !!mid && !!mid.closest('#map'), rows: [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, city: it.classList.contains('sr-city'), btn: (it.querySelector('.sr-house') || { textContent: '' }).textContent.trim() })) }; });
   const typeQ = async q => { await page.fill('#srIn', q); await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {}); await sleep(1100); return st(); };
+  const home0 = [coords[0][0], coords[0][1]], atHome = s => Math.abs(s.c[0] - home0[0]) < 0.2 && Math.abs(s.c[1] - home0[1]) < 0.3;
   await page.click('#srBar'); await sleep(300);
   // а) «Ки» — ще замало, карта на місці
   const s0 = await typeQ('Ки');
-  ok(`[${T}] «Ки» — дві літери: карта не стрибає, список як завжди`, !s0.map && Math.abs(s0.c[0] - coords[0][0]) < 0.2, JSON.stringify({ map: s0.map, c: s0.c }));
-  // б) «Киї» — місто вгадано: карта вже в Києві, список меншим, карту видно; повзунок масштабу праворуч
-  const s1 = await typeQ('Киї');
-  ok(`[${T}] «Киї» — вгадано Київ: карта там (${s1.c.join(', ')}, масштаб ${s1.z}), список «островом» згори, під ним видно карту`, s1.map && Math.abs(s1.c[0] - 50.45) < 0.08 && Math.abs(s1.c[1] - 30.523) < 0.12 && s1.z > 10.5 && s1.z < 13 && s1.midMap, JSON.stringify({ c: s1.c, z: s1.z, body: s1.body, fb: s1.fb, midMap: s1.midMap }));
+  ok(`[${T}] «Ки» — дві літери: карта не стрибає, список як завжди`, !s0.map && atHome(s0), JSON.stringify({ map: s0.map, c: s0.c }));
+  // б) «Киї» — лише перші літери: карта СТОЇТЬ (1.1.40); перший рядок — Київ із кнопкою «Показати на карті»
+  const s1a = await typeQ('Киї');
+  ok(`[${T}] «Киї» — перші літери міста: карта стоїть (${s1a.c.join(', ')}), перший рядок — «${s1a.rows[0] && s1a.rows[0].t}» з кнопкою «${s1a.rows[0] && s1a.rows[0].btn}» (раніше карта одразу летіла в Київ)`, !s1a.map && atHome(s1a) && s1a.rows[0] && s1a.rows[0].t === 'Київ' && !s1a.rows[0].city && s1a.rows[0].btn === 'Показати на карті', JSON.stringify({ c: s1a.c, rows: s1a.rows.slice(0, 2) }));
+  // б2) «Київ» — повна назва: карта летить, але не одразу, а після паузи 0,7 с
+  await page.fill('#srIn', 'Київ'); await sleep(350);
+  const early = await st();
+  await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {}); await sleep(1100);
+  const s1 = await st();
+  ok(`[${T}] «Київ» — повна назва: через 0,35 с карта ще на місці (${early.c.join(', ')}), після паузи — в Києві (${s1.c.join(', ')}, масштаб ${s1.z}); список «островом» згори, під ним видно карту`, !early.map && atHome(early) && s1.map && Math.abs(s1.c[0] - 50.45) < 0.08 && Math.abs(s1.c[1] - 30.523) < 0.12 && s1.z > 10.5 && s1.z < 13 && s1.midMap, JSON.stringify({ early: early.c, c: s1.c, z: s1.z, body: s1.body, fb: s1.fb, midMap: s1.midMap }));
   ok(`[${T}] перший рядок — Київ (підсвічено), під ним «${s1.rows[0] && s1.rows[0].btn}»`, s1.rows[0] && s1.rows[0].t === 'Київ' && s1.rows[0].city && s1.rows[0].btn === 'Шукати вулицю тут', JSON.stringify(s1.rows.slice(0, 2)));
   ok(`[${T}] повзунок масштабу праворуч, на осі нахилу (${s1.zb && Math.round((s1.zb.l + s1.zb.r) / 2)} = ${s1.axis}), посередині між списком і плашкою; висота ${s1.zb && s1.zb.h}`, !!s1.zb && Math.abs((s1.zb.l + s1.zb.r) / 2 - s1.axis) <= 1.5 && s1.zb.t >= s1.body.b + 10 && s1.zb.b <= s1.fb - 10 && s1.zb.h >= 130 && s1.zb.r <= s1.W && Math.abs((s1.zb.t - s1.body.b) - (s1.fb - s1.zb.b)) <= 2, JSON.stringify({ zb: s1.zb, body: s1.body, fb: s1.fb, axis: s1.axis }));
   if (full || sc.n === 'tiny') await shot(page, '68-search-city-' + sc.n);
@@ -4919,15 +4929,28 @@ if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].in
   if (full) await shot(page, '68-search-card-' + sc.n);
   await page.click('#srCard [data-src="x"]'); await sleep(400);
   ok(`[${T}] картку закрито — повзунка немає`, await app(page, () => document.getElementById('zoomBar').hidden));
-  // д) село вгадуємо лише за повною назвою: «Львівк» — ні, «Львівка» — так
+  // д) село сама карта не «вгадує» навіть за повною назвою (1.1.40): «Львівка» — рядок «Показати на карті»; торкнулись — карта там
   await page.click('#srBar'); await sleep(300);
   const s3 = await typeQ('Львівк'), s4 = await typeQ('Львівка');
-  ok(`[${T}] село — лише за повною назвою: «Львівк» — карта не стрибає; «Львівка» — карта там (${s4.c.join(', ')})`, !s3.map && s4.map && Math.abs(s4.c[0] - 48.66) < 0.05, JSON.stringify({ s3: s3.map, s4: [s4.map, s4.c] }));
+  const r4 = s4.rows.findIndex(r => r.t === 'Львівка');
+  ok(`[${T}] село: «Львівк» і «Львівка» — карта не стрибає; у рядку «Львівка» — «${r4 >= 0 ? s4.rows[r4].btn : '—'}»`, !s3.map && !s4.map && r4 >= 0 && s4.rows[r4].btn === 'Показати на карті', JSON.stringify({ s3: s3.map, s4: [s4.map, s4.c, s4.rows.slice(0, 3)] }));
+  await page.click(`#srBody [data-srm]`); await sleep(1300);
+  const s5 = await st();
+  ok(`[${T}] «Показати на карті» — карта в селі (${s5.c.join(', ')}), рядок підсвічено, під ним «${s5.rows[r4] && s5.rows[r4].btn}»`, s5.map && Math.abs(s5.c[0] - 48.66) < 0.05 && s5.rows[r4] && s5.rows[r4].city && s5.rows[r4].btn === 'Шукати вулицю тут', JSON.stringify({ c: s5.c, rows: s5.rows.slice(0, 3) }));
   // е) затримали палець на карті — пошук ховається, меню точки: можна поставити точку й прокласти маршрут
   await app(page, () => window.__app.bus.emit('mapPick', { lat: 48.661, lon: 25.512 })); await sleep(400);
   const e1 = await app(page, () => ({ open: !document.getElementById('search').hidden, pick: !document.getElementById('pick').hidden, ks: [...document.querySelectorAll('#pick button')].map(b => b.dataset.k).join(), zb: document.getElementById('zoomBar').hidden, map: document.body.classList.contains('sr-map') }));
   ok(`[${T}] затримали палець на карті — пошук сховано, меню точки (${e1.ks})`, !e1.open && e1.pick && /b/.test(e1.ks) && e1.zb && !e1.map, JSON.stringify(e1));
   await page.click('#pick [data-k="x"]'); await sleep(200);
+  // є) (1.1.40) карта повертається: догадка відпала («Київ» → «Київс») і пошук закрито без вибору — карта там, де була (за машиною)
+  await app(page, () => window.__app.map.setFollow(true)); await sleep(800);
+  await page.click('#srBar'); await sleep(300);
+  const v1 = await typeQ('Київ'), v2 = await typeQ('Київс');
+  ok(`[${T}] «Київ» → карта в Києві (${v1.c.join(', ')}); дописали «Київс» (це вже вулиця «Київська») — карта назад (${v2.c.join(', ')}), знову за машиною`, v1.map && Math.abs(v1.c[0] - 50.45) < 0.1 && !v2.map && atHome(v2) && v2.follow, JSON.stringify({ v1: [v1.map, v1.c], v2: [v2.map, v2.c, v2.follow] }));
+  await typeQ('Київ');
+  await page.click('#search [data-sr="back"]'); await sleep(1300);
+  const v3 = await st();
+  ok(`[${T}] «Київ» → карта в Києві → «Назад» без вибору — карта повернулась (${v3.c.join(', ')}), за машиною; годину «не повертатись» більше не тримає`, !v3.open && !v3.map && atHome(v3) && v3.follow && await app(page, () => window.__app.map.view.lastTouch <= Date.now() + 1000), JSON.stringify(v3.c));
   ok(`[${T}] прохід 40 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`[${sc.title}] прохід 40 дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
@@ -5889,6 +5912,279 @@ if (run('49')) try {
     await ctx.close(); }
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 49 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 50 (1.1.40): пошук «від людини» — випадок «Довженка 6» (Львів → Донецьк) і 12 перевірочних випадків ============
+   Довідник — 50 СПРАВЖНІХ рядків із web/data/places.json (раніше перевірки йшли на 10 вигаданих, тож «Дов» ні з чим не збігалось);
+   сервер пошуку підставний, але чесний: зважає на рамку (bbox), вид (layer) і віддає далекі адреси першими. Набір — і цілим текстом,
+   і по літері. Окремо: 60 звичайних назв вулиць на повному довіднику (скільки разів карта полетить), без мережі (вулиця з офлайн-карти
+   й номери з пачки), «Мабуть, сюди», картка місця, журнал. */
+if (run('50')) try {
+  const REAL = JSON.parse(readFileSync(join(ROOT, 'data', 'places.json'), 'utf8')).rows;
+  // 50 справжніх рядків: потрібні для випадків + найбільші міста
+  const WANT = [['Київ'], ['Харків'], ['Одеса'], ['Дніпро'], ['Донецьк'], ['Львів'], ['Запоріжжя'], ['Вінниця'], ['Миколаїв', 'mykolaiv'], ['Миколаїв', 'lviv'], ['Херсон'], ['Тернопіль'], ['Рівне'], ['Горлівка'],
+    ['Луцьк'], ['Стрий'], ['Дрогобич'], ['Борислав'], ['Бориспіль'], ['Трускавець'], ['Самбір'], ['Городок', 'lviv'], ['Довжанськ'], ['Довжанка', 'ternopil'], ['Довжок', 'khmelnytskyi'], ['Довжик', 'kharkiv'],
+    ['Шевченка', 'kherson'], ['Шевченка', 'vinnytsia'], ['Зелена', 'ivano-frankivsk'], ['Зелена', 'ternopil'], ['Соборне', 'odesa'], ['Садова', 'vinnytsia']];
+  const sub = [];
+  for (const [nm, ob] of WANT) { const r = REAL.filter(x => x[3] === nm && (!ob || x[5] === ob)).sort((a, b) => (b[6] || 0) - (a[6] || 0))[0]; if (r && !sub.includes(r)) sub.push(r); }
+  for (const r of REAL.filter(x => x[2] !== 'v').sort((a, b) => (b[6] || 0) - (a[6] || 0))) { if (sub.length >= 50) break; if (!sub.includes(r)) sub.push(r); }
+  const SUB = { v: 1, date: '20261122', rows: sub };
+  // підставний сервер пошуку: далекі — першими (так, як було з «Довженка 6»), рамка й вид — як у справжнього
+  const PH = { reqs: [], noLayer: false, down: false };
+  const H6 = (lon, lat, city, state, street, hn = '6') => ({ geometry: { coordinates: [lon, lat] }, properties: { housenumber: hn, street, city, state, osm_key: 'building', osm_value: 'yes', type: 'house', countrycode: 'UA' } });
+  const ST = (lon, lat, name, city, state) => ({ geometry: { coordinates: [lon, lat] }, properties: { name, city, state, osm_key: 'highway', osm_value: 'residential', type: 'street', countrycode: 'UA' } });
+  const PL = (lon, lat, name, val, state) => ({ geometry: { coordinates: [lon, lat] }, properties: { name, osm_key: 'place', osm_value: val, state, countrycode: 'UA' } });
+  const LO = 'Львівська область';
+  const PHF = [H6(30.45, 50.44, 'Київ', 'Київська область', 'вулиця Довженка'), H6(37.80, 48.03, 'Донецьк', 'Донецька область', 'вулиця Довженка'), H6(36.25, 49.97, 'Харків', 'Харківська область', 'вулиця Довженка'),
+    H6(30.72, 46.45, 'Одеса', 'Одеська область', 'вулиця Довженка'), H6(25.60, 49.55, 'Тернопіль', 'Тернопільська область', 'вулиця Довженка'), ST(30.452, 50.441, 'вулиця Довженка', 'Київ', 'Київська область'),
+    H6(24.0572, 49.80012, 'Львів', LO, 'вулиця Олександра Довженка'), ST(24.0560, 49.79997, 'вулиця Олександра Довженка', 'Львів', LO),
+    H6(28.47, 49.23, 'Вінниця', 'Вінницька область', 'вулиця Шевченка'), H6(30.51, 50.44, 'Київ', 'Київська область', 'вулиця Шевченка'), PL(33.71, 46.50, 'Шевченка', 'village', 'Херсонська область'), H6(24.00, 49.845, 'Львів', LO, 'вулиця Шевченка'),
+    H6(26.25, 50.62, 'Рівне', 'Рівненська область', 'вулиця Соборна', '10'), H6(31.99, 46.97, 'Миколаїв', 'Миколаївська область', 'вулиця Соборна', '10'), H6(23.51, 49.35, 'Дрогобич', LO, 'вулиця Соборна', '10'), H6(28.468, 49.233, 'Вінниця', 'Вінницька область', 'вулиця Соборна', '10'),
+    H6(32.61, 46.64, 'Херсон', 'Херсонська область', 'вулиця Дерибасівська', '1'), H6(30.7326, 46.4846, 'Одеса', 'Одеська область', 'вулиця Дерибасівська', '1'),
+    H6(30.66, 50.42, 'Київ', 'Київська область', 'вулиця Бориспільська', '9'), ST(24.01, 49.82, 'вулиця Бориславська', 'Львів', LO), ST(24.05, 49.87, 'вулиця Бориса Грінченка', 'Львів', LO), PL(30.95, 50.35, 'Бориспіль', 'town', 'Київська область'),
+    PL(24.36, 48.53, 'Зелена', 'village', 'Івано-Франківська область'), H6(24.04, 49.83, 'Львів', LO, 'вулиця Зелена', '12')];
+  const nrm = s => String(s || '').toLowerCase().replace(/[ʼ'’`\-ьъ]/g, '').replace(/[іїий]/g, 'и').replace(/[еє]/g, 'е');
+  const phSetup = async pg => {
+    await pg.route('**/data/places.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SUB) }));
+    await pg.route('**/api/?q=*', r => {
+      const U = new URL(r.request().url()), q = U.searchParams.get('q') || '', layers = U.searchParams.getAll('layer'), bb = (U.searchParams.get('bbox') || '').split(',').map(Number), cors = { 'access-control-allow-origin': '*' };
+      PH.reqs.push({ q, bbox: U.searchParams.get('bbox'), layers, lat: U.searchParams.get('lat') });
+      if (PH.down) return r.abort();
+      if (layers.length && PH.noLayer) return r.fulfill({ status: 400, headers: cors, body: '{"message":"unknown parameter layer"}' });
+      const toks = q.split(/[\s,]+/).filter(Boolean), words = toks.filter(w => !/^\d/.test(w)), nums = toks.filter(w => /^\d/.test(w));
+      const feats = PHF.filter(f => { const p = f.properties, c = f.geometry.coordinates, ws = nrm([p.name, p.street, p.city].join(' ')).split(/\s+/);
+        if (bb.length === 4 && (c[0] < bb[0] || c[0] > bb[2] || c[1] < bb[1] || c[1] > bb[3])) return false;
+        if (layers.length && !(p.housenumber || p.type === 'street')) return false;
+        return words.every(w => ws.some(x => x.startsWith(nrm(w)))) && (!nums.length || !p.housenumber || nums.includes(p.housenumber)); }).slice(0, 20);
+      r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: feats }) }); });
+  };
+  const LV = { lat: 49.8397, lon: 24.0297 }, VIN = { lat: 49.233, lon: 28.468 };
+  const rowsOf = page => app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, d: (it.querySelector('.sr-d') || {}).textContent || '', btn: (it.querySelector('.sr-house') || { textContent: '' }).textContent.trim(), cls: it.className })));
+  const mapSt = page => app(page, () => { const m = window.__app.map.map, c = m.getCenter(); return { c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), srMap: document.body.classList.contains('sr-map'), hint: (document.querySelector('#srBody .sr-hint') || { textContent: '' }).textContent, note: (document.querySelector('#srBody .sr-note') || { textContent: '' }).textContent }; });
+  // чекаємо, доки пошук саме цього тексту дороблено до кінця (а не попередній список)
+  const ask = async (page, q, n = 1) => { await page.fill('#srIn', q); await page.waitForFunction(([q, n]) => { const s = window.__app.search.sr; return s.doneQ === q.trim() && s.doneSeq === s.seq && !s.busy && document.querySelectorAll('#srBody [data-sri]').length >= n; }, [q, n], { timeout: 12000 }).catch(() => {}); await sleep(300); return { rows: await rowsOf(page), m: await mapSt(page) }; };
+  const sameC = (a, b, tol = 0.01) => Math.abs(a.c[0] - b.c[0]) < tol && Math.abs(a.c[1] - b.c[1]) < tol * 1.5;
+  const first = r => r.rows[0] ? r.rows[0].t + ' — ' + r.rows[0].s + (r.rows[0].d ? ' (' + r.rows[0].d + ')' : '') : '—';
+  const open = async page => { await app(page, () => window.__app.search.openSearch()); await sleep(250); };
+  const mk = async (o = {}) => { const P0 = await newPage(true, { viewport: { width: 393, height: 800 }, offline: !!o.offline, before: async pg => { await phSetup(pg); if (o.seed) await pg.addInitScript(s => { try { for (const k in s) localStorage.setItem(k, s[k]); } catch (_) {} }, o.seed); if (o.before) await o.before(pg); } });
+    await app(P0.page, () => import('/js/places.js').then(m => m.load()));
+    // GPS — і чекаємо, доки карта сама доїде за машиною (це не пошук рухає карту)
+    if (o.loc) { await app(P0.page, l => window.__reis('loc', { ...l, t: Date.now() }), o.loc); await P0.page.waitForFunction(l => { const c = window.__app.map.map.getCenter(); return Math.abs(c.lat - l.lat) < 0.02 && Math.abs(c.lng - l.lon) < 0.03 && !window.__app.map.map.isMoving(); }, o.loc, { timeout: 8000 }).catch(() => {}); await sleep(400); }
+    return P0; };
+  const gps = p => ({ prov: 'gps', lat: p.lat, lon: p.lon, acc: 5, spd: 0 });
+  const near = (m, p, tol = 0.05) => Math.abs(m.c[0] - p.lat) < tol && Math.abs(m.c[1] - p.lon) < tol * 1.5;
+  { // ---------- а) GPS у Львові: випадки 1, 2, 6, 7, 8, 9, 11, 12 ----------
+    const hist = [{ q: 'Бориспільська 9', lat: 50.42, lon: 30.66, label: 'вулиця Бориспільська 9', sub: 'Київ, Київська область', city: 'Київ', n: 2, t: Date.now() - 86400e3 }];
+    const { page, ctx, errors } = await mk({ loc: gps(LV), before: pg => pg.addInitScript(h => { try { localStorage.setItem('reis.searchHist', JSON.stringify(h)); } catch (_) {} }, hist) });
+    const m0 = await mapSt(page);
+    await open(page);
+    // 1) «Довженка 6» цілим текстом
+    const g0 = PH.reqs.length, r1 = await ask(page, 'Довженка 6', 3), q1 = PH.reqs.slice(g0);
+    ok(`50.1 Львів, GPS → «Довженка 6» → першим «${first(r1)}»; карта на місці (${r1.m.c.join(', ')})`, /Довженка 6$/.test(r1.rows[0].t) && /^Львів/.test(r1.rows[0].s) && !r1.m.srMap && sameC(r1.m, m0) && !r1.rows.slice(0, 3).some(r => /Донецьк/.test(r.s)), JSON.stringify(r1));
+    await shot(page, '80-search-dovzhenka-after-gps');
+    ok(`50.6а сервер спершу питаємо біля мене: рамка ±0,6° навколо Львова (${q1[0] && q1[0].bbox}), лише будинки й вулиці (${q1[0] && q1[0].layers.join('+')}); біля мене менше трьох — другий запит на всю Україну без layer (${q1.length} запити)`,
+      q1.length === 2 && q1[0].bbox === '23.430,49.240,24.630,50.440' && q1[0].layers.join() === 'house,street' && q1[1].bbox === '22.0,44.0,40.5,52.7' && !q1[1].layers.length && /^49\.8397/.test(q1[0].lat), JSON.stringify(q1));
+    // журнал: запит, якір, догадка про місто, три перші
+    const lg = await app(page, () => window.__app.core.getLog().map(l => l.msg).filter(m => /^пошук «Довженка 6»/.test(m)).pop() || '');
+    ok(`50.11 у журналі рядок про пошук: «${lg.slice(0, 160)}…»`, /якір: GPS 49\.8397,24\.0297 ×1/.test(lg) && /місто: —/.test(lg) && /перші: 1\) вулиця Олександра Довженка 6, Львів · \d/.test(lg) && /2\) .+; 3\) /.test(lg), lg);
+    // 2) по літері, з паузами: карта не рухається ні на одній літері; на «Довж» — ближче, а не Довжанськ
+    await page.fill('#srIn', ''); await sleep(300);
+    const steps = []; let s = '';
+    for (const ch of 'Довженка 6') {
+      s += ch; await page.locator('#srIn').pressSequentially(ch); await sleep(s === 'Дов' || s === 'Довж' || s === 'Довженка' ? 1100 : 130);
+      const m = await mapSt(page), rr = await rowsOf(page); steps.push({ s, srMap: m.srMap, c: m.c, top: rr[0] ? rr[0].t + ' ' + rr[0].d : '', d: rr[0] ? rr[0].d : '' });
+      if (s === 'Довж') { await shot(page, '80-search-dovzh-letter'); }
+    }
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(500);
+    const r2 = { rows: await rowsOf(page), m: await mapSt(page) }, dz = steps.find(x => x.s === 'Довж');
+    ok(`50.2 по літері з паузами — карта стоїть на кожній літері (${steps.filter(x => x.srMap || !sameC(x, m0)).map(x => x.s).join(', ') || 'жодного стрибка'}); на «Довж» перший рядок «${dz.top}» (ближче, не Довжанськ); у кінці — «${first(r2)}»`,
+      steps.every(x => !x.srMap && sameC(x, m0)) && !/Довжанськ/.test(dz.top) && /км/.test(dz.d) && parseFloat(dz.d.replace(/[^\d,]/g, '').replace(',', '.')) <= 150 && /Довженка 6$/.test(r2.rows[0].t) && /^Львів/.test(r2.rows[0].s), JSON.stringify(steps));
+    const nReq = PH.reqs.length;
+    // пауза перед запитом 0,5 с: швидкий набір («Довженка 6» по 90 мс) — один-два запити, а не вісім.
+    // Літери «набираємо» в самій сторінці (рівно через 90 мс): з перевірки кожна літера на слабкій машині йде по пів секунди
+    await page.fill('#srIn', ''); await sleep(300); const g2 = PH.reqs.length;
+    await app(page, async () => { const i = document.getElementById('srIn'); for (const ch of 'Довженка 6') { i.value += ch; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 90)); } });
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(600);
+    ok(`50.6б швидкий набір по 90 мс — запитів до сервера ${PH.reqs.length - g2} (рамка + уся країна), раніше було 8`, PH.reqs.length - g2 <= 2 && PH.reqs.length - g2 >= 1, JSON.stringify(PH.reqs.slice(g2).map(x => x.q)));
+    // 6) «Шевченка 6»: вулиця біля мене, село — нижче
+    const r6 = await ask(page, 'Шевченка 6', 3), vil = r6.rows.findIndex(r => r.t === 'Шевченка');
+    ok(`50.6 «Шевченка 6» — першою вулиця у Львові «${first(r6)}»; село Шевченка — нижче (рядок ${vil + 1}); карта не летить у село`, /Шевченка 6$/.test(r6.rows[0].t) && /^Львів/.test(r6.rows[0].s) && vil > 0 && !r6.m.srMap && sameC(r6.m, m0), JSON.stringify(r6.rows.map(r => r.t + ' | ' + r.s)));
+    // 7) «Київ Довженка 6» — місто назване: першим Київ, карта там
+    const r7 = await ask(page, 'Київ Довженка 6', 1); await sleep(900); const m7 = await mapSt(page);
+    ok(`50.7 «Київ Довженка 6» — назване місто: першим «${first(r7)}», карта в Києві (${m7.c.join(', ')})`, /Довженка 6$/.test(r7.rows[0].t) && /^Київ/.test(r7.rows[0].s) && m7.srMap && near(m7, { lat: 50.45, lon: 30.52 }, 0.3), JSON.stringify({ rows: r7.rows.slice(0, 2), m7 }));
+    // 8) «Київ» — карта там; «Киї» — рядок, карта стоїть (і повертається з Києва)
+    const r8a = await ask(page, 'Київ', 1); await sleep(700); const m8a = await mapSt(page);
+    const r8b = await ask(page, 'Киї', 1); await sleep(800); const m8b = await mapSt(page);
+    ok(`50.8 «Київ» → карта в Києві (${m8a.c.join(', ')}); «Киї» → рядок «${r8b.rows[0] && r8b.rows[0].t}» з кнопкою «${r8b.rows[0] && r8b.rows[0].btn}», карта повернулась (${m8b.c.join(', ')})`,
+      m8a.srMap && near(m8a, { lat: 50.45, lon: 30.52 }, 0.3) && r8a.rows[0].t === 'Київ' && !m8b.srMap && r8b.rows[0].t === 'Київ' && r8b.rows[0].btn === 'Показати на карті' && sameC(m8b, m0, 0.05), JSON.stringify({ m8a, m8b, r8b: r8b.rows.slice(0, 2) }));
+    // 9) «Миколаїв» — обласний центр, потім львівський (1.1.30)
+    const r9 = await ask(page, 'Миколаїв', 2);
+    ok(`50.9 «Миколаїв» — спершу обласний центр (${r9.rows[0] && r9.rows[0].s}), потім львівський (${r9.rows[1] && r9.rows[1].s})`, r9.rows[0].t === 'Миколаїв' && /Миколаївська/.test(r9.rows[0].s) && r9.rows[1].t === 'Миколаїв' && /Львівська/.test(r9.rows[1].s), JSON.stringify(r9.rows.slice(0, 3)));
+    // 11) «Дерибасівська 1» — поблизу немає: Одеса з поміткою
+    const r11 = await ask(page, 'Дерибасівська 1', 2);
+    ok(`50.11к «Дерибасівська 1» — першою Одеса («${first(r11)}»), помітка «${r11.m.note}»`, /Дерибасівська 1$/.test(r11.rows[0].t) && /^Одеса/.test(r11.rows[0].s) && /Поблизу \(150 км\) такої адреси немає/.test(r11.m.note), JSON.stringify(r11));
+    // 12) «Борис» — «Бориспільська 9, Київ» вибирали двічі: вона згори, без мережі
+    const r12 = await ask(page, 'Борис', 2);
+    ok(`50.12 «Борис» — згори з історії «${first(r12)}» (вибирали двічі), хоч поруч є Бориславська`, /Бориспільська 9/.test(r12.rows[0].t) && /sr-hist/.test(r12.rows[0].cls) && r12.rows.some(r => /Бориславська/.test(r.t)), JSON.stringify(r12.rows.map(r => r.t + ' | ' + r.s)));
+    // 5п) вибрали «Довженка 6» двічі — далі вона згори вже з перших літер (історія: текст, місце, скільки разів)
+    for (let i = 0; i < 2; i++) { await open(page); const r = await ask(page, 'Довженка 6', 3); await page.click('#srBody [data-sri="0"]'); await sleep(900); await app(page, () => document.querySelector('#srCard [data-src="x"]') && document.querySelector('#srCard [data-src="x"]').click()); await sleep(300); }
+    const hs = await app(page, () => JSON.parse(localStorage.getItem('reis.searchHist') || '[]'));
+    await open(page); const r5h = await ask(page, 'Дов', 1);
+    ok(`50.5 місце двічі вибрано — у історії «${hs[0] && hs[0].label}» ×${hs[0] && hs[0].n} (текст «${hs[0] && hs[0].q}»); набрали «Дов» — воно згори: «${first(r5h)}»`, hs[0] && /Довженка 6/.test(hs[0].label) && hs[0].n === 2 && hs[0].q === 'Довженка 6' && /Довженка 6/.test(r5h.rows[0].t) && /sr-hist/.test(r5h.rows[0].cls), JSON.stringify({ hs: hs.slice(0, 2), r: r5h.rows.slice(0, 2) }));
+    // 6в) сервер не приймає layer (400) — питаємо без нього, результат той самий
+    PH.noLayer = true; const g3 = PH.reqs.length, r6c = await ask(page, 'Довженка 6', 3); PH.noLayer = false; const q6 = PH.reqs.slice(g3);
+    ok(`50.6в сервер не прийняв layer (400) — перепитали без нього (${q6.map(x => (x.layers.length ? 'layer' : 'без') + '/' + (x.bbox === '22.0,44.0,40.5,52.7' ? 'країна' : 'рамка')).join(', ')}); першим знову «${first(r6c)}»`, q6.length >= 2 && q6[0].layers.length && !q6[1].layers.length && q6[1].bbox !== '22.0,44.0,40.5,52.7' && /^Львів/.test(r6c.rows[0].s), JSON.stringify(q6));
+    ok('прохід 50а без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- б) GPS немає, був у Львові 2 год тому (випадок 3) ----------
+    const { page, ctx, errors } = await mk({ seed: { 'reis.lastGood': JSON.stringify({ lat: LV.lat, lon: LV.lon, t: Date.now() - 2 * 3600e3 }) } });
+    await sleep(400); await open(page); const r = await ask(page, 'Довженка 6', 3);
+    const a = await app(page, () => window.__app.search.ctx.anchor());
+    ok(`50.3 GPS немає, був у Львові 2 год тому → якір «останнє місце» ×${a && a.c} → першим «${first(r)}»`, !!a && a.src === 'last' && a.c === 0.8 && /Довженка 6$/.test(r.rows[0].t) && /^Львів/.test(r.rows[0].s), JSON.stringify({ a, rows: r.rows.slice(0, 2) }));
+    ok('прохід 50б без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- в) місця немає, але «Дім» у Львові (випадок 4) ----------
+    const { page, ctx, errors } = await mk();
+    await app(page, () => { window.__app.S.home = { lat: 49.8005, lon: 24.0584, label: 'вулиця Тестова 1', sub: 'Львів' }; });
+    await open(page); const r = await ask(page, 'Довженка 6', 3), a = await app(page, () => window.__app.search.ctx.anchor());
+    ok(`50.4 місця немає, «Дім» у Львові → якір «домашній район» ×${a && a.c} → першим «${first(r)}»`, !!a && a.src === 'home' && a.c === 0.6 && /^Львів/.test(r.rows[0].s), JSON.stringify({ a, rows: r.rows.slice(0, 2) }));
+    ok('прохід 50в без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- г) перший запуск, нічого не відомо (випадок 5) — і «до» з 1.1.39: тоді першим був Донецьк ----------
+    const { page, ctx, errors } = await mk();
+    const m0 = await mapSt(page); await open(page);
+    const g0 = PH.reqs.length;
+    let s = ''; for (const ch of 'Довженка 6') { s += ch; await page.locator('#srIn').pressSequentially(ch); await sleep(s === 'Дов' || s === 'Довж' ? 900 : 120); }
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(700);
+    const r = { rows: await rowsOf(page), m: await mapSt(page) }, q = PH.reqs.slice(g0);
+    ok(`50.5п перший запуск, нічого не відомо: по літері — карта стоїть (${r.m.c.join(', ')}); підказка «${r.m.hint}»; порядок сервера (першим «${first(r)}»), без «біля мене» в запиті`, !r.m.srMap && sameC(r.m, m0) && /Не знаю, де ви зараз/.test(r.m.hint) && /^Київ/.test(r.rows[0].s) && q.length >= 1 && q.every(x => !x.lat && x.bbox === '22.0,44.0,40.5,52.7'), JSON.stringify({ r, q }));
+    await shot(page, '80-search-dovzhenka-after-noplace');
+    ok('прохід 50г без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- ґ) рейс: GPS у Вінниці, дім — Львів (випадок 10) ----------
+    const { page, ctx, errors } = await mk({ loc: gps(VIN) });
+    await app(page, () => { window.__app.S.home = { lat: 49.8005, lon: 24.0584, label: 'вулиця Тестова 1', sub: 'Львів' }; });
+    await open(page); const r = await ask(page, 'Соборна 10', 3);
+    ok(`50.10 GPS у Вінниці, дім у Львові → «Соборна 10» → першою «${first(r)}» (а не Дрогобич біля дому)`, /Соборна 10$/.test(r.rows[0].t) && /^Вінниця/.test(r.rows[0].s), JSON.stringify(r.rows.map(x => x.t + ' | ' + x.s)));
+    ok('прохід 50ґ без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- д) 60 звичайних назв вулиць на ПОВНОМУ довіднику: на скільки з них карта полетить (раніше — 48) ----------
+    const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 }, before: pg => pg.route('**/data/places.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: readFileSync(join(ROOT, 'data', 'places.json')) })) });
+    await app(page, l => window.__reis('loc', { ...l, t: Date.now() }), gps(LV)); await sleep(500);      // як у випадку Олексія — у Львові
+    const res = await app(page, async () => { await (await import('/js/places.js')).load(); const Q = window.__app.search.parseQuery;
+      const streets = ['Довженка', 'Шевченка', 'Франка', 'Бандери', 'Городоцька', 'Стрийська', 'Зелена', 'Наукова', 'Володимира Великого', 'Личаківська', 'Пасічна', 'Хмельницького', 'Сихівська', 'Чорновола', 'Кульпарківська', 'Любінська', 'Виговського', 'Патона', 'Шухевича', 'Мазепи', 'Грінченка', 'Миколайчука', 'Липинського', 'Хуторівка', 'Рядова', 'Садова', 'Лісова', 'Центральна', 'Незалежності', 'Соборна', 'Грушевського', 'Лесі Українки', 'Перемоги', 'Миру', 'Київська', 'Львівська', 'Вокзальна', 'Заводська', 'Промислова', 'Богдана Хмельницького', 'Героїв УПА', 'Сахарова', 'Княгині Ольги', 'Антоновича', 'Петлюри', 'Червоної Калини', 'Вернадського', 'Трускавецька', 'Замарстинівська', 'Варшавська', 'Щирецька', 'Конюшинна', 'Луганська', 'Дністерська', 'Тернопільська', 'Некрасова', 'Мечникова', 'Пекарська', 'Зубрівська', 'Кавалерідзе'];
+      const jumps = [], six = [];
+      for (const s of streets) { let hit = null; for (let n = 3; n <= s.length && !hit; n++) { const p = s.slice(0, n); if (p.endsWith(' ')) continue; const q = Q(p); if (q && q.fly) hit = p + ' → ' + q.fly.label; } if (hit) jumps.push(s + ': ' + hit);
+        const w = Q(s + ' 6'); if (w && w.kind === 'inCity') six.push(s + ' 6 → ' + w.city.label); }
+      const full = ['Київ', 'Стрий', 'Львів', 'Дрогобич', 'Довжанськ', 'Горлівка', 'Самбір', 'Городок', 'Довжанка'].map(c => { const q = Q(c); return c + ':' + (q && q.fly ? 'летить' : 'ні'); });
+      return { n: streets.length, jumps, six, full }; });
+    ok(`50.1б 60 назв вулиць на повному довіднику (26 тис. рядків), GPS у Львові: карта полетить лише на ${res.jumps.length} (≤ 6; у 1.1.39 — 48), і то після паузи на повній назві міста: ${res.jumps.join('; ')}`, res.n === 60 && res.jumps.length <= 6, JSON.stringify(res));
+    ok(`50.2б «назва 6» ніде не стає «містом + рештою» (${res.six.length}); повні назви: ${res.full.join(', ')}`, res.six.length === 0 && /Київ:летить/.test(res.full.join()) && /Стрий:летить/.test(res.full.join()) && /Городок:ні/.test(res.full.join()) && /Довжанка:ні/.test(res.full.join()), JSON.stringify(res));
+    ok('прохід 50д без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- е) без мережі (п. 10): вулиця з офлайн-карти (справжній квадрат Львова) + кандидати-будинки з пачки ----------
+    PM.file = 'city'; PM.fonts = true;
+    const size = (await pmFile('city')).length, { gzipSync } = await import('node:zlib');
+    // пачка номерів на квадрат 14/9286/5570 (Сихів): «6» за 15 м від лінії вул. Олександра Довженка, ще одна «6» за 60 м, «8» поруч, «6» за 440 м (інша вулиця)
+    const X = 9286, Y = 5570, NZ = 2 ** 14, px = (lat, lon) => { const r = lat * D2R; return [Math.round(((lon + 180) / 360 * NZ - X) * 4096), Math.round(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * NZ - Y) * 4096)]; };
+    // друга «6» — за 60 м від лінії, перпендикулярно до відрізка (49.79891, 24.05486) → (49.79728, 24.05288)
+    const kx = 111320 * Math.cos(49.8 * D2R), ex = (24.05288 - 24.05486) * kx, ny = (49.79728 - 49.79891) * 110540, L0 = Math.hypot(ex, ny), pe = ny / L0 * 60, pn = -ex / L0 * 60;
+    const H = [['6', 49.79998 + 15 / 110540, 24.0570], ['8', 49.79998 + 15 / 110540, 24.0560], ['6', 49.79813 + pn / 110540, 24.05393 + pe / kx], ['6', 49.8040, 24.0450]];
+    const pts = H.map(([n, la, lo]) => { const [x, y] = px(la, lo); return [x, y, n]; }), dat = [];
+    for (const [x, y, n] of pts) { const b = Buffer.from(n); dat.push(x >> 4, ((x & 15) << 4) | (y >> 8), y & 255, b.length, ...b); }
+    const head = Buffer.alloc(6 + 8); head.write('RAD1', 0, 'latin1'); head.writeUInt16LE(1, 4); head[6] = X & 63; head[7] = Y & 63; head.writeUInt16LE(pts.length, 8); head.writeUInt32LE(0, 10);
+    const gz = gzipSync(Buffer.concat([head, Buffer.from(dat)])), IDX = { v: 1, date: '20261129', z: 14, pz: 8, total: pts.length, bytes: gz.length, packs: { [(X >> 6) + '_' + (Y >> 6)]: [pts.length, gz.length] } };
+    const { page, ctx, errors } = await mk({ offline: true, before: async pg => {
+      await pg.route(/^https:\/\/(raw\.githubusercontent\.com\/test-owner\/test-repo\/addr|cdn\.jsdelivr\.net\/gh\/test-owner\/test-repo@addr)\/v1\//, r => { const u = r.request().url(), cors = { 'access-control-allow-origin': '*' };
+        if (u.endsWith('index.json')) return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(IDX) });
+        if (u.endsWith('145_87.bin.gz')) return r.fulfill({ status: 200, contentType: 'application/octet-stream', headers: cors, body: gz }); r.fulfill({ status: 404, headers: cors, body: '' }); });
+      // «немає мережі»: navigator.onLine каже правду тестові (window.__off), сервер пошуку не відповідає
+      await pg.addInitScript(([r, n]) => { window.__nativeRev = r; window.__pmSize = n; try { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !window.__off }); } catch (_) {} }, [7, size]); } });
+    // справжній квадрат — у Сихові; стоїмо в Сихові
+    await page.waitForFunction(() => window.__app.offline.offlineActive() && !!window.__app.map.map.getSource('protomaps'), null, { timeout: 15000 }).catch(() => {});
+    await app(page, l => window.__reis('loc', { ...l, t: Date.now() }), gps({ lat: 49.8025, lon: 24.0510 })); await sleep(600);
+    const dl = await app(page, async () => { await window.__app.addr.packDownloadAll(); return (await window.__app.addr.packInfo()).have; });
+    await app(page, () => { window.__off = true; window.dispatchEvent(new Event('offline')); }); PH.down = true;
+    await open(page); const g0 = PH.reqs.length;
+    await page.fill('#srIn', 'Довженка 6'); await page.waitForFunction(() => !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2, null, { timeout: 15000 }).catch(() => {}); await sleep(400);
+    const r = { rows: await rowsOf(page), m: await mapSt(page) };
+    ok(`50.10о без мережі «Довженка 6»: вулицю знайдено в офлайн-карті, кандидати-будинки з пачки (пачок у телефоні: ${dl}): ${r.rows.map(x => '«' + x.t + '» ' + x.s).join(' | ')}; помітка «${r.m.note.slice(0, 50)}…»; до сервера не ходили`,
+      dl >= 1 && r.rows.length >= 3 && r.rows[0].t === 'вулиця Олександра Довженка 6' && /2 будинки/.test(r.rows[0].s) && r.rows[1].t === 'вулиця Олександра Довженка 6' && r.rows.filter(x => x.t === 'вулиця Олександра Довженка 6').length === 2 && r.rows.some(x => x.t === 'вулиця Олександра Довженка' && /офлайн-карти/.test(x.s)) && /Без інтернету/.test(r.m.note) && PH.reqs.length === g0, JSON.stringify(r));
+    await shot(page, '84-search-offline-houses');
+    const hp = await app(page, () => window.__app.search.sr.res.filter(x => x.off && x.house).map(x => [+x.lat.toFixed(5), +x.lon.toFixed(5), x.offD]));
+    ok(`50.10п перший кандидат — найближчий до лінії вулиці (${hp.map(h => h[2] + ' м').join(', ')}); «6» за 440 м (інша вулиця) і «8» не потрапили`, hp.length === 2 && hp[0][2] <= 20 && hp[1][2] >= 50 && hp[1][2] <= 70, JSON.stringify(hp));
+    await page.click('#srBody [data-sri="0"]'); await sleep(1000);
+    const cd = await mapSt(page), ct = await app(page, () => document.querySelector('#srCard .src-tx b').textContent);
+    ok(`50.10к дотик — картка «${ct}», будинок крупно (масштаб ${cd.z})`, ct === 'вулиця Олександра Довженка 6' && Math.abs(cd.z - 17.5) < 0.2, JSON.stringify(cd));
+    PH.down = false; PM.file = 'tiny'; PM.fonts = false;
+    ok('прохід 50е без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- є) «Мабуть, сюди» (п. 8), улюблене за своєю назвою, картка (п. 9) ----------
+    const { page, ctx, errors } = await mk({ loc: gps(LV) });
+    const DAY = 864e5, now = Date.now(), A = { lat: 49.7852, lon: 23.6490, label: 'Склад (тест), Городок', sub: 'Львівська область' }, B = { lat: 49.2617, lon: 23.8560, label: 'Термінал (тест), Стрий', sub: 'Львівська область' }, C = { lat: 49.5180, lon: 23.2010, label: 'Ринок (тест), Самбір', sub: '' };
+    const trip = (id, b, t) => ({ id, created: t, a: { lat: LV.lat, lon: LV.lon, label: 'Львів' }, b, route: null });
+    const list = [...[1, 2, 3, 5, 8].map(d => trip('a' + d, A, now - d * DAY)), ...[1, 2, 4, 6].map(d => trip('b' + d, B, now - d * DAY - 10 * 3600e3)), ...[1, 3].map(d => trip('c' + d, C, now - d * DAY))];
+    await app(page, l => { for (const tr of l) window.__app.route.saveTrip(tr); window.__app.S.sugHide = false; }, list); await sleep(600);
+    const chips = () => app(page, () => { const el = document.getElementById('srSug'), bar = document.getElementById('srBar').getBoundingClientRect(); return { shown: !!el && !el.hidden && getComputedStyle(el).display !== 'none', below: el ? Math.round(el.getBoundingClientRect().top - bar.bottom) : null, t: el ? [...el.querySelectorAll('.sg-go span')].map(s => s.textContent) : [] }; });
+    const c0 = await chips();
+    ok(`50.8а під плашкою пошуку — «Мабуть, сюди»: ${c0.t.join(' | ')} (п'ять рейсів о цій порі — першим; чотири ввечері — другим; два рейси — ще не пропонуємо)`, c0.shown && c0.below >= -2 && c0.t.length === 2 && c0.t[0] === A.label && c0.t[1] === B.label, JSON.stringify(c0));
+    await shot(page, '82-sug-map');
+    const sg = await app(page, ([A, B]) => { const S = window.__app.search.ctx, m = new Date(); m.setHours(8, 15, 0, 0); const e = new Date(m); e.setHours(18, 10);
+      const at = (h, d) => { const x = new Date(m); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.getTime(); };
+      const save = window.__app.route.getTrips().slice(); window.__app.route.getTrips().length = 0;
+      for (let d = 1; d <= 5; d++) window.__app.route.getTrips().push({ id: 'm' + d, created: at(8, d), a: null, b: A }); for (let d = 1; d <= 5; d++) window.__app.route.getTrips().push({ id: 'e' + d, created: at(18, d), a: null, b: B });
+      const r = { morning: S.suggest(m, null).map(x => x.label), evening: S.suggest(e, null).map(x => x.label) };
+      window.__app.route.getTrips().length = 0; for (const t of save) window.__app.route.getTrips().push(t); return r; }, [A, B]);
+    ok(`50.8б п'ять рейсів уранці в одне місце, п'ять увечері в інше: о 8:15 першим «${sg.morning[0]}», о 18:10 — «${sg.evening[0]}»`, sg.morning[0] === A.label && sg.evening[0] === B.label, JSON.stringify(sg));
+    // у пошуку — блок «Мабуть, сюди» над «Недавніми»; «не пропонувати»
+    await open(page);
+    const e0 = await app(page, () => [...document.querySelectorAll('#srBody .sr-sec')].map(x => x.textContent));
+    const sugRows = await rowsOf(page);
+    ok(`50.8в у пошуку до набору: розділи ${e0.join(' → ')}; перший рядок «${sugRows[0] && sugRows[0].t}»`, e0[0] === 'Мабуть, сюди' && sugRows[0] && sugRows[0].t === A.label, JSON.stringify({ e0, sugRows }));
+    await shot(page, '83-sug-search');
+    await page.click('#srBody [data-srgx="1"]'); await sleep(300);
+    await app(page, () => window.__app.search.closeSearch()); await sleep(300); await app(page, () => window.__app.search.sugRender(true));
+    const c1 = await chips();
+    ok(`50.8г «не пропонувати» на «${B.label}» — під плашкою лишилось: ${c1.t.join(' | ')}`, c1.t.length === 1 && c1.t[0] === A.label, JSON.stringify(c1));
+    // касання — одразу маршрут (повторний рейс: два касання)
+    const n0 = routeReqs.length;
+    await page.click('#srSug .sg-go'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }).catch(() => {}); await sleep(300);
+    const rq = routeReqs[n0] || { locations: [] }, L = rq.locations;
+    ok(`50.8д касання «${A.label}» — маршрут від мене туди одразу (${routeReqs.length - n0} запит), шторка вибору; другим касанням — «Їхати»`, routeReqs.length > n0 && Math.abs(L[L.length - 1].lat - A.lat) < 1e-4 && await app(page, () => !document.getElementById('routePick').hidden), JSON.stringify(L));
+    await page.click('#routePick [data-rp="x"]'); await sleep(300);
+    // улюблене за своєю назвою: «Склад» → торкнулись «Скла» — воно згори
+    await app(page, () => { const f = window.__app.favs.add({ lat: 49.83, lon: 24.04, label: 'вулиця Зелена 12', sub: 'Львів' }); window.__app.favs.update(f.id, { name: 'Склад на Зеленій' }); });
+    await open(page); const rf = await ask(page, 'Скла', 1);
+    ok(`50.8е улюблене шукається за своєю назвою: «Скла» → «${first(rf)}»`, rf.rows[0] && rf.rows[0].t === 'Склад на Зеленій' && /sr-fav/.test(rf.rows[0].cls), JSON.stringify(rf.rows.slice(0, 2)));
+    // картка (п. 9): вулиця — масштаб 16; будинок — 17,5; «Поділитись» — адреса, координати, посилання; «Дім» — з питанням перед заміною
+    await app(page, () => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.__clip = t; } } }); try { delete Navigator.prototype.share; } catch (_) {} });
+    const rs = await ask(page, 'Довженка', 2), si = rs.rows.findIndex(x => x.t === 'вулиця Олександра Довженка');
+    await page.click(`#srBody [data-sri="${si}"]`); await sleep(1000); const zs = (await mapSt(page)).z;
+    await app(page, () => document.querySelector('#srCard [data-src="x"]').click()); await sleep(300);
+    await open(page); await ask(page, 'Довженка 6', 3); await page.click('#srBody [data-sri="0"]'); await sleep(1000); const zh = (await mapSt(page)).z;
+    ok(`50.9а картка: вулиця — масштаб ${zs} (16), будинок — ${zh} (17,5; номери видно з 17)`, Math.abs(zs - 16) < 0.2 && Math.abs(zh - 17.5) < 0.2, JSON.stringify({ zs, zh }));
+    await shot(page, '81-card-house');
+    await page.click('#srCard [data-src="share"]'); await sleep(400);
+    const clip = await app(page, () => ({ c: window.__clip || '', toast: document.getElementById('toasts').textContent }));
+    ok(`50.9б «Поділитись» — адреса, координати й посилання Google Maps скопійовано: «${clip.c.replace(/\n/g, ' / ')}»`, /вулиця Олександра Довженка 6/.test(clip.c) && /49\.8001\d, 24\.057\d\d/.test(clip.c) && /https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=49\.80\d+,24\.05\d+/.test(clip.c) && /скопійовано/.test(clip.toast), JSON.stringify(clip));
+    await app(page, () => { window.__app.S.home = { lat: 49.85, lon: 24.02, label: 'вулиця Стара 3', sub: 'Львів' }; });
+    await page.click('#srCard [data-src="save"]'); await sleep(200); await page.click('#srCard [data-src="home"]'); await sleep(250);
+    const q1 = await app(page, () => ({ ask: (document.querySelector('#srCard .src-ask') || { textContent: '' }).textContent.replace(/\s+/g, ' '), home: window.__app.S.home.label }));
+    await shot(page, '81-card-replace-home');
+    await page.click('#srCard [data-src="no"]'); await sleep(200);
+    const q2 = await app(page, () => window.__app.S.home.label);
+    await page.click('#srCard [data-src="home"]'); await sleep(200); await page.click('#srCard [data-src="yes"]'); await sleep(250);
+    const q3 = await app(page, () => window.__app.S.home.label);
+    ok(`50.9в «Зберегти як…» → «Дім», а дім уже інший — спершу питання «${q1.ask.slice(0, 90)}»; «Скасувати» — дім той самий («${q2}»); «Замінити» — новий («${q3}»)`, /Замінити «Дім»\?/.test(q1.ask) && /вулиця Стара 3/.test(q1.ask) && q1.home === 'вулиця Стара 3' && q2 === 'вулиця Стара 3' && q3 === 'вулиця Олександра Довженка 6', JSON.stringify({ q1, q2, q3 }));
+    ok('прохід 50є без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+} catch (e) { PM.file = 'tiny'; PM.fonts = false; ok('прохід 50 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

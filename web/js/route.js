@@ -105,7 +105,7 @@ export function scorer(q, ref, o = {}) {
   };
   const has = ref && ref.lat != null, c = has ? (ref.c == null ? 1 : ref.c) : 0, home = o.home && o.home.lat != null ? o.home : null, hist = o.hist || [];
   const score = x => {
-    let s = textScore(x, qp);
+    let s = textScore(x, qp) + (x.adj || 0);                  // adj — поправка джерела (без мережі: будинок далі від лінії вулиці — нижче)
     if (has) s += 100 * c * nearK(kmOf(ref, x));
     if (home) s += 40 * (home.s == null ? 1 : home.s) * nearK(kmOf(home, x));
     const h = hist.find(y => hav(y, x) < 150);

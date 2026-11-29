@@ -99,7 +99,10 @@ const CITY_Z = { c: 11.6, t: 13.2, v: 14.4 };
 export function parseQuery(raw) {
   const words = String(raw || '').trim().split(/[\s,]+/).filter(Boolean);
   const byPop = (a, b) => (b.pop || 0) - (a.pop || 0);
-  const flyOf = c => c && c.kind !== 'v' && (c.pop || 0) >= FLY_POP ? c : null;
+  // карта летить лише в місто чи селище від 20 тисяч — і не в те, де людина й так є (до 20 км від якоря GPS чи свіжого місця):
+  // у Львові «Львівська» не тягне карту в центр Львова
+  const A = ctxM.anchor(), here = c => A && A.c >= 0.8 && hav(A, c) < 20000;
+  const flyOf = c => c && c.kind !== 'v' && (c.pop || 0) >= FLY_POP && !here(c) ? c : null;
   for (let k = Math.min(3, words.length); k >= 1; k--) {
     const cand = words.slice(0, k).join(' '); if (cand.replace(/[^\p{L}]/gu, '').length < 3) continue;
     const rest = words.slice(k);
@@ -182,11 +185,13 @@ async function run(now = false) {
   const opt = { home: ctx ? null : ctxM.homeArea(), hist: ctxM.histList() };
   const rq = inCity ? inCity.rest : raw, addrLike = ADDR.test(raw) || (!!pq && pq.kind === 'addr');
   const top = topRows(raw);
-  const local = inCity ? [] : pq && pq.kind === 'addr' ? pq.settle.map(p => ({ ...p, m: 1 })) : addrLike ? places.search(raw, 3) : places.search(raw, 6);
+  // населені пункти з довідника: беремо ширше (40) і лишаємо шість найкращих за балом — за першими літерами «Довж» першим має бути
+  // ближчий (Довжанка, 108 км від Львова), а не найбільший (Довжанськ, 1154 км)
+  const local = inCity ? [] : pq && pq.kind === 'addr' ? pq.settle.map(p => ({ ...p, m: 1 })) : rankPlaces(places.search(raw, addrLike ? 3 : 40), rq, ref, opt).slice(0, addrLike ? 3 : 6);
   sr.res = merge(top, rankPlaces(local, rq, ref, opt)); sr.err = '';
   if (!ref && addrLike) sr.hint = t('srAddCity');
   sr.busy = raw.length >= 3; render();
-  if (!sr.busy) return;
+  if (!sr.busy) { sr.doneQ = raw; sr.doneSeq = my; return; }
   let remote = [], failed = !P.online(), off = [];
   if (!failed) {
     // пауза перед запитом до сервера: набір по літері більше не дає вісім запитів на одну адресу
@@ -207,6 +212,7 @@ async function run(now = false) {
     const S1 = scorer(rq, A), hit = sr.res.filter(r => !r.hist && !r.fav && S1.text(r) >= 0);
     if (hit.length && hit.every(r => hav(A, r) > 150000)) sr.note = t('srNoNear', fmtDist(hav(A, hit[0])));
   }
+  sr.doneQ = raw; sr.doneSeq = my;                           // для перевірок: цей запит дороблено до кінця
   render(); journal(raw, A, pq, sr.res);
 }
 // (п. 10) Без мережі: вулиця з офлайн-карти + кандидати-будинки з пачок біля її лінії
@@ -218,7 +224,7 @@ async function offlineRows(rq, ref) {
   const out = [];
   for (const s of st) {
     const town = places.nearest(s.lat, s.lon);
-    for (const h of s.houses) out.push({ lat: h.lat, lon: h.lon, label: s.name + ' ' + h.n, sub: [town, s.houses.length > 1 ? t('srOffMany', s.houses.length) : t('srOffHouse')].filter(Boolean).join(' · '), house: h.n, road: s.name, city: town, off: true, offD: h.off });
+    for (const h of s.houses) out.push({ lat: h.lat, lon: h.lon, label: s.name + ' ' + h.n, sub: [town, s.houses.length > 1 ? t('srOffMany', s.houses.length) : t('srOffHouse')].filter(Boolean).join(' · '), house: h.n, road: s.name, city: town, off: true, offD: h.off, adj: -h.off / 30 });
     out.push({ lat: s.lat, lon: s.lon, label: s.name, sub: [town, t('srOffStreet')].filter(Boolean).join(' · '), street: true, road: s.name, city: town, off: true });
   }
   return out;
@@ -379,14 +385,14 @@ export function showCard(p) {
   const box = $('srCard'); box.innerHTML = cardHtml(p); box.hidden = false; document.body.classList.add('src-on');
   // точка — посередині вільної частини карти (над карткою); карта стоїть на місці, поки картка відкрита
   mapM.showPick(p); cardPlace();
-  zbSync();
+  zbSync(); if ($('srSug') && !$('srSug').hidden) relayout();
 }
 export function closeCard(follow = true) {
   if (!sr.card) return;
   sr.card = null; sr.menu = ''; sr.ask = ''; const box = $('srCard'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('src-on');
   mapM.showPick(null);
   if (follow) mapM.setFollow(true);
-  zbSync();
+  zbSync(); if ($('srSug') && !$('srSug').hidden) relayout();
 }
 function saveAs(k, p) { S[k] = { lat: p.lat, lon: p.lon, label: p.label, sub: p.sub || '' }; toast(t(k === 'home' ? 'srHomeSaved' : 'srWorkSaved', p.label), 'green', 4000); }
 async function share(p) {
@@ -398,7 +404,7 @@ async function share(p) {
 }
 function onCardClick(e) {
   const b = e.target.closest('button'); if (!b || !sr.card) return;
-  const p = sr.card, k = b.dataset.src, redraw = () => { $('srCard').innerHTML = cardHtml(p); };
+  const p = sr.card, k = b.dataset.src, redraw = () => { $('srCard').innerHTML = cardHtml(p); zbSync(); };
   if (k === 'x') { closeCard(); return; }
   if (k === 'go') { closeCard(false); routeTo(p); return; }
   if (k === 'via') { closeCard(); setVia(p); toast(t('stopViaOk', p.label), 'green', 5000); return; }
@@ -430,9 +436,14 @@ function sugRender(force = false) {
   const el = $('srSug'); if (!el) return;
   if (!force && Date.now() - sugAt < 1500) return; sugAt = Date.now();
   const list = g.active || sr.open || S.sugHide ? [] : ctxM.suggest(new Date(), ctxM.anchor(), 3);
-  el.hidden = !list.length; el._list = list;
-  el.innerHTML = list.map((s, i) => `<span class="sg"><button class="sg-go" data-sg="${i}" aria-label="${esc(t('srSugAria', s.label))}">${ICON.route}<span>${esc(s.label)}</span></button><button class="sg-x" data-sgx="${i}" aria-label="${t('srSugNo')}">${ICON.x}</button></span>`).join('');
+  const html = list.map((s, i) => `<span class="sg"><button class="sg-go" data-sg="${i}" aria-label="${esc(t('srSugAria', s.label))}">${ICON.route}<span>${esc(s.label)}</span></button><button class="sg-x" data-sgx="${i}" aria-label="${t('srSugNo')}">${ICON.x}</button></span>`).join('');
+  el._list = list;
+  if (el.innerHTML === html && el.hidden === !list.length) return;
+  el.hidden = !list.length; el.innerHTML = html;
+  relayout();
 }
+// висота верхньої плашки змінилась (кнопки «Мабуть, сюди» з'явились чи сховались) — перерахувати, де стоять кнопки й сповіщення
+function relayout() { requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
 
 /* ---------- (1.1.32) повзунок масштабу: поки шукаєте на карті (місто вгадано) і поки відкрита картка знайденого місця ----------
    Праворуч, на тій самій осі, що й кнопки та повзунок нахилу; посередині вільної частини карти. Згори «+», знизу «−», між ними дорожка

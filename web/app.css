@@ -1633,7 +1633,7 @@ body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibil
 .sr-sug .sg-go span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sr-sug .sg-x{flex:none;width:36px;height:44px;display:grid;place-items:center;color:var(--ink-2)}
 .sr-sug .sg-x svg{width:16px;height:16px}
-body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body:has(#routePick:not([hidden])) .sr-sug{display:none}
+body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,body:has(#routePick:not([hidden])) .sr-sug{display:none}
 .src-fav.open{background:rgba(127,127,127,.18)}
 .src-m{margin-top:10px;padding:6px;border-radius:14px;background:var(--panel-2)}
 .src-mh{padding:4px 8px 6px;font-weight:700;font-size:15px}

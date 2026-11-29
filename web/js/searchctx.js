@@ -112,7 +112,8 @@ export function histAdd(q, p) {
 /** Записи історії, що підходять до набраного: кожне набране слово — початок якогось слова запису (номер будинку — так само). */
 export function histMatch(q, max = 2) {
   const toks = normName(q).split(/[\s,]+/).filter(Boolean); if (!toks.length) return [];
-  return histList().filter(x => { const ws = normName([x.label, x.sub, x.q].join(' ')).split(/[\s,]+/); return toks.every(t => ws.some(w => w.startsWith(t))); })
+  // за назвою й тим, що набирали (не за містом у другому рядку: «Киї» — це місто Київ, а не стара адреса в Києві)
+  return histList().filter(x => { const ws = normName([x.label, x.q].join(' ')).split(/[\s,]+/); return toks.every(t => ws.some(w => w.startsWith(t))); })
     .sort((a, b) => (b.n || 1) - (a.n || 1) || b.t - a.t).slice(0, max);
 }
 export function histClear() { wr(SH, []); }
