@@ -11,9 +11,8 @@ on:
     branches: [main]
     paths: ['.github/workflows/osm-data.yml', 'tools/build_osm.py', 'tools/build_stops.py', 'tools/build_places.py']
 
-permissions:
-  contents: write
-  actions: write
+# (1.1.40) права — мінімальні й на кожну задачу окремо; сторонні дії — закріплені за SHA коміту
+permissions: {}
 
 concurrency:
   group: data-commit
@@ -23,8 +22,11 @@ jobs:
   osm:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write          # покласти свіжі дані в main
+      actions: write           # запустити збірку застосунку (gh workflow run build.yml)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0; SHA з GitHub, 29.11.2026)
 
       - name: Інструменти
         run: |
@@ -82,8 +84,16 @@ jobs:
           mkdir -p web/data
           for f in stops places hazards; do if [ -f "$RUNNER_TEMP/out/$f.json" ]; then cp "$RUNNER_TEMP/out/$f.json" web/data/ && git add "web/data/$f.json"; fi; done
           if git diff --cached --quiet; then echo "без змін"; exit 0; fi
-          python3 -c "import json;p='web/version.json';v=json.load(open(p));v['web']+=1;json.dump(v,open(p,'w'))"
-          git add web/version.json
+          # (1.1.40) номер веб-частини — в обох місцях (web/version.json і VERSION у core.js), як у build.yml і restore.yml:
+          # tools/check.mjs перевіряє, що вони однакові
+          python3 - <<'PY'
+          import json, re
+          p = 'web/version.json'; v = json.load(open(p)); v['web'] += 1; json.dump(v, open(p, 'w'), ensure_ascii=False)
+          c = open('web/js/core.js', encoding='utf-8').read(); c2 = re.sub(r"(export const VERSION = \{ web: )\d+", r"\g<1>%d" % v['web'], c, count=1)
+          assert c2 != c, 'core.js: не знайдено VERSION'
+          open('web/js/core.js', 'w', encoding='utf-8').write(c2)
+          PY
+          git add web/version.json web/js/core.js
           git commit -m "Дані OpenStreetMap: піт-стопи й населені пункти"
           git push origin HEAD:main
           gh workflow run build.yml --ref main

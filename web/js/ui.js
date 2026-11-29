@@ -30,6 +30,7 @@ import { t } from './i18n.js';
 import { PT_SVG, ptTag } from './pticons.js';
 import { labOpen, closeLab } from './lab.js';
 import { reps, report, undo as repUndo, vote as repVote, REP_TYPES, REP_SVG, repName, repAgo, repStamp, repsAhead } from './reports.js';
+import { hzInfo as safeHz } from './safe.js';
 import { calibOpen, calibClose } from './ui_calib.js';
 import { bindPhotoZoom } from './photozoom.js';
 import { calFresh, calGet } from './calib.js';
@@ -543,14 +544,16 @@ function truckHtml(route, fromD, etaAt) {
   for (const x of hazardsAlong(route)) {
     if (x.d1 < fromD) continue;
     const tx = hazardText(x);
-    items.push({ level: x.level, ico: x.kind === 'g' && x.value === 0 ? NO_ENTRY_ICO : esc(tx.tag || '≈'), title: tx.title, sub: [x.name, tx.sub].filter(Boolean).join(' · '), d: Math.max(x.d0, fromD) });
+    // (1.1.40) «Безпечний шлях»: хто тут уже проїхав — окремим рядком; рівень (червоне / жовте) це НЕ змінює
+    const si = safeHz(x), sp = si ? [si.mine && t('spCardMine', si.mine), si.group && t('spCardGroup', si.group), si.turned && t('spCardTurn', si.turned), t('spCardNote')].filter(Boolean).join(' · ') : '';
+    items.push({ level: x.level, ico: x.kind === 'g' && x.value === 0 ? NO_ENTRY_ICO : esc(tx.tag || '≈'), title: tx.title, sub: [x.name, tx.sub].filter(Boolean).join(' · '), sp, d: Math.max(x.d0, fromD) });
   }
   items.sort((a, b) => a.d - b.d);
   const rc = S.routeCats !== false ? routeCats(route) : null;
   const bar = rc && rc.share ? `<div class="card"><div class="roadbar">${['a', 'b', 'c'].map(k => `<i style="width:${(rc.share[k] * 100).toFixed(1)}%;background:${ROUTE_COLORS[k]}"></i>`).join('')}</div>
     <div class="muted">${['a', 'b', 'c'].filter(k => rc.share[k] >= 0.005).map(k => `<span style="white-space:nowrap;margin-right:10px"><span class="rdot" style="background:${ROUTE_COLORS[k]}"></span>${t('cat_' + k)} ${Math.round(rc.share[k] * 100)}%</span>`).join('')}</div></div>` : '';
   const list = items.length
-    ? `<div class="list" style="margin-top:8px">${items.map(x => `<div class="item hz-item ${x.level}"><div class="hz-ico ${x.level}">${x.ico}</div><div class="grow"><div class="t">${esc(x.title)}</div>${x.sub ? `<div class="muted">${esc(x.sub)}</div>` : ''}</div><b style="font:800 18px var(--f-num);white-space:nowrap">${fmtDist(Math.max(0, x.d - fromD))}</b></div>`).join('')}</div>`
+    ? `<div class="list" style="margin-top:8px">${items.map(x => `<div class="item hz-item ${x.level}"><div class="hz-ico ${x.level}">${x.ico}</div><div class="grow"><div class="t">${esc(x.title)}</div>${x.sub ? `<div class="muted">${esc(x.sub)}</div>` : ''}${x.sp ? `<div class="muted sp-hz">${esc(x.sp)}</div>` : ''}</div><b style="font:800 18px var(--f-num);white-space:nowrap">${fmtDist(Math.max(0, x.d - fromD))}</b></div>`).join('')}</div>`
     : `<div class="muted" style="margin-top:8px">${hz.ready ? t('hzNone') : t('hzNoData')}</div>`;
   const src = hz.ready ? `<div class="muted" style="margin-top:6px">${t('hzSrc', hz.date ? hz.date.slice(6, 8) + '.' + hz.date.slice(4, 6) + '.' + hz.date.slice(0, 4) : '')}</div>` : '';
   return `<div class="sec">${t('truckSec')}</div>${bar}${list}${src}`;
@@ -1050,7 +1053,8 @@ function aimPlace(p) {
   aimEnd();
   if (res.err) { toast(t(res.err === 'often' ? 'repOften' : 'repMany'), 'yellow', 6000); return; }
   const id = res.r.id;
-  toast(t('repDoneUndo', t('rep_' + k)), REP_TYPES[k].level === 'red' ? 'red' : 'green', 8000, () => { if (repUndo(id)) toast(t('repUndone'), '', 4000); });
+  // (1.1.40) без коду групи позначка лишається на цьому телефоні — так і кажемо (і де ввести код)
+  toast(t(res.shared ? 'repDoneUndo' : 'repDoneLocal', t('rep_' + k)), REP_TYPES[k].level === 'red' ? 'red' : 'green', 8000, () => { if (repUndo(id)) toast(t('repUndone'), '', 4000); });
   P.vibrate(60);
 }
 function aimClick(e) {
@@ -1719,7 +1723,7 @@ function onStopTap(x) {
     <div class="row">${btns}<button class="btn" data-k="x" aria-label="${t('clear')}">${ICON.x}</button></div>${shBtn}`;
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.u) { P.openUrl(b.dataset.u); return; }     // посилання не закривають картку
+    if (b.dataset.u) { if (!P.openUrl(b.dataset.u) && /^tel:/.test(b.dataset.u)) toast(t('telText', b.dataset.u.slice(4)), '', 12000); return; }     // посилання не закривають картку; (1.1.40) дзвінок у старій оболонці — номер текстом
     box.hidden = true;
     const k = b.dataset.k;
     if (k === 'x') return;

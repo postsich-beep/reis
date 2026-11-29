@@ -1,5 +1,5 @@
 // Панелі «Лабораторія», «Налаштування», «Telegram-канали», «GPS», «Діагностика», «Про застосунок».
-import { bus, log, getLog, S, VERSION, fmtClock, fmtMS, fmtDist, TRUCK_MAX_T } from './core.js';
+import { bus, log, getLog, S, VERSION, fmtClock, fmtMS, fmtDist, TRUCK_MAX_T, maskKey } from './core.js';
 import * as P from './platform.js';
 import { pos, nudge, acceptPending, debugState, speedView, gpsJournal, gq, accelState } from './nav.js';
 import { g, say } from './guide.js';
@@ -19,12 +19,14 @@ import { t } from './i18n.js';
 import { micName } from './chat.js';
 import { logoHtml } from './lab.js';
 import { packInfo, packDownloadAll, packStop, packDeleteAll, autoSet } from './addr.js';
+import { repKeyHtml, repKeySet, repKeyAct, trailHtml, trailToggle, trailAct, dataHtml, dataAct } from './ui_sec.js';
 
 /* =====================  ЛАБОРАТОРІЯ  ===================== */
 const TG = [
   ['sec', 'labMain'], ['lookahead'],
   ['sec', 'labWatch'], ['tg'], ['air'], ['weather'], ['cams'], ['stops'], ['drive'], ['aiFilter'],
-  ['sec', 'labPos'], ['spoof'], ['cpsShow'], ['offline'], ['rec']
+  ['sec', 'labPos'], ['spoof'], ['cpsShow'], ['offline'], ['rec'],
+  ['sec', 'labSafety'], ['csp']
 ];
 const SOON = ['obd', 'camera', 'mesh', 'localAi', 'traffic'];
 function simHtml() {
@@ -68,6 +70,8 @@ definePanel('lab', {
         const sw = row.querySelector('.sw'); sw.classList.toggle('on', !!S[k]); sw.setAttribute('aria-checked', !!S[k]);
         if (k === 'aiFilter' && S[k] && !(S.apiKey || '').trim()) toast(t('needKey'), 'yellow', 5000);
         if (k === 'tg' && S[k] && !(S.channels || []).length) toast(t('tgNoCh'), 'yellow', 5000);
+        // (1.1.40) захист сторінки діє з наступного запуску (js/csp.js читає налаштування до завантаження сторінки)
+        if (k === 'csp') toast(t(S.csp ? 'cspOnReload' : 'cspOffReload'), 'green', 8000, () => { if (!P.reloadUi()) location.reload(); });
         return;
       }
       if (!b) return;
@@ -141,7 +145,7 @@ function micHtml() {
   let h = seg('mic', [['auto', t('micAuto'), m === 'auto'], ['headset', t('micHeadset'), m === 'headset'], ['phone', t('micPhone'), m === 'phone']]);
   h += `<div class="muted" style="margin:-4px 2px 6px">${t('micHint_' + m)}</div>`;
   const ins = [...new Set((i.inputs || []).filter(x => x.kind !== 'tel').map(x => micName(x.kind, x.name)))];
-  h += `<div class="muted" style="margin:0 2px 8px">${t('micNow', ins.length ? ins.join(', ') : '—')}</div>`;
+  h += `<div class="muted" style="margin:0 2px 8px">${esc(t('micNow', ins.length ? ins.join(', ') : '—'))}</div>`;     // (1.1.40) назву гарнітури задає її власник — екрануємо
   if ((i.sdk || 0) < 33) h += note('micSdk');
   else if (i.onDevice) h += `<div class="btns" style="margin-top:0"><button class="btn sm wide" data-act="micLang">${t('micLang')}</button></div>` + note('micLangHint');
   return h;
@@ -152,6 +156,7 @@ function settingsHtml() {
   const styleOn = STYLES.find(x => x[1] === S.styleUrl);
   return `${logoHtml()}
   ${journeysBtnHtml()}
+  ${trailHtml()}
   <div class="sec">${t('secScreen')}</div>
   <div class="muted" style="margin:0 2px 6px">${t('setTheme')}</div>
   ${seg('theme', [['auto', t('themeAuto'), S.theme === 'auto'], ['day', t('themeDay'), S.theme === 'day'], ['night', t('themeNight'), S.theme === 'night']])}
@@ -183,6 +188,7 @@ function settingsHtml() {
 
   <div class="sec">${t('secNotify')}</div>
   <div class="list">${tog('popups')}${tog('notify')}${tog('repShare')}</div>
+  ${repKeyHtml()}
 
   <div class="sec">${t('setTruck')}</div><div class="form">
     ${num('tr_height', t('trHeight'), tr.height)}${num('tr_width', t('trWidth'), tr.width, '0.05')}${num('tr_length', t('trLength'), tr.length)}${num('tr_weight', t('trWeight'), tr.weight, '0.5', TRUCK_MAX_T)}${num('tr_axle', t('trAxle'), tr.axle, '0.5')}${num('tr_vmax', t('trVmax'), tr.vmax, '5')}
@@ -201,14 +207,17 @@ function settingsHtml() {
   <div class="muted" style="margin-top:6px">${t('setNearHint')}</div>
 
   <div class="sec">Claude</div><div class="form">
-    <label class="full">${t('setKey')}<input id="s_apiKey" type="password" autocomplete="off" value="${esc(S.apiKey)}" placeholder="sk-ant-…"></label>
+    <label class="full">${t('setKey')}<input id="s_apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(S.apiKey)}" placeholder="sk-ant-…"></label>
     <label class="full">${t('setModel')}<select id="s_model">${['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'].map(m => `<option ${S.model === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
   <div class="muted" style="margin-top:6px">${t('setKeyHint')}</div>
+  <div class="muted" id="keySaved" style="margin-top:4px">${S.apiKey ? esc(t('keySaved', maskKey(S.apiKey))) : ''}</div>
 
   ${P.isNative ? `<div class="sec">${t('secPerm')}</div><div class="btns" style="margin-top:0"><button class="btn" data-act="appset">${t('openAppSettings')}</button><button class="btn" data-act="locset">${t('openLocSettings')}</button></div><div class="muted" style="margin-top:6px">${t('appSettingsHint')}</div>` : ''}
 
+  ${dataHtml()}
+
   <div class="sec">${t('setSources')}</div><div class="form">
-    <label class="full">${t('setAlertsToken')}<input id="s_alertsToken" autocomplete="off" value="${esc(S.alertsToken)}"></label>
+    <label class="full">${t('setAlertsToken')}<input id="s_alertsToken" type="password" autocomplete="off" spellcheck="false" value="${esc(S.alertsToken)}"></label>
     <label class="full">${t('setRouteUrl')}<input id="s_routeUrl" autocomplete="off" value="${esc(S.routeUrl)}"></label>
     <label class="full">${t('setStyleUrl')}<input id="s_styleUrl" autocomplete="off" value="${esc(S.styleUrl)}"></label>
     <label class="full">${t('setSatUrl')}<input id="s_satUrl" autocomplete="off" value="${esc(S.satUrl)}"></label></div>
@@ -248,7 +257,8 @@ definePanel('settings', {
       const vr = e.target.closest('[data-voice]'); if (vr) { selectVoice(vr.dataset.voice); return; }
       if (b && /^v(Dl|Cancel|Del|Apk|Test|LangUk)$/.test(b.dataset.act || '')) { voiceAct(b); return; }
       if (row) {
-        const k = row.dataset.tg; S[k] = !S[k];
+        const k = row.dataset.tg; if (trailToggle(k, row)) return;          // (1.1.40) «Пройдений шлях»: надсилати — лише через екран згоди
+        S[k] = !S[k];
         const sw = row.querySelector('.sw'); sw.classList.toggle('on', !!S[k]); sw.setAttribute('aria-checked', !!S[k]);
         if (k === 'keepAwake') P.keepAwake(S.keepAwake);
         if (k === 'view3d' || k === 'autoCenter') setFollow(true);
@@ -279,6 +289,9 @@ definePanel('settings', {
       }
       const a = b.dataset.act;
       if (a === 'journeys') { openPanel('journeys'); return; }
+      if (a === 'repKeyShow' || a === 'repKeyNew') { repKeyAct(a, b); return; }
+      if (a === 'spMy' || a === 'spDel') { trailAct(a); return; }
+      if (a === 'bkSave' || a === 'bkLoad') { dataAct(a); return; }
       if (a === 'testVoice') voiceTest();
       else if (a === 'micLang') { const ok = P.micLangDownload(); toast(t(ok ? 'micLangStarted' : 'micLangFail'), ok ? 'green' : 'yellow', 7000); }
       else if (a === 'resetLearn') { resetLearning(); toast(t('done'), 'green', 2500); }
@@ -304,11 +317,13 @@ definePanel('settings', {
           tr[k] = n;
         }
         S.truck = tr;
-      } else if (id.startsWith('s_')) {
+      } else if (id === 's_repKey') repKeySet(e.target);
+      else if (id.startsWith('s_')) {
         const k = id.slice(2);
         if (['aheadH', 'stopKm', 'nearKm'].includes(k)) { const n = parseFloat(String(v).replace(',', '.')); if (n > 0) S[k] = n; }
         else S[k] = String(v).trim();
         if (k === 'styleUrl' && !offlineActive()) setMapStyle(S.styleUrl);
+        if (k === 'apiKey') { const el = $('keySaved'); if (el) el.textContent = S.apiKey ? t('keySaved', maskKey(S.apiKey)) : ''; }
       }
     };
   }
