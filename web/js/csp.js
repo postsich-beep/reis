@@ -20,8 +20,13 @@
   try {
     var s = JSON.parse(localStorage.getItem('reis.settings') || '{}');
     if (!s || s.csp !== true) return;
+    // (п. 32) свій сервер маршрутів («Налаштування → Джерела даних»): його адресу (лише https) додаємо до connect-src — інакше захист
+    // сторінки не пустив би запити до нього. Типова політика (без свого сервера) — та сама, що вище.
+    var pol = POLICY;
+    try { var u = new URL(String(s.routeUrl || '')); if (u.protocol === 'https:' && /^[a-z0-9.-]+(:\d+)?$/i.test(u.host) && pol.indexOf(' ' + u.origin + ' ') < 0) pol = pol.replace("connect-src 'self' ", "connect-src 'self' " + u.origin + ' '); } catch (_) {}
+    st.policy = pol;
     var m = document.createElement('meta');
-    m.httpEquiv = 'Content-Security-Policy'; m.content = POLICY;
+    m.httpEquiv = 'Content-Security-Policy'; m.content = pol;
     var h = document.head || document.getElementsByTagName('head')[0];
     h.insertBefore(m, h.firstChild);
     st.on = true;

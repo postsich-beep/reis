@@ -1,0 +1,13 @@
+# HTTPS для сервера маршрутів. Програма шле лише GET /route?json=… («простий» запит без попередньої перевірки CORS);
+# /status — щоб перевірити, що сервер живий. Решту дій Valhalla (ізохрони, матриці…) назовні не відкриваємо.
+{$DOMAIN} {
+	encode gzip
+	@reis path /route /status
+	handle @reis {
+		header Access-Control-Allow-Origin "*"
+		reverse_proxy valhalla:8002
+	}
+	handle {
+		respond 404
+	}
+}
