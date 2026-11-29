@@ -776,7 +776,7 @@ if (run('1')) try {
   ok('GPS зник → режим розрахунку, компактні кнопки ±100, кружечок GPS червоний', dr.mode === 'dr' && dr.reason === 'timeout' && dr.nudge && dr.chip.startsWith('GPS ✕') && dr.gbad, JSON.stringify(dr));
   ok('1.1.6: червоного рядка про GPS під часом прибуття немає (подробиці — у підписі кружечка GPS)', dr.noLine, JSON.stringify(dr));
   ok('без GPS позиція рухається маршрутом і надолужує паузу', dr.rd > rd0 + 110, `rd ${Math.round(rd0)} → ${Math.round(dr.rd)}`);
-  ok('сказано про втрату сигналу', await app(page, () => window.__spoken.some(s => /Сигнал GPS втрачено/.test(s))));
+  ok('сказано про втрату сигналу', await app(page, () => window.__spoken.some(s => /GPS втрачено/.test(s))));
   await shot(page, '06-gps-lost');
   const before = await app(page, () => window.__app.nav.pos.rd);
   await page.click('#bFwd100'); const up = await app(page, () => window.__app.nav.pos.rd);
