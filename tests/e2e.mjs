@@ -5905,10 +5905,10 @@ const openSettings = async page => { await page.click('#bQuick'); await page.cli
 if (run('60')) try {
   NTFY.msgs.length = 0; NTFY.posts = 0; NTFY.gets = 0; NTFY.topics = new Set();
   // телефон, на якому вже стояв «Рейс» зі старими ключами в загальних налаштуваннях
-  const A = await newPage(true, { viewport: { width: 393, height: 800 }, before: pg => pg.addInitScript(() => { try { if (!localStorage.getItem('t60.m')) { const s = JSON.parse(localStorage.getItem('reis.settings') || '{}'); s.apiKey = 'sk-ant-api03-OLDKEYOLDKEYOLDKEY77ab'; s.alertsToken = 'alert-token-0123456789'; localStorage.setItem('reis.settings', JSON.stringify(s)); localStorage.setItem('t60.m', '1'); } } catch (_) {} }) });
+  const A = await newPage(true, { viewport: { width: 393, height: 800 }, before: pg => pg.addInitScript(() => { try { if (!localStorage.getItem('t60.m')) { const s = JSON.parse(localStorage.getItem('reis.settings') || '{}'); s.apiKey = 'sk-ant-test-OLDKEYOLDKEYOLDKEY77ab'; s.alertsToken = 'alert-token-0123456789'; localStorage.setItem('reis.settings', JSON.stringify(s)); localStorage.setItem('t60.m', '1'); } } catch (_) {} }) });
   const em = (pg, type, d) => app(pg, ([type, d]) => window.__reis(type, d), [type, d]);
   const st0 = await app(A.page, () => ({ ls: localStorage.getItem('reis.settings'), keys: localStorage.getItem('reis.keys'), key: window.__app.S.apiKey, tok: window.__app.S.alertsToken }));
-  ok('ключ Claude і токен тривог перенесено із загальних налаштувань в окреме сховище (читаються так само)', !/apiKey|alertsToken|OLDKEY|alert-token/.test(st0.ls) && /OLDKEY/.test(st0.keys) && st0.key === 'sk-ant-api03-OLDKEYOLDKEYOLDKEY77ab' && st0.tok === 'alert-token-0123456789', st0.ls.slice(0, 120));
+  ok('ключ Claude і токен тривог перенесено із загальних налаштувань в окреме сховище (читаються так само)', !/apiKey|alertsToken|OLDKEY|alert-token/.test(st0.ls) && /OLDKEY/.test(st0.keys) && st0.key === 'sk-ant-test-OLDKEYOLDKEYOLDKEY77ab' && st0.tok === 'alert-token-0123456789', st0.ls.slice(0, 120));
   // uid — з crypto.getRandomValues: навіть із «зламаним» Math.random різні й довгі
   const ids = await app(A.page, () => { const M = Math.random; Math.random = () => 0; const u = window.__app.core.uid, a = [u(), u(), u()]; Math.random = M; return a; });
   ok('id позначок — з crypto.getRandomValues (Math.random не впливає), 16 знаків', new Set(ids).size === 3 && ids.every(x => /^[0-9a-z]{16}$/.test(x)), ids.join());
@@ -6033,7 +6033,7 @@ if (run('62')) try {
     W.favs.add({ lat: c1[0] + 0.01, lon: c1[1], label: 'Склад (тест)' }); W.favs.add({ lat: c1[0] + 0.02, lon: c1[1], label: 'Шиномонтаж (тест)' });
     localStorage.setItem('reis.recent', JSON.stringify([{ lat: cB[0], lon: cB[1], label: 'Полтава-тест' }]));
     localStorage.setItem('reis.homeStat', JSON.stringify({ v: 1, n: 3 })); localStorage.setItem('reis.searchHist', JSON.stringify(['хрещатик']));
-    S.apiKey = 'sk-ant-api03-SECRET62SECRET62SECRET62'; S.alertsToken = 'alerts-token-62-secret'; S.repKey = 'код групи 62 секрет';
+    S.apiKey = 'sk-ant-test-SECRET62SECRET62SECRET62'; S.alertsToken = 'alerts-token-62-secret'; S.repKey = 'код групи 62 секрет';
     S.satUrl = 'https://tiles.example.org/{z}/{y}/{x}?key=MYSATKEY62'; S.gyroCal = { k: 1.07, at: Date.now() };
     const tr = W.route.newTrip({ lat: c0[0], lon: c0[1], label: 'Харків' }, null, { lat: cB[0], lon: cB[1], label: 'Полтава' }); tr.route = { coords: [[c0[0], c0[1]], [cB[0], cB[1]]], dist: 1 }; W.route.saveTrip(tr);
     const t0 = Math.round(Date.now() / 1000) - 3600, pts = []; for (let i = 0; i < 60; i++) pts.push([c0[0] - i * 0.0005, c0[1], t0 + i * 10, 50, 0]);

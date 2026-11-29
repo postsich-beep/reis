@@ -70,7 +70,7 @@ try { files = execSync('git ls-files -z', { cwd: ROOT, encoding: 'utf8', maxBuff
 catch (_) { warn('git недоступний — секрети й слова не перевірено'); }
 const SECRET_RX = [
   [/-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/, 'закритий ключ PEM'],
-  [/sk-ant-(?!test-0+\b)[A-Za-z0-9_-]{20,}/, 'ключ Claude (sk-ant-…)'],
+  [/sk-ant-(?!test-)[A-Za-z0-9_-]{20,}/, 'ключ Claude (sk-ant-…; підробні для перевірок — sk-ant-test-…)'],
   [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b/, 'токен GitHub'],
   [/\bgithub_pat_[A-Za-z0-9_]{40,}\b/, 'токен GitHub (fine-grained)'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'ключ AWS'],
