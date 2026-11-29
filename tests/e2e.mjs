@@ -5882,6 +5882,102 @@ if (run('49')) try {
     await ctx.close(); }
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 49 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 54 (п. 36, 38): свій модуль «Рейс» — пошук лише кнопкою, список, «Забути», рядок стану; протокол Bluetooth v1 ============
+   Оболонка з Bluetooth (майбутня №11) підмінена: N.modScan / modStop / modConnect / modForget / modWrite лише записують виклики.
+   Пакети — справжній вихід ядра прошивки (симулятор шини → фільтр → пакети; tests/fixtures/fw/packets-10s.txt, робить
+   node tests/fw-roundtrip.mjs --fixture). Чотири находки з obd.js: obdStart() на кожному запуску; st.msg не показувався й
+   «підключаюсь» виглядало як «не підключено»; «увімкніть запалювання», коли шина жива; два джерела одного PGN «блимали». */
+if (run('54')) for (const sc of SCREENS.filter(x => ['xiaomi', 'tiny'].includes(x.n)).filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+  const before = p => p.addInitScript(() => { const N = window.ReisNative; if (!N) return; const c = (k, v) => window.__nativeCalls.push(k + (v == null ? '' : ':' + v));
+    N.modScan = () => c('modScan'); N.modStop = () => c('modStop'); N.modConnect = id => c('modConnect', id); N.modForget = () => c('modForget'); N.modWrite = h => c('modWrite', h); });
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr, before });
+  const T = sc.title, full = sc.n === 'xiaomi';
+  const PK = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fw', 'packets-10s.txt'), 'utf8').trim().split('\n').map(l => l.split(' '));
+  const hx = a => a.map(x => (x & 255).toString(16).padStart(2, '0')).join('');
+  const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  let sq = 0;     // STAT так, як його пакує прошивка (rc_stat_pack): стан шини 0 — пошук, 1 — знайдено, 2 — тиша, 3 — помилки
+  const stat = (o = {}) => hx([3, sq++ & 255, ...u32(o.t || 1000), ...u16(o.caps ?? 7), o.bus ?? 1, ...u16(o.kbps ?? 250), ...u16(o.mv ?? 27800), ...u32(o.rx ?? 5000), ...u32(o.passed ?? 300), ...u32(o.err ?? 0), ...u32(0), o.flags ?? 8, 1, ...u16(180), ...u16(0), ...u16(0xFFFF), 0]);
+  const calls = () => app(page, () => window.__nativeCalls.filter(x => /^mod/.test(x)));
+  const box = () => app(page, () => { const B = document.getElementById('obdBox'); if (B.hidden) return { open: false }; const q = s => B.querySelector(s), tx = e => e ? e.innerText.replace(/\s+/g, ' ').trim() : null;
+    return { open: true, st: tx(q('.obd-st')), stCls: q('.obd-st').className, line: q('#obdLine') && !q('#obdLine').hidden ? tx(q('#obdLine')) : '', find: tx(q('[data-obd="find"]')), stop: !!q('[data-obd="stop"]'),
+      scan: tx(q('.obd-scan')), found: [...B.querySelectorAll('.obd-found')].map(x => tx(x)), dev: tx(q('.obd-devn')), forget: !!q('[data-obd="forget"]'), mdemo: tx(q('[data-obd="mdemo"]')), mdemo0: !!q('[data-obd="mdemo0"]'),
+      swOn: q('.obd-sw').classList.contains('on'), swDis: q('.obd-sw').classList.contains('dis'), rows: [...B.querySelectorAll('.obd-r')].map(r => ({ k: r.dataset.k, v: r.querySelector('b').textContent.replace(/[\u00a0\u202f]/g, ' '), na: r.classList.contains('na') })) }; });
+  // а) запуск з Bluetooth-оболонкою, модуль ще не шукали — ніяких звернень до Bluetooth (запиту дозволу немає)
+  await sleep(600);
+  const c0 = await calls();
+  ok(`[${T}] запуск: до Bluetooth не звертаємось, доки водій сам не натисне «Знайти модуль» (викликів: ${c0.length})`, c0.length === 0 && await app(page, () => window.__app.obd.supported() && !window.__app.obd.remembered()), c0.join());
+  await page.click('#bQuick'); await sleep(250); await page.click('#quick .q-obd'); await sleep(300);
+  const b0 = await box();
+  ok(`[${T}] вікно модуля: «${b0.st.slice(0, 36)}…» і кнопка «${b0.find}»; про «нову версію застосунку» не пишемо — оболонка вміє`, b0.open && /^Пристрій зчитування не підключено/.test(b0.st) && !/підключення модуля ще немає/.test(b0.st) && b0.find === 'Знайти модуль' && b0.swDis, b0.st);
+  ok(`[${T}] вікно модуля без пристрою: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  if (full) await shot(page, '73-mod-find-' + sc.n);
+  // б) «Знайти модуль» — пошук (оболонка просить дозвіл саме тут); стан «шукаю», а не «не підключено»
+  await page.click('#obdBox [data-obd="find"]'); await sleep(250);
+  const b1 = await box(), c1 = await calls();
+  ok(`[${T}] «Знайти модуль» — оболонка шукає (${c1.join()}); у вікні «${b1.scan}», кнопка «Зупинити пошук»`, c1.join() === 'modScan' && /^Шукаю модуль поруч/.test(b1.scan) && b1.stop && !b1.find, JSON.stringify(b1.scan));
+  await app(page, () => window.__reis('modScan', { state: 'scan', list: [{ id: 'CC:DD:00:00:00:02', name: 'Reis-0F0E0D', rssi: -82 }, { id: 'AA:BB:00:00:00:01', name: 'Reis-A1B2C3', rssi: -61 }] })); await sleep(300);
+  const b2 = await box();
+  ok(`[${T}] знайдено два модулі — ближчий перший: ${b2.found.join(' | ')}`, b2.found.length === 2 && /^Reis-A1B2C3 −61 дБм$/.test(b2.found[0]) && /^Reis-0F0E0D/.test(b2.found[1]) && b2.stop);
+  ok(`[${T}] список знайдених: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  if (full) await shot(page, '73-mod-list-' + sc.n);
+  // в) торкнулися — підключаємось і запам'ятовуємо; «підключаюсь до …», не «не підключено» (находка 2)
+  await page.click('#obdBox .obd-found'); await sleep(250);
+  const b3 = await box(), c3 = await calls(), dev = await app(page, () => window.__app.S.obdDev);
+  ok(`[${T}] вибрали — «${b3.st}»; модуль запам'ятовано («${b3.dev}», кнопка «Забути»)`, /modStop,modConnect:AA:BB:00:00:00:01$/.test(c3.join()) && dev && dev.id === 'AA:BB:00:00:00:01' && dev.name === 'Reis-A1B2C3' && /^Підключаюсь до Reis-A1B2C3…/.test(b3.st) && /wait/.test(b3.stCls) && b3.dev === 'Ваш модуль Reis-A1B2C3' && b3.forget, b3.st + ' · ' + c3.join());
+  // г) оболонка повідомила помилку — показуємо, що сталося (раніше st.msg ніде не з'являвся)
+  await app(page, () => window.__reis('obdLink', { state: 'err', dev: 'Reis-A1B2C3', msg: 'perm' })); await sleep(300);
+  const b4 = await box();
+  await app(page, () => window.__reis('obdLink', { state: 'err', dev: 'Reis-A1B2C3', msg: 'GATT 133' })); await sleep(300);
+  const b4b = await box();
+  ok(`[${T}] помилка від оболонки видна: «${b4.st}» / «${b4b.st}»`, /^Не вдалося підключитись Немає дозволу на Bluetooth/.test(b4.st) && /GATT 133/.test(b4b.st) && b4.swDis);
+  // ґ) підключено, модуль каже про себе: шина 250 кбіт/с, 27,8 В, датчик, прошивка; знайомих показань ще немає — не «увімкніть запалювання» (находка 3)
+  await app(page, () => window.__reis('obdLink', { state: 'conn', dev: 'Reis-A1B2C3' })); await sleep(200);
+  const info = PK.find(x => x[0] === 'info');
+  await app(page, ([i, s]) => { window.__reis('mod', { c: 'info', h: i }); window.__reis('mod', { c: 'stat', h: s }); }, [info[1], stat()]); await sleep(400);
+  const b5 = await box();
+  ok(`[${T}] шина жива, знайомих показань немає — «${b5.st}»; рядок «${b5.line}»`, b5.swOn && /^Підключено: Reis-A1B2C3 Шина працює, але знайомих показань немає/.test(b5.st) && !/запалювання/.test(b5.st) && b5.line === 'шина 250 кбіт/с · 27,8 В · датчик руху · прошивка 0.1.0', b5.st + ' | ' + b5.line);
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ bus: 2, rx: 0 })); await sleep(350);
+  const b6 = await box();
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ bus: 3, rx: 0, err: 900 })); await sleep(350);
+  const b7 = await box();
+  ok(`[${T}] шина мовчить — «${b6.st.replace(/^Підключено: Reis-A1B2C3 /, '')}» (${b6.line}); лише помилки — «${b7.st.replace(/^Підключено: Reis-A1B2C3 /, '').slice(0, 60)}…»`, /Шина мовчить — увімкніть запалювання/.test(b6.st) && /^шина мовчить · 27,8 В/.test(b6.line) && /На шині лише помилки: перевірте, чи не переплутані дроти CANH і CANL/.test(b7.st) && /^помилки на шині/.test(b7.line));
+  if (full) await shot(page, '73-mod-errors-' + sc.n);
+  // д) «приклад із модуля» — перевірка зв'язку з голою платою (модуль сам видає вигадані кадри)
+  ok(`[${T}] кнопка «${b7.mdemo}» є, поки показань немає`, b7.mdemo === 'Перевірити зв’язок: приклад із модуля');
+  await page.click('#obdBox [data-obd="mdemo"]'); await sleep(200);
+  ok(`[${T}] «приклад із модуля» — команда модулю 05 01`, (await calls()).includes('modWrite:0501'));
+  // е) пакети з ядра прошивки (10 с симулятора: два джерела CCVS1, пакет № 77 «загублено») — 24 показання, швидкість від двигуна
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ flags: 8 | 1 })); await sleep(100);
+  for (let i = 0; i < PK.length; i += 20) await app(page, ch => { for (const [c, h] of ch) if (c !== 'info' && c !== 'stat') window.__reis('mod', { c, h }); }, PK.slice(i, i + 20));
+  await sleep(500);
+  const b8 = await box(), V = k => (b8.rows.find(r => r.k === k) || {}).v;
+  const st8 = await app(page, () => { const O = window.__app.obd.st; return { lost: O.lost, sa: O.vals.speedW && O.vals.speedW.sa, src: Object.keys(O.src[0xFEF1] || {}).join(), imu: O.imu && O.imu.n, wifi: O.wifi && O.wifi.ap.length }; });
+  ok(`[${T}] пакети модуля розібрано: ${b8.rows.filter(r => !r.na).length} показань із 24 (${['speedW', 'speedT', 'rpm', 'gear', 'fuelLvl', 'batt', 'hours'].map(V).join(' · ')}); загублено пакетів: ${st8.lost}`,
+    b8.rows.filter(r => !r.na).length === 24 && V('speedW') === '86 км/год' && V('speedT') === '85 км/год' && V('rpm') === '1 350 об/хв' && V('gear') === '12' && V('batt') === '28,0 В' && st8.lost === 1 && st8.imu === 100 && st8.wifi === 2, JSON.stringify({ rows: b8.rows.map(r => r.k + ':' + r.v), st8 }));
+  ok(`[${T}] CCVS1 від двох блоків (${st8.src}) — показуємо від двигуна (адреса ${st8.sa}), рядок не «блимає» на 91 км/год`, st8.sa === 0 && st8.src === '0,23' && V('speedW') === '86 км/год');
+  ok(`[${T}] модуль у режимі «приклад» — чесно позначено: «${b8.st.slice(0, 40)}…»; рядок «${b8.line}»`, /^Приклад із модуля \(не з машини\)/.test(b8.st) && /demo/.test(b8.stCls) && b8.mdemo0 && /втрачено пакетів: 1$/.test(b8.line));
+  if (full) await shot(page, '73-mod-live-' + sc.n);
+  await page.click('#obdBox [data-obd="mdemo0"]'); await sleep(100);
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ flags: 8 })); await sleep(350);
+  const b9 = await box();
+  ok(`[${T}] приклад вимкнули (05 00) — «${b9.st}»`, (await calls()).includes('modWrite:0500') && /^Підключено: Reis-A1B2C3$/.test(b9.st) && /ok/.test(b9.stCls));
+  ok(`[${T}] вікно з показаннями модуля: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  await app(page, () => window.__reisBack()); await sleep(200); await page.click('#bQuick'); await sleep(250);
+  const qOn = await app(page, () => { const b = document.querySelector('#quick .q-obd'); return b && b.classList.contains('on'); });
+  ok(`[${T}] значок «OBD» у швидких налаштуваннях зелений (рішення 26.11 не змінилось)`, qOn);
+  // є) «Забути» — від'єдналися, модуль не пам'ятаємо, знову «Знайти модуль»
+  await page.click('#quick .q-obd'); await sleep(250);
+  await page.click('#obdBox [data-obd="forget"]'); await sleep(300);
+  const b10 = await box(), c10 = await calls();
+  ok(`[${T}] «Забути» — оболонку попрошено від'єднатись (${c10[c10.length - 1]}); «${b10.st.slice(0, 36)}…», знову «${b10.find}», перемикач неактивний`, c10[c10.length - 1] === 'modForget' && !(await app(page, () => window.__app.S.obdDev)) && /^Пристрій зчитування не підключено/.test(b10.st) && b10.find === 'Знайти модуль' && b10.swDis && !b10.line);
+  // ж) модуль запам'ятовано — наступного запуску підключаємось до нього самі, без пошуку (і без нового запиту дозволу)
+  await app(page, () => { window.__app.S.obdDev = { id: 'AA:BB:00:00:00:01', name: 'Reis-A1B2C3' }; });
+  await page.reload(); await page.waitForFunction(() => window.__app && document.getElementById('boot') === null, null, { timeout: 15000 }); await sleep(400);
+  const c11 = await calls();
+  ok(`[${T}] перезапуск із запам'ятованим модулем — лише «підключись» (${c11.join()}), пошуку немає`, c11.join() === 'modConnect:AA:BB:00:00:00:01');
+  ok(`[${T}] прохід 54 без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`[${sc.title}] прохід 54 дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

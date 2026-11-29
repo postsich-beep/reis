@@ -1655,6 +1655,24 @@ body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibil
 .obd-st.ok{background:color-mix(in srgb,#2f9e62 16%,transparent)} .obd-st.ok .obd-dot{background:#2f9e62}
 .obd-st.demo{background:color-mix(in srgb,var(--amber) 20%,transparent)} .obd-st.demo .obd-dot{background:var(--amber)}
 .obd-demo{display:block;width:100%;margin:10px 0 0;min-height:46px;padding:0 14px;border-radius:14px;border:1.5px dashed rgba(127,127,127,.5);color:var(--ink);font:600 14.5px/1.2 var(--f-ui)}
+/* (54) свій модуль: рядок стану, пошук, список знайдених, «Забути» */
+.obd-msg{color:var(--ink)!important;font-weight:600!important}
+.obd-line{margin-top:8px;padding:0 4px;font:600 14px/1.35 var(--f-ui);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.obd-line b{display:block;margin-top:4px;color:var(--ink);font-weight:700}
+.obd-find{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:12px 0 0;min-height:54px;padding:0 16px;border-radius:16px;background:var(--amber);color:var(--amber-ink);font:700 17px/1.2 var(--f-ui)}
+.obd-find svg{width:22px;height:22px}
+.obd-act{display:block;width:100%;margin:10px 0 0;min-height:48px;padding:0 14px;border-radius:14px;background:rgba(127,127,127,.16);color:var(--ink);font:600 15px/1.2 var(--f-ui)}
+.obd-scan{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;border-radius:16px;border:1.5px solid rgba(127,127,127,.3)}
+.obd-scan b{display:block;font:700 16px/1.25 var(--f-ui)} .obd-scan small{display:block;margin-top:2px;font:400 14px/1.35 var(--f-ui);color:var(--ink-2)}
+@keyframes obdSpin{to{transform:rotate(360deg)}}
+.obd-spin{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid rgba(127,127,127,.3);border-top-color:var(--amber);animation:obdSpin .9s linear infinite}
+.obd-list{margin-top:12px} .obd-list>small{display:block;padding:0 2px 6px;font:600 14px/1.3 var(--f-ui);color:var(--ink-2)}
+.obd-found{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;margin-top:6px;padding:0 14px;border-radius:14px;background:rgba(127,127,127,.12);color:var(--ink);text-align:left}
+.obd-found b{flex:1;min-width:0;font:700 16px/1.2 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .obd-found small{flex:none;font:600 14px/1 var(--f-ui);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.obd-none{margin-top:12px;padding:0 4px;font:400 15px/1.4 var(--f-ui);color:var(--ink)}
+.obd-dev{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 10px 10px 14px;border-radius:16px;background:rgba(127,127,127,.12)}
+.obd-devn{flex:1;min-width:0} .obd-devn small{display:block;font:600 13px/1.2 var(--f-ui);color:var(--ink-2)} .obd-devn b{display:block;font:700 16px/1.25 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obd-forget{flex:none;min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid rgba(127,127,127,.45);color:var(--ink);font:700 15px/1 var(--f-ui)}
 .obd-g{margin-top:16px}
 .obd-gh{padding:0 2px 6px;font:700 13px/1 var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
 .obd-r{display:flex;align-items:baseline;gap:12px;min-height:44px;padding:10px 4px;border-bottom:1px solid rgba(127,127,127,.14)}
