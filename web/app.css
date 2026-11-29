@@ -1761,6 +1761,10 @@ button.fv-main:active{opacity:.65}
    Решту з екрана прибрано (як у перегляді поїздки); вихід — та сама жовта галочка «Готово» праворуч унизу (рішення 25.11). */
 body.rv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#nudge,#pick,#pts,#quick,#routePick,#jrAsk,#toasts .toast:not(.green):not(.yellow)){visibility:hidden}
 body.rv-on #attr{left:8px;right:auto;top:calc(var(--st) + 8px);bottom:auto}
+/* повідомлення — над вільною картою (не під колонкою чи шторкою) і над огляд-панеллю */
+body.rv-on #toasts{top:calc(var(--st) + 30px);z-index:10;left:10px;right:10px;width:auto;margin:0}
+@media (orientation:landscape){ body.rv-on #toasts{right:calc(clamp(300px,38%,470px) + 26px)} }
+@media (orientation:landscape) and (max-height:520px){ body.rv-on #toasts{right:calc(clamp(300px,46%,420px) + 26px)} }
 body[data-theme="night"].rv-sat .maplibregl-canvas{filter:brightness(.8) saturate(.9)}   /* знімок супутника вночі не «перевертаємо» */
 #rv{position:absolute;z-index:9;display:flex;flex-direction:column;padding:8px 10px 10px;border-radius:22px;
   background:var(--panel);border:1px solid var(--edge);box-shadow:var(--shadow);animation:qdown .18s ease-out}

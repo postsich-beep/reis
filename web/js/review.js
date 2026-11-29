@@ -401,7 +401,7 @@ function frame(now) {
   if (runMk) runMk.setLngLat([p.lon, p.lat]).setRotation(p.brg);
   const m = mapM.map;
   // карта за позначкою; водій торкнувся карти (роздивляється) — 2,5 с не смикаємо
-  if (m && !mapM.view.down && Date.now() - (mapM.view.touchT || 0) > 2500 && now - (r.cam || 0) > 60) { r.cam = now; hold(); m.easeTo({ center: [p.lon, p.lat], duration: 0, offset: offsetFor(freeRect()) }); }
+  if (m && !mapM.view.down && Date.now() - (mapM.view.touchT || 0) > 2500 && now - (r.cam || 0) > 60) { r.cam = now; mapM.view.follow = false; mapM.view.lastTouch = Date.now() + 3600e3; m.easeTo({ center: [p.lon, p.lat], duration: 0, offset: offsetFor(freeRect()) }); }
   // список: що зараз під позначкою (останнє, до якого доїхали)
   const L = shown(); let hi = -1; for (const x of L) { if (x.d <= r.d + 30) hi = x.i; else break; }
   if (hi !== r.hi) { const o = rowOf(r.hi); if (o) o.classList.remove('run'); r.hi = hi; const n = rowOf(hi); if (n) { n.classList.add('run'); scrollTo(n); } }
@@ -465,7 +465,7 @@ export function closeReview(why = 'done') {
   const o = rv.opts || {};
   if (rv.run) { cancelAnimationFrame(rv.run.raf); rv.run = null; }
   rv.open = false; rv.sat = false;
-  layersOff();
+  layersOff(); mapM.freeView();                        // карта знову вільна: за машиною — як звичайно (кнопкою чи сама, коли рушили)
   const b = $('rv'); if (b) { b.hidden = true; b.innerHTML = ''; }
   document.body.classList.remove('rv-on', 'rv-sat'); mapM.setClean(false);
   rv.items = []; rv.cur = -1;
