@@ -422,6 +422,7 @@ export class RouteTracker {
     const k = hits[0], c1 = this.cps[k], c2 = this.cps[k + 1], nx = this.cps[k + 2] || null, e = this.est.d, i0 = this.cpi;
     const lim = nx ? Math.max(c2.d1 + 8, nx.d0 - 15) : this.idx.total;
     const to = this.aheadSince(c2.d1 + 8, Math.min(t, f2.mid + 2), t, lim);                       // від кінця другого повороту — куди фура доїхала відтоді
+    this.undo = { d: e, cpi: i0, off: this.off, anchor: this.anchor, t };                          // водій може скасувати дотиком до сповіщення
     this.place(to, clamp(20 + 0.2 * (to - c2.d1), 20, 120), t);
     for (let i = i0; i < k; i++) this.passCp('pair', t, this.cps[i], { late: true });               // ці фура проїхала раніше — між ними й парою
     this.passCp('pair', t, c1, { late: true });

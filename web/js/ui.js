@@ -306,7 +306,7 @@ function hud() {
   // (1.1.24) круг менший, знак обмеження — ліворуч угорі: три цифри («100») і «≈100» пишемо дрібніше, щоб знак їх не закривав
   sp.classList.toggle('d3', !guess && spdTxt.length >= 3); sp.classList.toggle('d4', guess && spdTxt.length >= 4);
   $('spdUnit').textContent = sv.kind === 'none' ? t('spdUnknown') : sv.kind === 'est' ? t('spdEst') : sv.kind === 'plan' ? t('spdPlan') : sv.kind === 'approx' ? t('spdNet') : sv.kind === 'manual' ? t('spdManual') : sv.kind === 'still' && manualSpeed() === 0 ? t('standShort') : t('kmh');
-  sp.classList.toggle('est', sv.kind !== 'gps' && sv.kind !== 'still');
+  sp.classList.toggle('est', sv.kind !== 'gps' && sv.kind !== 'still' && sv.kind !== 'bus');      // (п. 39) швидкість із шини фури — справжня, як GPS
   sp.classList.toggle('wide', guess);
   const cam = S.cams ? poi.nextCam : null;
   // червоний — коли перевищено більш ніж на 20 км/год (з цього починається штраф); без GPS — червоно-помаранчевий
@@ -1927,7 +1927,9 @@ export function initUI() {
   let cpToastT = 0;
   bus.on('cpPass', ev => {
     if (pos.mode !== 'dr') return;
-    if (ev.by === 'gyro' || ev.by === 'button') chime('pass');
+    if (ev.by === 'gyro' || ev.by === 'button' || (ev.by === 'pair' && ev.last)) chime('pass');
+    // (п. 31) «був?» без відповіді, а два відчуті повороти поспіль збіглися з рейсом — позначку підтягнуто саму: кажемо одним рядком
+    if (ev.by === 'pair') { if (ev.last) toast(t('turnPassPair', cpWhat(ev.cp)) + (ev.jump >= 60 ? ' ' + t('turnPassPairJump', fmtDist(ev.jump)) : ''), 'green', 8000, () => { if (undoTurn()) toast(t('turnUndone'), '', 4000); }); return; }
     if (ev.by !== 'gyro' || ev.late || (ev.jump < 60 && ev.waited < 10)) return;      // late — зараховано разом із дотиком до «був?»: про це вже каже сповіщення кнопки
     const now = Date.now(); if (now - cpToastT < 20000) return; cpToastT = now;
     toast(t(ev.jump >= 60 ? 'turnPassJump' : 'turnPassWait', ev.jump >= 60 ? fmtDist(ev.jump) : fmtMS(ev.waited)) + (ev.next ? ' ' + t('turnMatchNext', fmtDist(ev.next.dist)) : ''), 'green', 6000);
