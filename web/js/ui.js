@@ -847,7 +847,9 @@ const vehHintHtml = k => `<b>${t('vehHintT_' + k)}</b> ${t('vehHint_' + k)}`;
 // Те саме — одним рядком на екрані вибору маршруту (рейс уже прокладено: з форми, з точки на карті, з архіву). Натиснули інший вид —
 // той самий рейс одразу перераховується для нього. Так вид транспорту видно й можна змінити там, де рейс підтверджують.
 function vehMiniHtml() {
-  const k = vehKind(), b = (kind, veh, mode, ico, lbl) => `<button data-veh="${veh}"${mode ? ` data-mode="${mode}"` : ''} data-kind="${kind}" class="${k === kind ? 'on' : ''}" aria-pressed="${k === kind}" aria-label="${t('vehMiniFull_' + kind)}">${ico}<span>${lbl}</span></button>`;
+  // (п. 14) під вибраним видом «фура» — габарити з налаштувань «4,0 м · 20 т» (другим рядком, шторка від цього не вища)
+  const k = vehKind(), pf = kind => kind === k && kind !== 'car' && S.truck ? truckProf() : '';
+  const b = (kind, veh, mode, ico, lbl) => `<button data-veh="${veh}"${mode ? ` data-mode="${mode}"` : ''} data-kind="${kind}" class="${k === kind ? 'on' : ''}" aria-pressed="${k === kind}" aria-label="${t('vehMiniFull_' + kind)}${pf(kind) ? ' · ' + esc(t('truckProfAria', pf(kind))) : ''}">${ico}<span>${lbl}${pf(kind) ? `<small class="vprof">${pf(kind)}</small>` : ''}</span></button>`;
   return `<div class="seg veh vehm" role="group" aria-label="${t('vehMiniAria')}">${b('free', 'truck', 'free', ICON.truck, t('vehMini_free'))}${b('strict', 'truck', 'strict', ICON.truck, t('vehMini_strict'))}${b('car', 'auto', '', ICON.car, t('vehCar'))}</div>`;
 }
 async function pickKind(veh, mode) {
@@ -923,10 +925,9 @@ function rpFold(html, short = '') {
 // (п. 14) Габарити фури з налаштувань — на шторці вибору й на картці рейсу: неправильний профіль видно ще до виїзду
 const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1).replace('.', ','), nT = v => { const x = Math.round((+v || 0) * 10) / 10; return Number.isInteger(x) ? String(x) : n1(x); };
 const truckProf = () => t('truckProf', n1(S.truck.height), nT(S.truck.weight));
-const truckProfHtml = () => S.vehicle === 'auto' || !S.truck ? '' : `<span class="rp-prof" aria-label="${esc(t('truckProfAria', truckProf()))}">${ICON.truck}<b>${truckProf()}</b></span>`;
 function rpInfoHtml(warn) {
   const r = plan.routes[plan.sel] || (plan.trip && plan.trip.route), free = !!(r && r.costing === 'auto' && !r.truckFail && plan.trip && plan.trip.free);
-  const html = truckProfHtml() + rpFold(warn, free ? t('freeShort') : '');
+  const html = rpFold(warn, free ? t('freeShort') : '');
   return html ? `<div class="rp-info">${html}</div>` : '';
 }
 function rpWarnToggle(b) {

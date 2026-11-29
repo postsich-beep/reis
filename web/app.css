@@ -744,8 +744,9 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 #routePick .rp-cards .alt > *{flex-shrink:0}                   /* картку не стискаємо — гортаються картки */
 .rp-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
 .rp-info .rp-warn{flex:1 1 100%;margin:0;min-width:0}
-.rp-prof{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0;font:800 16px/1 var(--f-num);color:var(--ink);letter-spacing:.01em;white-space:nowrap}
-.rp-prof svg{flex:none;width:20px;height:20px;color:var(--ink-2)}
+/* (п. 14) габарити фури — другим рядком під вибраним видом «фура» (висота кнопки та сама) */
+.seg.veh.vehm button span:has(.vprof){display:flex;flex-direction:column;align-items:flex-start;line-height:1.1}
+.seg.veh.vehm .vprof{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font:800 13px/1.1 var(--f-num);color:var(--ink-2);letter-spacing:.01em}
 .rp-warn.fold{display:block;width:100%;text-align:left;font:500 14px/1.3 var(--f-ui);color:var(--ink);cursor:default}
 .rp-warn .rw-s{display:none}
 @media (max-height:720px){
@@ -760,10 +761,9 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 /* (п. 14) габарити фури на картці рейсу */
 .tprof{display:flex;align-items:center;gap:6px;margin:-4px 0 10px;font:600 15px/1.2 var(--f-ui);color:var(--ink)}
 .tprof svg{flex:none;width:20px;height:20px;color:var(--ink-2)}
-/* (п. 14) рядок точок і «+ Через» — цілі для пальця 48 px заввишки */
-#routePick{padding-top:6px}
-.rp-head{min-height:48px;margin-bottom:4px}
-.rp-head .rp-pts{min-height:48px}
+/* (п. 14) рядок точок і «+ Через» — цілі для пальця 48 px заввишки; рядок від цього не вищий (ціль виступає за нього на 13 px угору й униз) */
+#routePick .rp-head:has(.rp-addv){overflow:visible}
+.rp-head .rp-pts{min-height:48px;margin:-13px 0}
 /* планшет набік: шторка праворуч на всю висоту (як на телефоні набік); нижня плашка на цей час схована (на телефоні її так само закриває
    шторка), верхня плашка й повідомлення — ліворуч, над картою з рейсом */
 @media (orientation:landscape) and (min-height:521px) and (max-height:700px) and (min-width:700px){
@@ -1479,6 +1479,7 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
 /* невисокий екран (до 600 px): місця вгору обмаль — місце «Мого місця» не резервуємо (±100 стоять одразу над повзунком),
    а «Поворот» — лівіше них */
 @media (orientation:portrait) and (max-height:600px){
+  .nudge button{height:48px} .nudge{gap:8px}                      /* (п. 14) дуже низький екран: ±100 — 48 px (на вищих — 56), інакше лягають на кнопки справа вгорі */
   #zoom.dr > #bCenter[hidden]{display:none!important}
   .nudge .turn-btn{right:98px}
   body.turn-on #attr{visibility:hidden}                           /* ⓘ стало б під кнопкою «Поворот» — на цей час ховаємо */
@@ -1677,7 +1678,7 @@ body.src-on :is(#speed,#cam,#spdPop,#zoom,#attr){visibility:hidden}
    Кнопка вища за рядок, але виступає в поля шторки (margin −7px) — шторка від неї не вищає й на малих екранах не налазить на верхню плашку */
 .rp-head .rp-pts{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .rp-head .rp-pts b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
-.rp-head .rp-addv{flex:none;display:inline-flex;align-items:center;gap:4px;height:48px;margin:0;padding:0 14px 0 10px;border-radius:24px;border:1.5px solid var(--edge);background:var(--panel-2);color:var(--ink);font:700 14px/1 var(--f-ui)}
+.rp-head .rp-addv{flex:none;display:inline-flex;align-items:center;gap:4px;height:48px;margin:-13px 0;padding:0 14px 0 10px;border-radius:24px;border:1.5px solid var(--edge);background:var(--panel-2);color:var(--ink);font:700 14px/1 var(--f-ui)}
 .rp-head .rp-addv svg{width:18px;height:18px}
 .rp-head .rp-addv.on{background:var(--amber);border-color:var(--amber);color:var(--amber-ink)}
 #pick.pick-pt .row .btn.pt-b.pt-cp{flex:1.4 1 0}

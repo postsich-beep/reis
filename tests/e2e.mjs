@@ -4074,8 +4074,9 @@ if (run('33')) for (const sc of [...SCREENS.filter(x => ['S10', 'tiny', 'land', 
     await sleep(1200);
     const ts = await app(page, () => { const box = document.getElementById('toasts'), els = [...box.querySelectorAll('.toast')]; return { gap: parseFloat(getComputedStyle(box).rowGap || getComputedStyle(box).gap), list: els.map(e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { txt: e.textContent.trim(), h: Math.round(r.height), fs: parseFloat(cs.fontSize), lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)) }; }) }; });
     const rp0 = ts.list.filter(x => /(Поліція|Транспортна служба) · \d+ хв тому/.test(x.txt));
-    ok(`[${T}] (1.1.24) повідомлення під маневром стиснуто: шрифт той самий (15), рядок 28 px замість 40, два рядки 46 px замість 59, проміжок ${ts.gap} px; про позначку водія — лише суть («${rp0[0] ? rp0[0].txt : ''}»), без «попереду — позначка водія»`,
-      rp0.length >= 1 && ts.gap <= 4 && ts.list.every(x => x.fs === 15 && x.h <= x.lines * 18 + 13 && x.h >= 28) && rp0.every(x => !/попереду|позначка водія/.test(x.txt) && x.lines <= (sc.w >= 360 ? 2 : 3)) && (sc.w < 390 || land || rp0.some(x => x.lines === 1)), JSON.stringify(ts));
+    // (п. 14, 29.11) у дорозі повідомлення крупніші — 18 px (було 15): рядок 34 px, два — 56; поля й проміжки — як у 1.1.24
+    ok(`[${T}] (1.1.24) повідомлення під маневром стиснуто, (п. 14) у дорозі 18 px: рядок ≤ 35 px, два рядки ≤ 57 px, проміжок ${ts.gap} px; про позначку водія — лише суть («${rp0[0] ? rp0[0].txt : ''}»), без «попереду — позначка водія»`,
+      rp0.length >= 1 && ts.gap <= 4 && ts.list.every(x => x.fs === 18 && x.h <= x.lines * 22 + 13 && x.h >= 28) && rp0.every(x => !/попереду|позначка водія/.test(x.txt) && x.lines <= (sc.w >= 360 ? 2 : 3)) && (sc.w < 390 || land || rp0.some(x => x.lines === 1)), JSON.stringify(ts));
     await shot(page, '51-toasts-' + sc.n); }
   // стан відкритої панелі: чи на весь екран, що закрито, де галочка
   const pst = () => app(page, () => { const P = document.getElementById('panel'), r = P.getBoundingClientRect(), ok = document.getElementById('panelOk'), o = ok.getBoundingClientRect(), cs = getComputedStyle(ok), x = document.getElementById('panelClose'), st = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) || 0;
@@ -6225,7 +6226,7 @@ if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
       if (r.top < 0 || r.bottom > innerHeight + 1 || r.left < 0 || r.right > innerWidth + 1) out.push('за екраном: ' + (el.dataset.rp || el.dataset.alt || el.dataset.veh)); else if (!h || !(h === el || el.contains(h))) out.push('перекрита: ' + (el.dataset.rp || el.dataset.alt || el.dataset.veh)); }
     return { box: R(box), zoom: R(box.querySelector('.rp-zoom')), head: R(box.querySelector('.rp-head')), via: R(box.querySelector('.rp-addv')), pts: R(box.querySelector('.rp-pts')), out,
       warn: w ? { ...R(w), fold: w.classList.contains('fold'), open: w.classList.contains('open'), vis: [...w.children].filter(vis).map(e => e.textContent).join(' ').replace(/\s+/g, ' ').trim(), one: getComputedStyle(w).whiteSpace === 'nowrap' } : null,
-      prof: (box.querySelector('.rp-prof b') || {}).textContent || '', bottom: getComputedStyle(document.getElementById('bottom')).visibility }; });
+      prof: (box.querySelector('.vehm button.on .vprof') || {}).textContent || '', bottom: getComputedStyle(document.getElementById('bottom')).visibility }; });
   let p = await pk(); const wp = await pickWhole(page);
   ok(`[${T}] вибір маршруту «як Google»: шторка в межах екрана (${p.box.t}…${p.box.b} із ${sc.h}), жодна кнопка не за екраном і не перекрита; рядок точок і «+ Через» (${p.via.w}×${p.via.h}) — видно`,
     p.box.t >= 0 && p.box.b <= sc.h && p.out.length === 0 && p.head.t >= 0 && p.via.h >= 48 && p.via.w >= 48 && p.pts.h >= 48, JSON.stringify({ box: p.box, head: p.head, via: p.via, pts: p.pts, out: p.out }));
