@@ -17,7 +17,7 @@ A, B = sys.argv[1], sys.argv[2]
 OUT = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != '-' else None
 NOISE = sys.argv[4] if len(sys.argv) > 4 else None
 if OUT: os.makedirs(OUT, exist_ok=True)
-DPR = {'tab': 1}                      # решта екранів знімаються з щільністю 2
+DPR = {'tab': 1, 'wide': 1}           # решта екранів знімаються з щільністю 2
 
 
 def short(path):
