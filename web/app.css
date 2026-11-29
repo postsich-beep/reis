@@ -946,6 +946,10 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .aim-cross::before{left:50%;top:-16px;bottom:-16px;width:3px;margin-left:-1.5px}
 .aim-cross::after{top:50%;left:-16px;right:-16px;height:3px;margin-top:-1.5px}
 @media (orientation:landscape) and (max-height:520px){ .aim-bar{left:auto;width:calc(46% - 16px)} }
+/* (п. 19, 29.11) «Мітки»: панель «Де я зараз / Сюди» — унизу, під великим пальцем (на місці шторки «Мітки»); на першій кнопці — відлік */
+#aim .aim-bar.aim-low{top:auto;bottom:calc(var(--sb) + 8px)}
+.aim-bar .btn .aim-n{flex:none;display:grid;place-items:center;min-width:28px;height:28px;margin-left:4px;padding:0 6px;border-radius:14px;background:var(--amber-ink);color:var(--amber);font:800 17px/1 var(--f-num);font-style:normal}
+#aim .aim-bar .btn[data-aim="here"]{flex:1.5;white-space:nowrap}
 /* знак обмеження в населеному пункті — завжди, коли воно діє (а не лише при перевищенні): більший, як справжній знак */
 #spdLim{top:-30px;right:auto;left:-24px;width:48px;height:48px;border-width:5px;font:800 19px/38px var(--f-num);box-shadow:0 2px 6px rgba(0,0,0,.28)}   /* над кругом, лівіше (1.1.24; раніше правіше) — цифр швидкості не закриває навіть «100» */
 #spdLim.pop{animation:limpop .6s ease-out}

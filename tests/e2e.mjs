@@ -6204,6 +6204,130 @@ if (run('53')) try {
   ok('прохід 53 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 53 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 56: (пп. 13, 14, 15, 16, 19 — 29.11) вибір маршруту «як Google» на планшеті набік і телефоні набік, у рейсі крупніше,
+   ніч без яскравих плям, короткі повідомлення й «відповідь на дотик», «Мітки» під великим пальцем.
+   Старі проходи йдуть у «Фура: суворо» й блока «як Google» не бачать — тут вид рейсу як на новому телефоні (googleDefault). ============ */
+if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'планшет Діми набік 1000×540' }, { n: 'land', w: 800, h: 393, title: 'телефон набік 800×393' },
+  { n: 'xiaomi', w: 393, h: 800, title: 'Xiaomi 393×800' }, { n: 'S10', w: 360, h: 670, title: 'S10 360×670' }].filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr || 2, googleDefault: true });
+  const T = sc.title, emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]), low = sc.h <= 720, phone = sc.w < 700 && sc.h > sc.w;
+  await emitN('loc', { prov: 'gps', lat: coords[4][0], lon: coords[4][1], acc: 5, spd: 0, t: Date.now() }); await sleep(600);
+  // а) п. 13: вибір маршруту
+  await page.click('#tabs button[data-panel="trip"]'); await page.waitForSelector('#panelBody .field');
+  await page.fill('#in_b', 'Полтава'); await page.waitForSelector('#sg_b button', { timeout: 5000 }); await page.click('#sg_b button');
+  await page.click('[data-act="build"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 15000 }); await sleep(1300);
+  const pk = () => app(page, () => { const R = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
+    const box = document.getElementById('routePick'), w = box.querySelector('.rp-warn'), vis = e => e && getComputedStyle(e).display !== 'none';
+    const out = []; for (const el of box.querySelectorAll('button')) { const r = el.getBoundingClientRect(), h = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      if (r.top < 0 || r.bottom > innerHeight + 1 || r.left < 0 || r.right > innerWidth + 1) out.push('за екраном: ' + (el.dataset.rp || el.dataset.alt || el.dataset.veh)); else if (!h || !(h === el || el.contains(h))) out.push('перекрита: ' + (el.dataset.rp || el.dataset.alt || el.dataset.veh)); }
+    return { box: R(box), zoom: R(box.querySelector('.rp-zoom')), head: R(box.querySelector('.rp-head')), via: R(box.querySelector('.rp-addv')), pts: R(box.querySelector('.rp-pts')), out,
+      warn: w ? { ...R(w), fold: w.classList.contains('fold'), open: w.classList.contains('open'), vis: [...w.children].filter(vis).map(e => e.textContent).join(' ').replace(/\s+/g, ' ').trim(), one: getComputedStyle(w).whiteSpace === 'nowrap' } : null,
+      prof: (box.querySelector('.rp-prof b') || {}).textContent || '', bottom: getComputedStyle(document.getElementById('bottom')).visibility }; });
+  let p = await pk(); const wp = await pickWhole(page);
+  ok(`[${T}] вибір маршруту «як Google»: шторка в межах екрана (${p.box.t}…${p.box.b} із ${sc.h}), жодна кнопка не за екраном і не перекрита; рядок точок і «+ Через» (${p.via.w}×${p.via.h}) — видно`,
+    p.box.t >= 0 && p.box.b <= sc.h && p.out.length === 0 && p.head.t >= 0 && p.via.h >= 48 && p.via.w >= 48 && p.pts.h >= 48, JSON.stringify({ box: p.box, head: p.head, via: p.via, pts: p.pts, out: p.out }));
+  ok(`[${T}] стовпчик кнопок (позначки, +, −, весь рейс) — у межах екрана (${p.zoom.t}…${p.zoom.b}); увесь рейс видно цілком і не під кнопками`, p.zoom.t >= 0 && p.zoom.b <= sc.h && wp.n > 20 && wp.out === 0 && wp.under === 0, JSON.stringify({ zoom: p.zoom, wp }));
+  ok(`[${T}] габарити фури з налаштувань на шторці: «${p.prof}»`, p.prof === '4,0 м · 20 т', p.prof);
+  if (sc.n === 'tab') ok(`[${T}] планшет набік: шторка праворуч колонкою (${p.box.l}…${p.box.r}), рейс — ліворуч; кнопки масштабу ліворуч від шторки; нижня плашка на цей час схована`,
+    p.box.l > sc.w / 2 && p.box.r <= sc.w - 4 && p.box.w <= 440 && p.zoom.r <= p.box.l && p.bottom === 'hidden', JSON.stringify({ box: p.box, zoom: p.zoom, bottom: p.bottom }));
+  if (low) ok(`[${T}] попередження «як Google» — одним рядком «${p.warn && p.warn.vis}» (${p.warn && p.warn.h} px заввишки)`, !!p.warn && p.warn.fold && !p.warn.open && p.warn.one && p.warn.h <= 40 && p.warn.vis === 'Обмеження не враховано', JSON.stringify(p.warn));
+  else ok(`[${T}] високий екран: попередження «як Google» видно повністю`, !!p.warn && /Рейс «як Google»\. Найшвидший шлях/.test(p.warn.vis) && /стежте за знаками самі/.test(p.warn.vis) && !p.warn.one, JSON.stringify(p.warn));
+  await shot(page, `56-${sc.n}-1-pick`);
+  await page.click('#routePick [data-rp="warn"]'); await sleep(400);
+  const p2 = await pk();
+  await page.click('#routePick [data-rp="warn"]'); await sleep(400);
+  const p3 = await pk();
+  if (low) ok(`[${T}] дотик до попередження — розгорнуто повністю (${p2.warn && p2.warn.h} px), ще дотик — знову одним рядком; шторка в межах екрана`,
+    p2.warn.open && /Рейс «як Google»\. Найшвидший шлях/.test(p2.warn.vis) && p2.warn.h > 50 && !p2.warn.one && p2.box.t >= 0 && !p3.warn.open && p3.warn.h <= 40, JSON.stringify({ p2: p2.warn, box: p2.box, p3: p3.warn }));
+  // «Деталі» — картка рейсу теж каже, з якими габаритами рахуємо
+  await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .tprof', { timeout: 5000 }).catch(() => {});
+  const tpf = await app(page, () => (document.querySelector('#panelBody .tprof') || {}).textContent || '');
+  ok(`[${T}] картка рейсу в «Деталях»: «${tpf}»`, /Фура: 4,0 м · 20 т/.test(tpf), tpf);
+  await page.click('#panelOk'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 5000 }); await sleep(300);
+  // б) п. 14: рейс (вибираємо М-03 — на ньому є повороти з назвами вулиць), найпрозоріші плашки
+  await app(page, () => { const c = [...document.querySelectorAll('#routePick [data-alt]')].find(x => /М-03/.test(x.textContent)); if (c) c.click(); }); await sleep(400);
+  await page.click('#routePick [data-rp="go"]'); await sleep(700);
+  await app(page, () => { window.__app.S.glass = 'max'; window.__app.bus.emit('settings', 'glass'); });
+  await emitN('loc', { prov: 'gps', lat: coords[6][0], lon: coords[6][1], acc: 5, spd: 12, brg: 270, t: Date.now() }); await sleep(1200);
+  const dv = () => app(page, () => { const cs = s => { const e = document.querySelector(s); return e ? getComputedStyle(e) : null; }, mt = cs('#manText'), mn = cs('#man') || cs('.man'), tb = cs('#tabs button[data-panel="places"]');
+    const a = (mn ? mn.backgroundColor : '').match(/[\d.]+/g) || [];
+    return { street: document.getElementById('manText').textContent, fs: mt && parseFloat(mt.fontSize), fw: mt && +mt.fontWeight, alpha: a.length === 4 ? +a[3] : 1, tabW: tb && +tb.fontWeight, tabC: tb && tb.color, ink: getComputedStyle(document.body).getPropertyValue('--ink').trim() }; });
+  const d1 = await dv();
+  ok(`[${T}] у рейсі: вулиця в плашці маневру «${d1.street}» — ${d1.fs} px / ${d1.fw}; плашка щільна навіть за найбільшої прозорості (${d1.alpha})`, d1.fs >= 18 && d1.fw >= 600 && d1.alpha >= 0.9 && /Пушкінськ/.test(d1.street), JSON.stringify(d1));
+  ok(`[${T}] підписи вкладок «Події», «Місця», «Мітки» — жирніше (${d1.tabW}) і темніше (${d1.tabC})`, d1.tabW >= 600 && d1.tabC === 'rgb(19, 23, 28)', JSON.stringify(d1));
+  await shot(page, `56-${sc.n}-2-drive`);
+  // «Маршрут» у дорозі: «Деталі» — ціль 48 px
+  await page.click('#tabs button[data-panel="trip"]'); await sleep(500);
+  const tm = await app(page, () => { const e = document.querySelector('#routePick .ts-more'); if (!e) return null; const r = e.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
+  ok(`[${T}] «Маршрут» у дорозі: кнопка «Деталі» ${tm && tm.w}×${tm && tm.h} (не менше 48×48)`, !!tm && tm.w >= 48 && tm.h >= 48, JSON.stringify(tm));
+  await page.click('#routePick [data-ts="stay"]'); await sleep(300);
+  // без GPS: ±100 — 56 px заввишки з проміжком 10, у межах екрана, нічого не накладається
+  await app(page, () => window.__app.nav.nudge(0)); await sleep(1100); await app(page, () => window.__app.map.setFollow(true)); await sleep(700);
+  const nb = await app(page, () => { const R = id => { const r = document.getElementById(id).getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), h: Math.round(r.height), w: Math.round(r.width) }; }; return { f: R('bFwd100'), k: R('bBack100'), mode: window.__app.nav.pos.mode }; });
+  const gap = sc.h > sc.w || nb.k.t >= nb.f.b ? nb.k.t - nb.f.b : nb.k.l - nb.f.r, lay = await page.evaluate(layoutCheck);
+  ok(`[${T}] без GPS (${nb.mode}): ±100 — ${nb.f.w}×${nb.f.h} px, проміжок ${gap} px; у межах екрана, нічого не накладається`, nb.f.h >= 56 && nb.k.h >= 56 && gap >= 9 && gap <= 11 && nb.f.t >= 0 && nb.k.b <= sc.h && lay.length === 0, JSON.stringify({ nb, gap, lay }));
+  await shot(page, `56-${sc.n}-3-nogps`);
+  if (phone) {
+    // в) п. 16: «GPS втрачено» — жирний заголовок і один рядок, 18 px; голосом — одне коротке речення
+    await app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__spoken.length = 0; window.__app.bus.emit('gpsLost', { reason: 'lost' }); }); await sleep(500);
+    const lt = await app(page, () => { const e = [...document.querySelectorAll('#toasts .toast')].pop(); if (!e) return null; const h = e.querySelector('.toast-h'), cs = getComputedStyle(e);
+      return { txt: e.textContent, head: h ? h.textContent : '', hw: h ? +getComputedStyle(h).fontWeight : 0, fs: parseFloat(cs.fontSize), h: Math.round(e.getBoundingClientRect().height), lh: parseFloat(cs.lineHeight), spoken: window.__spoken.slice() }; });
+    ok(`[${T}] «GPS втрачено»: заголовок «${lt && lt.head}» жирним і один рядок (${lt && lt.h} px заввишки, ${lt && lt.fs} px), голосом: «${lt && lt.spoken.join(' / ')}»`,
+      !!lt && /^GPS втрачено — рейс той самий$/.test(lt.head) && lt.hw >= 700 && lt.fs >= 18 && lt.h <= 64 && lt.spoken.length >= 1 && lt.spoken.every(s => s.length < 90), JSON.stringify(lt));
+    // відповідь на дотик — поверх панелі; повідомлення з дороги, що прийшло відразу після дотику, — ні (раніше «1,5 с після дотику» = відповідь)
+    await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+    await page.click('#tabs button[data-panel="feed"]'); await page.waitForSelector('#panelBody [data-act="refresh"]'); await sleep(300);
+    await page.click('#panelBody [data-act="refresh"]');
+    await app(page, () => { window.__app.bus.emit('toast', { text: 'Перекрито рух на трасі М-03 (перевірка п. 16)', level: 'red' }); });
+    const rp = await app(page, () => { const ts = [...document.querySelectorAll('#toasts .toast')], f = re => ts.find(x => re.test(x.textContent)); const a = f(/Оновлюю|Онов/), b = f(/перевірка п\. 16/);
+      return { full: document.getElementById('panel').classList.contains('full'), reply: a ? a.classList.contains('over') : null, road: b ? b.classList.contains('over') : null, all: ts.map(x => x.textContent.slice(0, 40)) }; });
+    ok(`[${T}] у відкритій панелі «Події»: відповідь на дотик («Оновлюю») — поверх панелі; тривога з дороги, що прийшла відразу після дотику, — ні`, rp.full && rp.reply === true && rp.road === false, JSON.stringify(rp));
+    await page.click('#panelOk'); await sleep(300);
+    // г) п. 15: ніч
+    await app(page, () => { window.__app.S.theme = 'night'; window.__app.bus.emit('settings', 'theme'); }); await sleep(600);
+    const nt = await app(page, () => { const lum = c => { const m = (c || '').match(/[\d.]+/g); if (!m) return -1; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(+m[0]) + 0.7152 * f(+m[1]) + 0.0722 * f(+m[2]); };
+      const s = document.getElementById('strip'), lv = s.dataset.level; s.dataset.level = 'yellow'; const sc = getComputedStyle(s), sb = sc.backgroundColor, sf = sc.color; s.dataset.level = lv;
+      const lim = getComputedStyle(document.getElementById('spdLim')).backgroundColor;
+      let hz = document.getElementById('hzAlert'), tmp = !hz; if (tmp) { hz = document.createElement('div'); hz.id = 'hzAlert'; document.body.appendChild(hz); }   // плашку створює hzwarn.js, коли вона потрібна
+      const hc = hz.className, hh = hz.hidden; hz.className = 's3 red'; hz.hidden = false; const hb = getComputedStyle(hz).backgroundColor; hz.className = hc; hz.hidden = hh; if (tmp) hz.remove();
+      return { theme: document.body.dataset.theme, strip: sb, stripL: lum(sb), stripTxt: lum(sf), lim, limL: lum(lim), hz: hb }; });
+    ok(`[${T}] ніч: жовта полоса подій — темно-бурштинова (${nt.strip}) зі світлим текстом; знак обмеження сіріший (${nt.lim}); червона плашка «низький проїзд» лишається яскравою (${nt.hz})`,
+      nt.theme === 'night' && nt.stripL < 0.12 && nt.stripTxt > 0.6 && nt.limL < 0.5 && nt.limL > 0.2 && nt.hz === 'rgb(196, 29, 35)', JSON.stringify(nt));
+    await page.click('#bQuick'); await sleep(400);
+    const qt = await app(page, () => { const e = document.querySelector('#quick .q-tile.on'); if (!e) return null; const cs = getComputedStyle(e), m = cs.backgroundColor.match(/[\d.]+/g).map(Number); return { bg: cs.backgroundColor, sh: cs.boxShadow, light: (m[0] + m[1] + m[2]) / 3 }; });
+    ok(`[${T}] ніч: увімкнені плитки швидких налаштувань — темні (${qt && qt.bg}) з бурштиновою рамкою`, !!qt && qt.light < 80 && /245, 163, 0/.test(qt.sh), JSON.stringify(qt));
+    await shot(page, `56-${sc.n}-4-night-quick`);
+    await page.click('#bQuick'); await sleep(200);
+    await app(page, () => { window.__app.S.theme = 'day'; window.__app.bus.emit('settings', 'theme'); }); await sleep(400);
+  }
+  // д) п. 19: «Мітки» — панель унизу, за 3 с позначка сама стає «де я зараз»; торкнулись карти — позначка там, відлік зупинено
+  if (sc.n !== 'land') {
+    await app(page, () => window.__app.map.setFollow(true));
+    await emitN('loc', { prov: 'gps', lat: coords[8][0], lon: coords[8][1], acc: 5, spd: 0, brg: 270, t: Date.now() }); await sleep(800);
+    await page.click('#tabRep'); await page.click('#repSheet [data-rep="crash"]'); await sleep(150);
+    const am = await app(page, () => { const b = document.querySelector('#aim .aim-bar'), r = b.getBoundingClientRect(), n = document.getElementById('aimN'), h = document.querySelector('#aim [data-aim="here"]');
+      return { t: Math.round(r.top), b: Math.round(r.bottom), n: n ? n.textContent : '', pri: h.classList.contains('pri'), txt: b.textContent.replace(/\s+/g, ' '), reps: window.__app.reports.reps.list.length }; });
+    // машина — там, де її бачить програма (після «без GPS» це може бути ще розрахункове місце): дотик — трохи вбік від неї
+    const tgt = await app(page, () => { const m = window.__app.map.map, P = window.__app.nav.pos, r = m.getContainer().getBoundingClientRect(), q = m.project([P.lon, P.lat]); return { x: r.left + q.x + 50, y: r.top + q.y - 70, me: { lat: P.lat, lon: P.lon } }; });
+    await page.mouse.click(tgt.x, tgt.y); await sleep(3600);
+    const at = await app(page, me => { const l = window.__app.reports.reps.list, r = l[0]; return { n: l.length, d: r ? Math.round(window.__app.core.hav(me, r)) : -1, aim: !document.getElementById('aim').hidden }; }, tgt.me);
+    ok(`[${T}] «Мітки» → «ДТП»: панель «Де я зараз · ${am.n} / Сюди» — унизу (${am.t}…${am.b} із ${sc.h}), «Де я зараз» — головна, з відліком; підказка про дотик до карти`,
+      am.b >= sc.h - 20 && am.t > sc.h / 2 && ['3', '2'].includes(am.n) && am.pri && /торкніться карти/.test(am.txt) && am.reps === 0, JSON.stringify(am));
+    ok(`[${T}] торкнулись карти — позначка там, куди торкнулись (${at.d} м від машини), відлік зупинено: за 3,6 с друга не з'явилась`, at.n === 1 && at.d > 30 && at.d < 400 && !at.aim, JSON.stringify(at));
+    await shot(page, `56-${sc.n}-5-marks-tap`);
+    // друга позначка — без дотиків: за 3 с «де я зараз» (ліміт «раз на 15 с» обнуляємо перезапуском, як у проході 12)
+    await app(page, () => localStorage.setItem('reis.repMine', '[]')); await page.reload(); await page.waitForFunction(() => window.__app && window.__app.reports && document.getElementById('boot') === null, null, { timeout: 20000 });
+    await emitN('loc', { prov: 'gps', lat: coords[8][0], lon: coords[8][1], acc: 5, spd: 0, brg: 270, t: Date.now() }); await sleep(800);
+    const n0 = await app(page, () => window.__app.reports.reps.list.length);
+    await page.click('#tabRep'); await page.click('#repSheet [data-rep="police"]'); await sleep(1200);
+    await shot(page, `56-${sc.n}-6-marks-count`);
+    await page.waitForFunction(n0 => window.__app.reports.reps.list.length > n0, n0, { timeout: 6000 }).catch(() => {});
+    const au = await app(page, () => { const l = window.__app.reports.reps.list, r = l.find(x => x.t === 'police'), P = window.__app.nav.pos; return { n: l.length, d: r ? Math.round(window.__app.core.hav(P, r)) : -1, aim: !document.getElementById('aim').hidden, toast: document.getElementById('toasts').textContent }; });
+    ok(`[${T}] без дотиків — за 3 с позначка «Поліція» там, де машина (${au.d} м), панель закрито, 8 с на скасування`, au.d >= 0 && au.d < 25 && !au.aim && /Позначено: Поліція\. Торкніться тут, щоб скасувати/.test(au.toast), JSON.stringify(au));
+  }
+  ok(`[${T}] прохід 56 без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`прохід 56 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

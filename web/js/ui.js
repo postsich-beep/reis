@@ -1048,24 +1048,43 @@ function repClick(e) {
 }
 // Приціл: позначку ставимо там, де водій бачив (уже проїхали — не чекаємо), а не лише під машиною.
 // Дотик до карти — позначка в це місце; або «Сюди» — у перехрестя прицілу; або «Де я зараз».
+// (п. 19, 29.11) Панель — унизу, під великим пальцем (а не вгорі). За замовчуванням позначка сама стає «де я зараз» за 3 с (відлік на
+// кнопці): «Мітки» → вид — два дотики внизу. Торкнулись карти чи посунули її — відлік зупиняється: позначка там, куди торкнулись,
+// або «Сюди» — у перехрестя прицілу. Випадкову позначку скасовує дотик до повідомлення (8 с), як і раніше.
 let aim = null;
+const AIM_SEC = 3;
 function aimStart(k) {
-  aim = { k, timer: setTimeout(aimEnd, 60000) };
+  aim = { k, timer: setTimeout(aimEnd, 60000), left: AIM_SEC, tick: 0 };
   const box = $('aim');
-  box.innerHTML = `<div class="aim-cross" aria-hidden="true"></div><div class="aim-bar"><div class="aim-t"><span class="aim-ic">${REP_SVG[k]}</span><span></span></div>
-    <div class="row"><button class="btn pri" data-aim="cross">${ICON.center}${t('aimCross')}</button><button class="btn" data-aim="here">${t('aimHere')}</button><button class="btn" data-aim="x" aria-label="${t('close')}">${ICON.x}</button></div></div>`;
-  box.querySelector('.aim-t span:last-child').textContent = t('aimHint', t('rep_' + k));
+  box.innerHTML = `<div class="aim-cross" aria-hidden="true"></div><div class="aim-bar aim-low"><div class="aim-t"><span class="aim-ic">${REP_SVG[k]}</span><span></span></div>
+    <div class="row"><button class="btn pri" data-aim="here"><span>${t('aimHere')}</span><i class="aim-n" id="aimN" aria-hidden="true">${AIM_SEC}</i></button><button class="btn" data-aim="cross">${ICON.center}${t('aimCross')}</button><button class="btn" data-aim="x" aria-label="${t('close')}">${ICON.x}</button></div></div>`;
+  box.querySelector('.aim-t span:last-child').textContent = t('aimHintAuto', t('rep_' + k), AIM_SEC);
   box.hidden = false; aimPlaceCross();
-  mapM.setTapHook(p => aimPlace(p));
+  mapM.setTapHook(p => { aimStop(); aimPlace(p); });
+  aim.tick = setInterval(aimTick, 1000);
+  $('map').addEventListener('pointerdown', aimStop, true);        // палець на карті (дотик, зсув, масштаб) — водій цілиться сам
+}
+function aimTick() {
+  if (!aim || !aim.tick) return;
+  aim.left--; const n = $('aimN'); if (n) n.textContent = String(Math.max(0, aim.left));
+  if (aim.left <= 0) { aimStop(); aimPlace(null); }
+}
+function aimStop() {
+  if (!aim || !aim.tick) return;
+  clearInterval(aim.tick); aim.tick = 0; $('map').removeEventListener('pointerdown', aimStop, true);
+  const box = $('aim'), n = $('aimN'), h = box.querySelector('[data-aim="here"]'), c = box.querySelector('[data-aim="cross"]'), tx = box.querySelector('.aim-t span:last-child');
+  if (n) n.remove(); if (h) h.classList.remove('pri'); if (c) c.classList.add('pri');
+  if (tx) tx.textContent = t('aimHint', t('rep_' + aim.k));
 }
 function aimPlaceCross() {
   const c = $('aim').querySelector('.aim-cross'), mc = document.getElementById('map').getBoundingClientRect();
-  const tp = $('top'), bt = $('bottom'), bar = $('aim').querySelector('.aim-bar');
-  const top = Math.max(bar.getBoundingClientRect().bottom, tp && !tp.hidden ? 0 : 0), bot = bt && !bt.hidden ? bt.getBoundingClientRect().top : mc.bottom;
-  aim.x = Math.round(mc.left + mc.width / 2); aim.y = Math.round((top + bot) / 2);
+  const tp = $('top'), bar = $('aim').querySelector('.aim-bar'), br = bar.getBoundingClientRect();
+  // панель унизу: перехрестя — посередині між верхньою плашкою й панеллю (на телефоні набік панель праворуч — тоді до низу карти)
+  const side = br.left > mc.left + mc.width * 0.3, top = tp && !tp.hidden ? tp.getBoundingClientRect().bottom : mc.top, bot = side ? mc.bottom - 20 : br.top;
+  aim.x = Math.round(side ? mc.left + br.left / 2 : mc.left + mc.width / 2); aim.y = Math.round((top + bot) / 2);
   c.style.left = aim.x + 'px'; c.style.top = aim.y + 'px';
 }
-function aimEnd() { if (!aim) return; clearTimeout(aim.timer); aim = null; $('aim').hidden = true; mapM.setTapHook(null); }
+function aimEnd() { if (!aim) return; clearTimeout(aim.timer); clearInterval(aim.tick); $('map').removeEventListener('pointerdown', aimStop, true); aim = null; $('aim').hidden = true; mapM.setTapHook(null); }
 function aimPlace(p) {
   if (!aim) return;
   const k = aim.k, res = report(k, p);
@@ -1081,6 +1100,7 @@ function aimClick(e) {
   const b = e.target.closest('[data-aim]'); if (!b || !aim) return;
   const k = b.dataset.aim;
   if (k === 'x') { aimEnd(); return; }
+  aimStop();
   if (k === 'here') { aimPlace(null); return; }
   const mc = document.getElementById('map').getBoundingClientRect();
   aimPlace(mapM.screenToGeo(aim.x - mc.left, aim.y - mc.top));
