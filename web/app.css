@@ -964,6 +964,11 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 
 /* 1.1.10: попередження на шторці вибору маршруту — для фури проїзду немає / точку перенесено на основну дорогу */
 /* (1.1.39) «Звірити з Google Maps» під кнопками готового рейсу */
+/* (п. 26) «Чому такий порядок» у «Деталях»: рядок на варіант — номер, дороги, «сервер 34 · клас 22 · 36 % · 5 пов.» */
+.rwhy{margin:2px 0 8px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent);font-size:13px;line-height:1.35;color:var(--ink-2)}
+.rwhy-t{font-weight:700;color:var(--ink);margin-bottom:2px}
+.rwhy-r{padding:3px 0;overflow-wrap:anywhere}.rwhy-r b{color:var(--ink)}.rwhy-r em{display:block;padding-left:1.25em;font-style:normal;font-variant-numeric:tabular-nums}
+.rwhy-r.on{color:var(--ink);font-weight:600}.rwhy-r.off{opacity:.8}
 .gm-cmp{display:flex;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}.gm-cmp .muted{flex:1 1 180px;min-width:0;font-size:13px;line-height:1.3}
 .rp-warn{margin:6px 0 2px;padding:8px 10px;border-radius:12px;font:500 14px/1.3 var(--f-ui);background:rgba(var(--glass2-rgb),.7);color:var(--ink)}
 .rp-warn.red{border:2px solid var(--red);background:rgba(var(--glass-rgb),.92)}
@@ -1450,6 +1455,34 @@ body:has(#pick:not([hidden])) #nudge{visibility:hidden}
 body.rr-on :is(#speed,#cam,#spdPop,#zoom,#attr,#jrAsk){visibility:hidden}
 @media (orientation:landscape) and (max-height:520px){ #rrAsk{left:auto;right:8px;width:calc(46% - 16px);padding:10px 10px 12px} .rr-tx b{font-size:18px} .rr-tx small{font-size:14px} .rr-b .btn{min-height:50px} }
 @media (min-width:700px){ #rrAsk{left:0;right:0;margin-inline:auto;width:min(640px,calc(100% - 16px))} }
+/* ---- (п. 56) низький проїзд попереду: 5 км і 1 км — картка під верхньою плашкою; 100 м — велика червона плашка з «Бачу» ----
+   Поверх усього в дорозі (і картки-пропозиції теж): місце, де фура не проїде, важливіше за все інше на екрані. */
+#hzAlert{position:absolute;left:10px;right:10px;top:calc(var(--st) + var(--th,140px) + 10px);z-index:27;display:flex;align-items:center;gap:10px;
+  padding:8px 12px 8px 8px;border-radius:18px;background:var(--panel);color:var(--ink);border:3px solid var(--red);box-shadow:0 6px 24px rgba(0,0,0,.35);animation:qdown .18s ease-out}
+#hzAlert[hidden]{display:none}
+#hzAlert.tight{border-color:var(--amber)}
+#hzAlert .hza-sign{flex:none;width:52px;height:52px;display:block}#hzAlert .hza-sign svg{width:100%;height:100%;display:block}
+#hzAlert .hza-tx{flex:1;min-width:0}
+#hzAlert .hza-tx b{display:block;font:800 19px/1.15 var(--f-ui)}
+#hzAlert .hza-tx small{display:block;margin-top:2px;font-size:15px;line-height:1.25;color:var(--ink-2)}
+#hzAlert .hza-d{flex:none;font:800 26px/1 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+#hzAlert.s2{border-width:4px;padding:10px 12px 10px 10px}#hzAlert.s2 .hza-sign{width:62px;height:62px}#hzAlert.s2 .hza-tx b{font-size:21px}#hzAlert.s2 .hza-d{font-size:32px}
+#hzAlert.s3{flex-direction:column;align-items:stretch;gap:10px;padding:14px;border:0;background:#c41d23;color:#fff;box-shadow:0 0 0 4px #fff,0 10px 34px rgba(0,0,0,.55);animation:hzpulse 1.8s ease-in-out infinite}
+#hzAlert.s3.tight{background:#f5a300;color:#1c1500}
+#hzAlert.s3 .hza-top{display:flex;align-items:center;gap:12px}
+#hzAlert.s3 .hza-sign{width:84px;height:84px}
+#hzAlert.s3 .hza-tx b{font-size:25px;line-height:1.1;letter-spacing:.01em}
+#hzAlert.s3 .hza-tx span{display:block;margin-top:4px;font:800 23px/1.15 var(--f-ui)}
+#hzAlert.s3 .hza-tx small{color:inherit;opacity:.92;font-size:18px;font-weight:600}
+#hzAlert.s3 .hza-bot{display:flex;align-items:center;gap:12px}
+#hzAlert.s3 .hza-d{flex:1;font-size:46px}
+#hzAlert.s3 .hza-ok{flex:none;min-width:150px;min-height:60px;border-radius:16px;background:#fff;color:#111;font:800 22px/1 var(--f-ui)}
+@keyframes hzpulse{0%,100%{box-shadow:0 0 0 4px #fff,0 10px 34px rgba(0,0,0,.55)}50%{box-shadow:0 0 0 10px rgba(255,255,255,.55),0 10px 34px rgba(0,0,0,.55)}}
+@media (prefers-reduced-motion:reduce){ #hzAlert.s3{animation:none} }
+body.pip #hzAlert{display:none}
+body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
+@media (orientation:landscape) and (max-height:520px){ #hzAlert{top:calc(var(--st) + 8px);left:auto;right:8px;width:calc(54% - 16px)} #hzAlert.s3 .hza-sign{width:64px;height:64px} #hzAlert.s3 .hza-d{font-size:36px} }
+@media (min-width:700px) and (min-height:521px){ #hzAlert{left:0;right:0;margin-inline:auto;width:min(640px,calc(100% - 20px))} }
 /* вид рейсу (вибирають до побудови): три кнопки у два рядки й пояснення під ними */
 .seg.veh.veh3 button{flex:1 1 auto;height:56px;gap:5px;padding:0 6px;font-size:14px;line-height:1.1;min-width:0}
 .seg.veh.veh3 button span{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left}

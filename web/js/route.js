@@ -1,7 +1,9 @@
 // Рейси: пошук адрес, маршрут для фури (Valhalla), регіони на шляху, збереження.
 import { bus, log, S, db, hav, decodePolyline6, RouteIndex, uid, sleep, TRUCK_MAX_T } from './core.js';
 import { getJson, http } from './platform.js';
+import { t } from './i18n.js';
 import { withGates, warmGates } from './gates.js';
+import { hz, hazardsAlong, load as loadHazards } from './roads.js';
 
 const PHOTON = 'https://photon.komoot.io';
 const UA_BBOX = '22.0,44.0,40.5,52.7';
@@ -129,7 +131,15 @@ export function truckOptions(soft = 0) {
 }
 // (1.1.28) «Як Google» (було «на свій розсуд»): фура їде дорогами загального користування — обмежень для фур сервер не враховує
 // (costing auto). (1.1.39) Дороги вибираються точно як для легковика — без top_speed; час для фури рахуємо самі.
-function autoOptions() { return { auto: { ...ROAD_PREF } }; }
+// (п. 28, 29.11) dims — рейс «як Google» для ФУРИ: серверу йдуть ще й габарити (висота, ширина, довжина). Valhalla перевіряє їх і для
+// легковика (autocost.cc, ModeSpecificAllowed: maxheight / maxwidth / maxlength) — низький міст чи вузький проїзд він обмине, а
+// дороги вибирає так само, як для легковика. Масу (weight) не шлемо: міські знаки 3,5 т повернули б об'їзди, як у «суворо».
+// Чи приймає це публічний сервер — перевіряється лише на телефоні; для «Легкової» нічого не міняється.
+function autoOptions(dims = false) {
+  const t = S.truck || {}, o = { ...ROAD_PREF };
+  if (dims) { if (+t.height > 0) o.height = +t.height; if (+t.width > 0) o.width = +t.width; if (+t.length > 0) o.length = +t.length; }
+  return { auto: o };
+}
 // Обмежувач фури, км/год (0 — легковик або вимкнено)
 export const limiterKmh = () => { if (S.vehicle === 'auto') return 0; const v = +((S.truck || {}).vmax); return v > 0 ? v : 0; };
 /* (1.1.39) Час у дорозі для фури з обмежувачем — на маршруті, вибраному «як для легковика».
@@ -152,7 +162,8 @@ export function truckTime(r, kmh = limiterKmh()) {
 // snap — «чіпляти» точки лише за дороги не нижче цього класу ('unclassified' — без дворів, заправок, житлових вуличок;
 // 'tertiary' — лише траси й проспекти) і лише за добре з'єднані ділянки
 // paved — спершу без ґрунтових доріг посередині шляху; якщо так проїзду немає (442) — ще раз, уже з ними (у глушині буває лише ґрунт)
-export async function requestRoute(pts, heading, costing = 'truck', alternates = 0, snap = null, soft = 0, paved = true) {
+// dims — рейс «як Google» для фури: габарити в запиті auto (див. autoOptions)
+export async function requestRoute(pts, heading, costing = 'truck', alternates = 0, snap = null, soft = 0, paved = true, dims = false) {
   const locations = pts.map((p, i) => {
     const l = { lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6), type: (i === 0 || i === pts.length - 1) ? 'break' : 'through' };
     if (snap) { l.search_filter = { min_road_class: snap }; l.minimum_reachability = 300; }
@@ -160,10 +171,12 @@ export async function requestRoute(pts, heading, costing = 'truck', alternates =
     // точка на вибраному маршруті: з напрямком руху, щоб на трасі з розділювачем не «прилипла» до зустрічної смуги
     else if (p.brg != null) { l.heading = Math.round(p.brg); l.heading_tolerance = 45; }
     if (p.rad) l.radius = p.rad;                            // «ворота»: дороги в цьому радіусі — на вибір сервера (потрібну смугу визначить курс)
+    // (п. 30) «ворота»: чіпляти лише до дороги класу воріт (траса, магістральна вулиця), а не до дублера чи бічної вулиці поруч
+    if (p.cls) { l.search_filter = { ...(l.search_filter || {}), min_road_class: p.cls }; }
     return l;
   });
   const body = {
-    locations, costing, costing_options: costing === 'truck' ? { truck: truckOptions(soft) } : costing === 'auto' ? autoOptions() : {},
+    locations, costing, costing_options: costing === 'truck' ? { truck: truckOptions(soft) } : costing === 'auto' ? autoOptions(dims) : {},
     units: 'kilometers', language: S.lang === 'ru' ? 'ru-RU' : 'uk-UA', directions_type: 'instructions'
   };
   if (!paved) for (const k in body.costing_options) delete body.costing_options[k].exclude_unpaved;
@@ -173,7 +186,7 @@ export async function requestRoute(pts, heading, costing = 'truck', alternates =
   let j; try { j = JSON.parse(r.text); } catch (_) { throw new Error('HTTP ' + r.status); }
   if (r.status !== 200 || !j.trip) {
     const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.error_code;
-    if (paved && e.code === 442 && (costing === 'truck' || costing === 'auto')) { await sleep(1100); return requestRoute(pts, heading, costing, alternates, snap, soft, false); }
+    if (paved && e.code === 442 && (costing === 'truck' || costing === 'auto')) { await sleep(1100); return requestRoute(pts, heading, costing, alternates, snap, soft, false, dims); }
     throw e;
   }
   const main = truckTime(parseTrip(j.trip));
@@ -222,6 +235,45 @@ export function rankRoutes(list) {
   const fast = Math.min(...list.map(srvT)), cap = fast * 1.25 + 120;
   return list.map((r, i) => ({ r, i, far: srvT(r) > cap ? 1 : 0, e: realTime(r) }))
     .sort((x, y) => (x.far - y.far) || (x.e - y.e) || (x.i - y.i)).map(o => o.r);
+}
+/* ---------- (п. 26, 29.11) журнал порядку варіантів: чому варіанти стоять саме так ----------
+   Кожна побудова з варіантами (план рейсу, «Новий маршрут» у дорозі) пише сюди всі варіанти — і показані, і відкинутий четвертий:
+   звідки (сервер чи ворота), км, час сервера, оцінка за класом доріг, частка головних, покриття квадратами, різкі повороти, червоні
+   місця, головні дороги, місце в списку. П'ять останніх побудов лежать у телефоні (reis.routeLog) і в журналі «Лабораторії»;
+   у «Деталях» — рядок «сервер 34 · клас 22 · 36 % · 5 пов.» на кожен варіант. */
+const RLOG_KEY = 'reis.routeLog', RLOG_MAX = 5;
+let rlog = null;
+export function routeLog() {
+  if (!rlog) { try { rlog = JSON.parse(localStorage.getItem(RLOG_KEY) || '[]'); } catch (_) { rlog = null; } if (!Array.isArray(rlog)) rlog = []; }
+  return rlog;
+}
+// Червоні місця для фури на варіанті (null — довідник проблемних місць ще не завантажився)
+export const redCount = x => hz.ready ? hazardsAlong(x).filter(h => h.level === 'red').length : null;
+// Головні дороги варіанта; без номерних трас — назви найдовших вулиць
+function roadsOf(x) {
+  const m = mainRoads(x); if (m.length) return m.join(', ');
+  const L = new Map(); for (const k of x.mans || []) if (k.street) L.set(k.street, (L.get(k.street) || 0) + (k.len || 0));
+  return [...L].sort((a, b) => b[1] - a[1]).slice(0, 2).map(e => e[0]).join(', ');
+}
+const min1 = v => v == null ? null : Math.round(v / 6) / 10;
+function noteOrder(list, nShown, o) {
+  const rows = list.map((x, i) => { const G = x.gate || {}; x.orderN = i + 1;
+    return { n: i + 1, shown: i < nShown, src: G.cls ? 'ворота ' + G.cls + (G.end === 'a' ? ' біля старту' : ' біля фінішу') : 'сервер', km: Math.round(x.dist / 100) / 10, srv: min1(srvT(x)), truck: min1(x.time),
+      cls: min1(G.t), score: min1(G.score), major: G.major != null ? Math.round(G.major * 100) : null, cov: G.cov != null ? G.cov : null, turns: G.turns != null ? G.turns : null, red: x.red != null ? x.red : null, roads: roadsOf(x) }; });
+  const meta = o.meta || {};
+  const e = { at: Date.now(), kind: o.kind, from: o.from, km: o.km, tiles: meta.src ? `${meta.src}${meta.z ? ' z' + meta.z : ''}${meta.tiles != null ? ', квадратів ' + meta.tiles : ''}${meta.fails ? ', збоїв ' + meta.fails + (meta.last ? ' (' + meta.last + ')' : '') : ''}` : '', gates: meta.found ? meta.found.join(', ') : '', asked: meta.asked || 0, tried: (meta.tried || []).join('; '), info: o.info || '', rows };
+  const l = routeLog(); l.push(e); while (l.length > RLOG_MAX) l.shift();
+  try { localStorage.setItem(RLOG_KEY, JSON.stringify(l)); } catch (_) {}
+  log('info', `порядок варіантів (${e.kind}${e.from ? ', у дорозі' : ''}, ${e.km} км по прямій${e.tiles ? '; карта ' + e.tiles : ''}${e.gates ? '; ворота ' + e.gates + ', запитів ' + e.asked : ''}):`);
+  for (const w of rows) log('info', `  ${w.n}${w.shown ? '' : ' (не показано)'}. ${w.src} · ${w.km} км · ${orderText(w).replace(/\u00a0/g, ' ')}${w.score != null ? ' · оцінка ' + w.score : ''}${w.cov != null ? ' · покриття ' + Math.round(w.cov * 100) + ' %' : ''} · ${w.roads || '—'}`);
+  return e;
+}
+/** Рядок для «Деталей»: «сервер 34 · клас 22 · 36 % · 5 пов.» (+ червоні місця, якщо є). */
+export function orderText(w) {
+  const p = [t('whySrv', Math.round(w.srv))];
+  if (w.cls != null) p.push(t('whyCls', Math.round(w.cls), w.major, w.turns));
+  if (w.red) p.push(t('whyRed', w.red));
+  return p.join(' · ');
 }
 // Варіант помітно більше йде місцевими дорогами, ніж рекомендований, — «через села»
 export const viaVillages = (r, rec) => { if (!r || !rec || r === rec) return false; const a = roadShare(r), b = roadShare(rec); return !!(a && b && a.c - b.c >= 0.15); };
@@ -331,9 +383,12 @@ export async function buildRoute(trip, { from = null, heading = null, skipA = fa
   }
   pts.push(trip.b);
   const costing = trip.costing || 'truck';
+  // (п. 28) «Фура: як Google» — та сама фура, лише дорогами загального користування: габарити — серверу, червоні місця — рахуємо самі
+  const free = costing === 'auto' && !!trip.free && S.vehicle !== 'auto';
   // Знак «фурам заборонено»: водій уже вибрав варіант через таку дорогу (trip.soft) або дозволив їх у налаштуваннях («Їхати»)
   const soft0 = costing !== 'truck' ? 0 : trip.soft ? HGV_SOFT.ask : S.hgvBan === 'go' ? HGV_SOFT.go : 0;
-  if (nAlt > 0 && pts.length === 2) warmGates(pts[0], pts[1]);         // «ворота»: карту читаємо, поки сервер рахує рейс
+  // «ворота»: карту читаємо, поки сервер рахує рейс; у дорозі («Новий маршрут» від поточного місця) — лише біля фінішу (п. 30)
+  if (nAlt > 0 && pts.length === 2) warmGates(pts[0], pts[1], from ? 'b' : 'ab');
   let r;
   if (costing === 'truck') {
     try { r = await truckRoute(pts, heading, nAlt, soft0); r.costing = 'truck'; if (soft0) r.soft = trip.soft ? (trip.soft === 'only' ? 'only' : 'chosen') : 'go'; }
@@ -354,23 +409,36 @@ export async function buildRoute(trip, { from = null, heading = null, skipA = fa
         r = await requestRoute(pts, heading, 'auto', nAlt); r.costing = 'auto'; r.truckFail = e.code;
       }
     }
-  } else { r = await requestRoute(pts, heading, costing, nAlt); r.costing = costing; }
+  } else { r = await requestRoute(pts, heading, costing, nAlt, null, 0, true, free); r.costing = costing; }
   const dress = a => { a.costing = r.costing; a.aD = null; a.viaD = null; a.viaDs = []; a.viaBase = 0; a.detour = 1; if (r.soft) a.soft = r.soft; if (r.truckFail) a.truckFail = r.truckFail; if (r.snapped) a.snapped = r.snapped; };
   for (const a of r.alts) dress(a);
   // (1.1.39) «Ворота»: сервер у місто заходить об'їзною й дворами, а головною вулицею — ні (здорожчує забудову й перехрестя).
   // Коли рейс планують (А → Б, просять варіанти), додаємо варіанти «проїдь головною дорогою» біля фінішу й старту і самі
-  // вибираємо перший за класом доріг. У дорозі (перебудова від поточного місця) цього не робимо — там потрібна швидкість.
-  let gated = null;
+  // вибираємо перший за класом доріг. (п. 30) У «Новому маршруті» в дорозі (від поточного місця) — лише біля фінішу.
+  let gated = null, ginfo = '', gmeta = null;
   if (nAlt > 0 && pts.length === 2 && !r.truckFail) {
     const cs = r.costing, softG = r.soft ? HGV_SOFT.ask : soft0, snapG = r.snapped || null, base = [r, ...r.alts];
     try {
-      const g = await withGates(pts[0], pts[1], base, G => requestRoute([pts[0], G, pts[1]], heading, cs, 0, snapG, softG), { pause: () => sleep(1100) });
-      if (g.list && g.list.length) { gated = g.list.slice(0, 3); for (const x of gated) { if (!base.includes(x)) dress(x); x.alts = []; } r = gated[0]; r.alts = gated.slice(1); r.gateInfo = g.info; }
+      const g = await withGates(pts[0], pts[1], base, G => requestRoute([pts[0], G, pts[1]], heading, cs, 0, snapG, softG, true, free), { pause: () => sleep(1100), ends: from ? 'b' : 'ab' });
+      ginfo = g.info || ''; gmeta = g.meta || null;
+      if (g.list && g.list.length) { gated = g.list; for (const x of gated) if (!base.includes(x)) dress(x); }
       else log('info', 'ворота: ' + g.info);
-    } catch (e) { log('warn', 'ворота: ' + (e && e.message || e)); }
+    } catch (e) { ginfo = 'збій: ' + (e && e.message || e); log('warn', 'ворота: ' + (e && e.message || e)); }
   }
   // (1.1.31) першим — варіант, що насправді швидший (місцеві дороги сервер рахує заоптимістично), а не той, що «швидший» за типовими швидкостями
-  if (!gated && r.alts.length) { const list = rankRoutes([r, ...r.alts]); r.alts = []; r = list[0]; r.alts = list.slice(1); }
+  let list = gated || (r.alts.length ? rankRoutes([r, ...r.alts]) : [r]);
+  for (const x of list) x.alts = [];
+  // (п. 28) «Фура: як Google»: червоні місця (вісь, маса, висота, заборона для вантажівок) рахуємо й тут — варіанти з ними стоять нижче
+  // (менше червоних — вище; серед рівних порядок той самий). Для «суворо» лише пишемо в журнал (обмеження там перевіряє сервер).
+  if (S.vehicle !== 'auto' && (free || costing === 'truck')) {
+    try { await Promise.race([loadHazards(), sleep(3000)]); } catch (_) {}            // довідник місць — у самій програмі; не чекаємо довше 3 с
+    for (const x of list) x.red = redCount(x);
+    if (free && list.length > 1 && list.some(x => x.red)) list = list.map((x, i) => ({ x, i })).sort((p, q) => ((p.x.red || 0) - (q.x.red || 0)) || (p.i - q.i)).map(o => o.x);
+  }
+  const shown = list.slice(0, 3);                                       // (1.1.31) до трьох варіантів, як у Google
+  r = shown[0]; r.alts = shown.slice(1);
+  if (gated) r.gateInfo = ginfo;
+  if (nAlt > 0) r.orderLog = noteOrder(list, shown.length, { from: !!from, kind: free ? 'free' : costing === 'truck' ? 'strict' : 'car', info: ginfo, meta: gmeta, km: Math.round(hav(pts[0], pts[pts.length - 1]) / 100) / 10 });
   // Маршрут для фури набагато довший за пряму: швидше за все, мости чи дороги з обмеженням маси.
   // Рахуємо й варіант без обмежень для фур, щоб водій вирішив сам.
   const straight = hav(pts[0], pts[pts.length - 1]);

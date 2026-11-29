@@ -198,7 +198,12 @@ export function saveText(name, mime, text) {
 }
 export function openUrl(url) { if (N) { try { N.openUrl(url); return; } catch (_) {} } window.open(url, '_blank', 'noopener'); }
 export function notify(title, text) { if (N) { try { N.postNotice(String(title), String(text)); } catch (_) {} } }
-export function vibrate(ms) { if (S.vibrate === false) return; if (N) { try { N.vibrate(ms); return; } catch (_) {} } if (navigator.vibrate) navigator.vibrate(ms); }
+// force — попередження, яке мусить дійти й тоді, коли вібрацію вимкнено в налаштуваннях (низький проїзд попереду, п. 56)
+export function vibrate(ms, force = false) { if (S.vibrate === false && !force) return; if (N) { try { N.vibrate(ms); return; } catch (_) {} } if (navigator.vibrate) navigator.vibrate(ms); }
+/** (п. 56) Гучність телефона на час важливого попередження (низький проїзд): 1–3 — ступінь (оболонка піднімає гучність, 3 — до найбільшої),
+ *  0 — повернути, як було. Уміє оболонка №11 (ReisNative.alertVolume); старіша — повертає false, гучність лишається як є. */
+export const alertCapable = () => !!(N && typeof N.alertVolume === 'function');
+export function alertVolume(level) { if (alertCapable()) { try { N.alertVolume(level | 0); return true; } catch (_) {} } return false; }
 export function appInfo() {
   if (N) { try { return JSON.parse(N.info()); } catch (_) {} }
   return { app: 'web', code: 0, native: false };
