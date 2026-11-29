@@ -66,6 +66,8 @@ for (const sc of SCRS) {
   if (!np) continue;
   const { page, ctx, errors } = np;
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  // тема — денна (за замовчуванням тема «авто» ввечері стала б нічною); THEME=night — нічні знімки
+  await app(page, th => { window.__app.S.theme = th; window.__app.bus.emit('settings', 'theme'); }, process.env.THEME || 'day');
   await emitN('locstate', { enabled: true, gps: true, network: true, fine: true, coarse: true, listening: true });
   await emitN('loc', { prov: 'gps', lat: PA[0], lon: PA[1], acc: 4, spd: 0, t: Date.now() });
   await page.waitForFunction(() => { try { return window.__app.map.map.querySourceFeatures('protomaps', { sourceLayer: 'roads' }).length > 50; } catch (e) { return false; } }, null, { timeout: 40000 });
