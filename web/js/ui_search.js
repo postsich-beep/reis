@@ -404,7 +404,7 @@ async function share(p) {
   const ll = p.lat.toFixed(5) + ', ' + p.lon.toFixed(5), url = 'https://www.google.com/maps/search/?api=1&query=' + p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
   const text = [p.label, p.sub, ll, url].filter(Boolean).join('\n');
   try { if (navigator.share) { await navigator.share({ title: p.label, text }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'abort'; }
-  try { await navigator.clipboard.writeText(text); toast(t('srShared'), 'green', 3500); return 'copy'; }
+  try { await navigator.clipboard.writeText(text); toast(t('srShared'), 'green', 3500, undefined, { reply: true }); return 'copy'; }
   catch (_) { toast(text.replace(/\n/g, ' · '), '', 12000); return 'toast'; }
 }
 function onCardClick(e) {

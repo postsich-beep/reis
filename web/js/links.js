@@ -36,7 +36,7 @@ export function copyRow(u, anchor) {
   const tel = /^tel:/i.test(u), shown = tel ? telText(u) : u;
   log('info', 'посилання текстом (оболонка не відкриє): ' + (tel ? 'tel' : u.slice(0, 60)));
   const host = anchor && anchor.closest && anchor.closest('.row, .btns, .vp-src');
-  if (!host || !host.parentNode) { toast((tel ? t('lkTelOld') : t('lkWebOld')) + '\n' + shown, '', 15000, () => copyText(shown).then(ok => toast(ok ? t('lkCopied', shown) : t('lkCopyFail'), ok ? 'green' : 'yellow', 4000))); return; }
+  if (!host || !host.parentNode) { toast((tel ? t('lkTelOld') : t('lkWebOld')) + '\n' + shown, '', 15000, () => copyText(shown).then(ok => toast(ok ? t('lkCopied', shown) : t('lkCopyFail'), ok ? 'green' : 'yellow', 4000, undefined, { reply: true }))); return; }
   const key = (tel ? 'tel:' : 'url:') + shown;
   let row = [...host.parentNode.querySelectorAll('.lk-copy')].find(x => x.dataset.k === key);
   if (!row) {
@@ -44,7 +44,7 @@ export function copyRow(u, anchor) {
     row.innerHTML = `<div class="lk-t"><b${tel ? ' class="lk-tel"' : ''}>${esc(shown)}</b><small>${esc(t(tel ? 'lkTelOld' : 'lkWebOld'))}</small></div><button class="btn sm" type="button">${esc(t('lkCopy'))}</button>`;
     row.querySelector('button').addEventListener('click', e => {
       e.stopPropagation();
-      copyText(shown).then(ok => toast(ok ? t('lkCopied', shown) : t('lkCopyFail'), ok ? 'green' : 'yellow', 4000));
+      copyText(shown).then(ok => toast(ok ? t('lkCopied', shown) : t('lkCopyFail'), ok ? 'green' : 'yellow', 4000, undefined, { reply: true }));   // (п. 16) відповідь на дотик після await
     });
     row.addEventListener('click', e => e.stopPropagation());              // дотик до рядка не закриває картку
     host.parentNode.insertBefore(row, host.nextSibling);

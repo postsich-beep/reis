@@ -39,7 +39,7 @@ function listHtml() {
 }
 async function listClick(e) {
   const del = e.target.closest('[data-jdel]');
-  if (del) { const undo = await remove(del.dataset.jdel); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }); return; }
+  if (del) { const undo = await remove(del.dataset.jdel); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }, { reply: true }); return; }   // (п. 16) відповідь на дотик і після await
   const op = e.target.closest('[data-jopen]'); if (op) jvOpen(op.dataset.jopen);
 }
 definePanel('journeys', {
@@ -108,7 +108,7 @@ function html() {
 function fit() { const box = $('jv'); if (!box) return; requestAnimationFrame(() => fitJourney(26, box.getBoundingClientRect().height + 30)); }
 /** Відкрити поїздку з архіву на карті. */
 export async function jvOpen(id) {
-  const d = await load(id); if (!d) { toast(t('jvGone'), 'yellow', 5000); return; }
+  const d = await load(id); if (!d) { toast(t('jvGone'), 'yellow', 5000, undefined, { reply: true }); return; }
   if (currentPanel()) closePanel();
   jv.m = d.meta; jv.pts = d.pts; jv.prof = profile(d.pts, 160); jv.cum = cumDist(d.pts); jv.sel = -1; jv.min = false;
   const box = $('jv'); box.innerHTML = html(); box.classList.remove('min'); box.hidden = false; document.body.classList.add('jv-on');
@@ -136,7 +136,7 @@ async function click(e) {
   else if (k === 'fit') fit();
   else if (k === 'min') { jv.min = !jv.min; $('jv').classList.toggle('min', jv.min); b.setAttribute('aria-expanded', String(!jv.min)); }
   else if (k === 'gpx') { const n = exportGpx(jv.m, jv.pts); toast(n ? t('jvGpxSaved', n) : t('jvGpxFail'), n ? 'green' : 'yellow', 6000); }
-  else if (k === 'del') { const undo = await remove(jv.m.id); jvClose(true); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }); }
+  else if (k === 'del') { const undo = await remove(jv.m.id); jvClose(true); if (undo) toast(t('jrDeleted'), '', 7000, () => { undo(); toast(t('jrRestored'), 'green', 3000); }, { reply: true }); }
   else if (k === 'done') jvClose(true);
 }
 

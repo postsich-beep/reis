@@ -71,7 +71,7 @@ export function initOnboard() {
     if (!d || d.loc == null) return;
     if (d.loc) { setState(null); return; }
     setState('denied');
-    if (Date.now() - askT < 1500) { P.openAppSettings(); toast(t('noLocHow'), 'yellow', 12000); }   // вікна не було — телефон більше не питає
+    if (Date.now() - askT < 1500) { P.openAppSettings(); toast(t('noLocHow'), 'yellow', 12000, undefined, { reply: true }); }   // вікна не було — телефон більше не питає
   });
   bus.on('gpsError', code => { if (code === 1) setState('denied'); });          // браузер: доступ заборонено
   bus.on('gps', () => { if (state) setState(null); });                            // прийшло місце — доступ є

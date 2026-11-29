@@ -318,7 +318,7 @@ const settingsPanel = {
       else if (a === 'about') openPanel('about');
       else if (a === 'offDl') { P.offlineDownload(S.offlineWifi); setTimeout(refreshStatus, 800); toast(t('offStarted'), 'green', 6000); }
       else if (a === 'offCancel') { P.offlineCancel(); refreshStatus(); }
-      else if (a === 'addrGet') { autoSet(true); packDownloadAll().then(okAll => { if (okAll) toast(t('addrPackDone'), 'green', 6000); }); setTimeout(addrPackFill, 100); }   // дотик водія — це й дозвіл надалі оновлювати самій
+      else if (a === 'addrGet') { autoSet(true); packDownloadAll().then(okAll => { if (okAll) toast(t('addrPackDone'), 'green', 6000, undefined, { reply: true }); }); setTimeout(addrPackFill, 100); }   // дотик водія — це й дозвіл надалі оновлювати самій
       else if (a === 'addrStop') { packStop(); }
       else if (a === 'addrDel') { if (b.dataset.sure && Date.now() - addrDelSure < 6000) { addrDelSure = 0; autoSet(false); packDeleteAll().then(addrPackFill); } else { addrDelSure = Date.now(); b.dataset.sure = '1'; b.textContent = t('addrPackDelSure'); setTimeout(addrPackFill, 6100); } }   // видалив сам — сама більше не качає
       else if (a === 'offDel') { if (b.dataset.sure) { P.offlineDelete(); refreshStatus(); applyMapSource(); } else { b.dataset.sure = '1'; b.textContent = t('offDelSure'); } }
@@ -471,9 +471,9 @@ definePanel('diag', {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.act === 'copy') {
         const txt = getLog().map(l => new Date(l.t).toISOString() + ' ' + l.level + ' ' + l.msg).join('\n');
-        try { await navigator.clipboard.writeText(txt); toast(t('copied'), 'green', 2500); } catch (_) { P.saveText('reis-log.txt', 'text/plain', txt); }
+        try { await navigator.clipboard.writeText(txt); toast(t('copied'), 'green', 2500, undefined, { reply: true }); } catch (_) { P.saveText('reis-log.txt', 'text/plain', txt); }
       } else if (b.dataset.act === 'gpx') { const n = exportGpx(); toast(n ? t('recSaved', trackKm().toFixed(1), n) : t('trackEmpty'), n ? 'green' : '', 4000); }
-      else if (b.dataset.act === 'cache') { await clearCache(); cacheCount = 0; toast(t('done'), 'green', 2500); refresh('diag'); }
+      else if (b.dataset.act === 'cache') { await clearCache(); cacheCount = 0; toast(t('done'), 'green', 2500, undefined, { reply: true }); refresh('diag'); }
     };
   },
   update(body) { const lb = $('logBox'), st = lb ? lb.scrollTop : 0; body.innerHTML = diagHtml(); const nb = $('logBox'); if (nb) nb.scrollTop = st; }
@@ -677,7 +677,7 @@ export function initLab() {
   });
   bus.on('settings', k => { if (k === 'lang') { updBar(); applyVoice(); voiceRefresh(); } });
   if (P.isNative) setInterval(() => { if (Date.now() - upd.checkedAt > UPD_EVERY - 60000) updCheck(); }, 5 * 60000);
-  bus.on('native:saved', d => { if (d && d.error) toast(t('saveErr') + ' ' + d.error, 'yellow'); else if (d && /^reis-gps/.test(d.name || '')) toast(t('jSaved', d.path || d.name), 'green', 9000); });
+  bus.on('native:saved', d => { if (d && d.error) toast(t('saveErr') + ' ' + d.error, 'yellow', 7000, undefined, { reply: true }); else if (d && /^reis-gps/.test(d.name || '')) toast(t('jSaved', d.path || d.name), 'green', 9000, undefined, { reply: true }); });   // (п. 16) відповідь на «Зберегти» — оболонка відповідає пізніше
   if (P.isNative) setTimeout(updCheck, 15000);
 }
 
