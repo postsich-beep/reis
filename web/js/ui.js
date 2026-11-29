@@ -25,6 +25,7 @@ import * as searchCtx from './searchctx.js';
 import { exportGpx, track, trackKm } from './track.js';
 import { jvIsOpen, jvClose } from './ui_journey.js';
 import { openReview, closeReview, rvIsOpen, RV_ICON, init as initReview } from './review.js';     // (п. 58) «Огляд рейсу»
+import { suggest as waySuggest, asked as wayAsked } from './myways.js';                            // (ідея 1) свій шлях водія
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
@@ -825,6 +826,15 @@ function planHtml() {
     <div id="planErr" class="muted" style="color:var(--red);margin-top:8px">${esc(plan.err)}</div>
     <div class="trip-tools" id="tripTools">${tripToolsHtml()}</div>`;
 }
+// (ідея 1) Рейс веде повз місце, де водій уже двічі звертав на свою дорогу, — і не нею: одним дотиком — рейс через його шлях (точка «через»)
+function wayOffer(trip, r) {
+  try {
+    if (g.active || viasOf(trip).length >= VIA_MAX) return;
+    const w = waySuggest(r); if (!w) return;
+    wayAsked(w);
+    toast(t('myWayOffer', w.n), 'yellow', 12000, () => { if (plan.trip !== trip) return; wayAsked(w, true); ptsSet('v', { lat: w.via.lat, lon: w.via.lon, label: t('myWayLabel') }); });
+  } catch (e) { log('info', 'свій шлях: ' + (e && e.message)); }
+}
 // Знак «фурам заборонено», а іншої дороги немає й усі їздять: рейс уже показано, тим часом питаємо сервер про варіант
 // через такі дороги. Якщо він помітно коротший — додаємо третьою карткою; вибирає водій.
 async function softOffer(trip, strict) {
@@ -1368,7 +1378,7 @@ async function doBuild() {
     if (plan.saveAfter) { plan.saveAfter = false; saveCurrentTrip(); return; }       // «Зберегти рейс» без прокладеного рейсу: проклали — і одразу в архів
     if (plan.onMap) { plan.onMap = false; ptsEnd(false); }
     closePanel(); pickShow();
-    softOffer(trip, r); return;
+    softOffer(trip, r); wayOffer(trip, r); return;
   } catch (e) {
     // помилки сервера — людською мовою, а не «No path could be found for input»
     plan.err = e.code ? t('routeFail') + ' ' + (e.code === 171 ? t('noEdge') : [170, 442].includes(e.code) ? t('noPath') : (e.message || '')) : t('netErr') + ' ' + (e.message || '');

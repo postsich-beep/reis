@@ -4,6 +4,7 @@ import { pos, setRoute, holdRejoin } from './nav.js';
 import { speak, stopSpeak, online } from './platform.js';
 import { buildRoute, viasOf, setVias, viaSlot, VIA_MAX } from './route.js';
 import { gateAhead, scoreRoutes, loopsAt } from './gates.js';
+import { record as wayRecord } from './myways.js';
 import { t } from './i18n.js';
 
 export const g = {
@@ -26,6 +27,7 @@ let offerT = 0, offerSeq = 0, offAsked = false, onSince = 0, lastOfferEnd = 0, c
 export const AUTO_SECS = 6, AUTO_STREAK_MS = 180000, AUTO_BACK_S = 120;
 let autoAt = 0, autoBusy = false, wasOff = 0, lastOnT = 0;
 let lastOnEta = 0, lastOnAt = 0;                         // (ідея 9) час прибуття, коли востаннє йшли рейсом із GPS
+let lastOnPos = null;                                    // (ідея 1) останнє місце на рейсі за GPS і курс рейсу там
 const offAuto = () => S.offMode !== 'ask';
 // Чи схожий з'їзд на справжній. Підміна GPS (нею глушать) кидає точку на кілометри за мить — від такого місця рейс не перебудовуємо:
 // підміну бачили останні 10 хв, або від рейсу «від'їхали» швидше, ніж їздять (понад 45 м/с від останньої миті на рейсі).
@@ -369,6 +371,8 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
       applyRoute(pick); autoAt = Date.now(); ok = true;
       if (pick.truckFail) bus.emit('truckFail', pick);
       if (extraMin != null) log('info', `перебудова: прибуття ${extraMin >= 0 ? '+' : '−'}${Math.abs(extraMin)} хв проти того, яким їхали`);
+      // (ідея 1) водій справді поїхав своєю дорогою (за GPS) — запам'ятовуємо місце: двічі так само — наступного разу запропонуємо його шлях
+      if (kind === 'fresh' && !force && pos.mode === 'gps' && lastOnPos && Date.now() - lastOnPos.t < 120000) try { wayRecord(lastOnPos, from); } catch (_) {}
       bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin });
     }
   } catch (e) {
@@ -513,7 +517,7 @@ function update() {
   let rt = curLen > 0 ? cur.time * clamp(g.distNext / curLen, 0, 1) : 0;
   for (let k = i + 1; k < mans.length; k++) rt += mans[k].time;
   g.remTime = rt; g.eta = now + rt * 1000;
-  if (pos.onRoute && pos.mode === 'gps') { lastOnEta = g.eta; lastOnAt = now; }
+  if (pos.onRoute && pos.mode === 'gps') { lastOnEta = g.eta; lastOnAt = now; lastOnPos = { lat: pos.lat, lon: pos.lon, brg: idx.at(d).brg, t: now }; }
 
   if (pos.onRoute) {
     if (i !== lastManI) {                                   // щойно проїхали маневр: «далі N кілометрів»

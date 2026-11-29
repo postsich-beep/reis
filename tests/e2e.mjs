@@ -7279,6 +7279,24 @@ if (run('59')) try {
   ok(`(ідея 9) сама перебудова дала довший шлях: «${(tg.match(/Новий маршрут звідси[^]*?до прибуття\./) || [tg.slice(0, 90)])[0]}» (+${ag[0] && ag[0].extra} хв)`,
     ag.length === 1 && ag[0].kind === 'fresh' && ag[0].extra >= 3 && ag[0].extra <= 12 && new RegExp('Новий маршрут звідси: \\d+ км\\. \\+' + ag[0].extra + ' хв до прибуття\\.').test(tg), JSON.stringify({ ag, tg: tg.slice(0, 200), seen: G59.seen, dbg }));
   await app(page, () => window.__app.guide.stopTrip());
+  // ґ) (ідея 1) свій шлях водія: з'їзд у г) записано (за GPS); той самий з'їзд удруге — і наступна побудова повз це місце пропонує його шлях
+  const w1 = await app(page, async () => { const M = await import('/js/myways.js'); return M.list(); });
+  await app(page, async () => { const M = await import('/js/myways.js'), x = M.list()[0]; M.record({ lat: x.lat + 0.0002, lon: x.lon, brg: x.brg + 5 }, { lat: x.via.lat + 0.0005, lon: x.via.lon }); });
+  const w2 = await app(page, async () => { const M = await import('/js/myways.js'); return M.list(); });
+  ok(`(ідея 1) з'їзд на свою дорогу записано в телефоні: ${JSON.stringify(w1.map(x => ({ n: x.n, brg: x.brg })))}; удруге там само (за 22 м, курс +5°, дорога та сама) — той самий запис, ${w2[0] && w2[0].n} рази`,
+    w1.length === 1 && w1[0].n === 1 && w2.length === 1 && w2[0].n === 2, JSON.stringify({ w1, w2 }));
+  await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && /свою дорогу/.test(document.getElementById('toasts').textContent), null, { timeout: 25000 }).catch(() => {});
+  const wt = await app(page, () => document.getElementById('toasts').textContent);
+  await shot(page, '59-my-way');
+  const nW = routeReqs.length;
+  await app(page, () => { const e = [...document.querySelectorAll('#toasts > *')].find(x => /свою дорогу/.test(x.textContent)); if (e) e.click(); });
+  for (let i = 0; i < 24 && routeReqs.length <= nW; i++) await sleep(500); await sleep(2500);
+  const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => hv([l.lat, l.lon], [w2[0].via.lat, w2[0].via.lon]) < 30));
+  ok(`(ідея 1) рейс повз це місце — пропозиція: «${(wt.match(/Тут ви вже[^.]*\.[^.]*\./) || [wt.slice(0, 80)])[0]}»; дотик — точка «через» на шляху водія (запити: ${wq.join(', ')})`,
+    /Тут ви вже 2 рази звертали на свою дорогу\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv }));
   ok('прохід 59а–г без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
   ROUTE.fn = null;
