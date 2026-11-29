@@ -87,7 +87,7 @@ export function closeSearch(restore = true) {
 /* ---------- (1.1.32 → 1.1.40) місто: карта летить туди лише на повну назву ----------
    1.1.32: «Київ» (чи «Кие», «Львів», «николаев») — від трьох літер місто вгадувалось, карта одразу переносилась туди і на годину
    не поверталась. Через це на «Дов» («Довженка») карта летіла в Довжанськ, а пошук без GPS рахував відстань від нього.
-   1.1.40 (погодив Олексій): карта летить, лише коли назву міста чи селища від 20 тисяч набрано ЦІЛКОМ і ви на 0,7 с зупинились.
+   1.1.40 (погодив власник): карта летить, лише коли назву міста чи селища від 20 тисяч набрано ЦІЛКОМ і ви на 0,7 с зупинились.
    Решта збігів (перші літери, село, менше місто) — рядок із кнопкою «Показати на карті». Догадка відпала або пошук закрито
    без вибору — карта повертається, де була. Далі пишете вулицю: «Київ, Хрещатик» чи «Київ хрещатик» — шукаємо в цьому місті. */
 const CITY_Z = { c: 11.6, t: 13.2, v: 14.4 };
@@ -404,7 +404,7 @@ async function share(p) {
   const ll = p.lat.toFixed(5) + ', ' + p.lon.toFixed(5), url = 'https://www.google.com/maps/search/?api=1&query=' + p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
   const text = [p.label, p.sub, ll, url].filter(Boolean).join('\n');
   try { if (navigator.share) { await navigator.share({ title: p.label, text }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'abort'; }
-  try { await navigator.clipboard.writeText(text); toast(t('srShared'), 'green', 3500); return 'copy'; }
+  try { await navigator.clipboard.writeText(text); toast(t('srShared'), 'green', 3500, undefined, { reply: true }); return 'copy'; }
   catch (_) { toast(text.replace(/\n/g, ' · '), '', 12000); return 'toast'; }
 }
 function onCardClick(e) {

@@ -56,8 +56,8 @@ function layoutVars() {
   { const T = $('tilt').getBoundingClientRect(); if (T.width > 0) r.setProperty('--ex', (Math.round((window.innerWidth - (T.left + T.right) / 2) * 2) / 2) + 'px'); }
   // (1.1.28) Кнопки справа вгорі (налаштування, тип карти, звук, у рейсі — пошук) не повинні діставати до стовпчика над повзунком
   // («Моє місце», ±100 без GPS). Не вміщаються стовпчиком — звук (і пошук) стають ліворуч, другим рядком (rail-tight).
-  // (1.1.35, Діма: «налаштування, карта і звук — в один стовпчик, якщо можливо») Один стовпчик тримаємо, доки можна:
-  //  • уміщається й тоді, коли над повзунком стоять ±100 і «Моє місце» (146 px), — таким стовпчик і є завжди, зникнення GPS його не смикає;
+  // (1.1.35, водій: «налаштування, карта і звук — в один стовпчик, якщо можливо») Один стовпчик тримаємо, доки можна:
+  //  • уміщається й тоді, коли над повзунком стоять ±100 і «Моє місце» (182 px; до п. 14 — 146), — таким стовпчик і є завжди, зникнення GPS його не смикає;
   //  • не вміщається звичайним — кнопки стають трохи меншими й щільніше (48…42 px, rail-compact);
   //  • і так ні — з GPS під кнопками лишаємо місце тільки для «Мого місця» (воно з'являється, коли карту зсунули), ±100 там немає;
   //    без GPS — звук і пошук ліворуч, другим стовпчиком: сім кнопок одна над одною на невисокому екрані не стануть;
@@ -69,7 +69,7 @@ function layoutVars() {
       if (getComputedStyle(rail).flexDirection === 'column' && rr.height > 0 && zr.bottom > 0 && same && n > 1) {
         const dr = z.classList.contains('dr'), room = keep => zr.bottom - keep - 10 - rr.top;
         const fit = h => [[50, 10], [48, 8], [46, 7], [44, 6], [42, 6]].find(([d, g]) => n * d + (n - 1) * g <= h);
-        const f = fit(room(Math.max(146, dr ? zr.height : 0))) || (dr ? null : fit(room(50)));
+        const f = fit(room(Math.max(182, dr ? zr.height : 0))) || (dr ? null : fit(room(50)));   // (п. 14) 182 = ±100 по 56 px + проміжки 10 + «Моє місце»
         if (!f) B.classList.add('rail-tight');
         else if (f[0] < 50) { B.classList.add('rail-compact'); rail.style.setProperty('--rbs', f[0] + 'px'); rail.style.setProperty('--rbg', f[1] + 'px'); rail.style.setProperty('--rbk', (f[0] / 50).toFixed(2)); } } } }
   tiltFit();
@@ -142,7 +142,7 @@ function staticLabels() {
 }
 /* ---------- що показувати на карті: перелік шарів і перемикання ----------
    До 1.1.19 галочки жили у віконці кнопки «Шари» справа вгорі й повторювали квадратики в «Місцях». З 1.1.20 (прохання
-   Олексія) кнопки й віконця немає: усі одинадцять галочок — у «Місцях» (плитки), там же «Показати все / Прибрати все»
+   власника) кнопки й віконця немає: усі одинадцять галочок — у «Місцях» (плитки), там же «Показати все / Прибрати все»
    й «Готово». Екран вільніший, вибір — в одному місці. */
 // значок камери — такий самий, як на карті: фотоапарат у білому колі з червоним обідком
 const CAM_SVG = '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#fff" stroke="#e5484d" stroke-width="3.2"/><rect x="11.4" y="8.6" width="7.2" height="3.6" rx="1" fill="#1f2937"/><rect x="6.5" y="10.45" width="17" height="11.5" rx="2.4" fill="#1f2937"/><circle cx="15" cy="16.2" r="3.9" fill="#fff"/><circle cx="15" cy="16.2" r="2.3" fill="#1f2937"/><circle cx="20.7" cy="13" r="1.2" fill="#e5484d"/></svg>';
@@ -175,13 +175,13 @@ const Q_IDLE = 15000;
 let quickTimer = null;
 const THEME_NEXT = { auto: 'day', day: 'night', night: 'auto' };
 /* ---------- тип карти: перемикач справа вгорі ----------
-   1.1.19 — віконце з вибором і посиланнями в Google Maps; 1.1.20 (прохання Олексія) — ОДИН ДОТИК, як «2D / 3D»:
+   1.1.19 — віконце з вибором і посиланнями в Google Maps; 1.1.20 (прохання власника) — ОДИН ДОТИК, як «2D / 3D»:
    клац — супутник, ще клац — схема. Без віконець і без виходу з програми. Повідомлень про перемикання теж немає
    (1.1.21): карта змінилась на очах — це й так видно.
    1.1.22: кругла мініатюра була незрозуміла («що це за кружок?»). Тепер це перемикач із двох зрозумілих значків —
    складена карта (схема) і супутник над Землею (знімки); той, що ввімкнений, підсвічено. Дотик будь-де — перемкнути.
    Без інтернету супутника немає: його значок блідий, дотик лише пояснює (карта лишається завантаженою).
-   1.1.22 (на прохання Олексія): два значки одразу — зайве на екрані. Тепер це одна кругла кнопка зі значком того виду,
+   1.1.22 (на прохання власника): два значки одразу — зайве на екрані. Тепер це одна кругла кнопка зі значком того виду,
    який працює ЗАРАЗ: схема — складена карта, супутник — супутник над Землею. Дотик — вид міняється, значок разом із ним. */
 const MT_PIC = {
   scheme: '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3.5 7.4 10.4 4.6l7.2 2.8 6.9-2.8v16L17.6 23.4l-7.2-2.8-6.9 2.8z" fill="#f7f3e6" stroke="#6b7280" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.4 4.6v16M17.6 7.4v16" stroke="#b9bec7" stroke-width="1.2"/><path d="M5 16.8c2.6-.6 3.9-3.6 6.6-4.2 2.6-.6 3.4 1.9 6 1.2 2-.5 3.2-2.2 5.4-3.2" fill="none" stroke="#f5a300" stroke-width="2.2" stroke-linecap="round"/><circle cx="20.3" cy="17.8" r="1.7" fill="#2f6bff"/></svg>',
@@ -195,7 +195,7 @@ function mapTypeTap() {
   railState();
 }
 function quickHtml() {
-  // (1.1.35, Олексій) модуль OBD — просто значок у заголовку (зелений — пристрій підключено й увімкнено, сірий — ні), без окремого рядка
+  // (1.1.35, власник) модуль OBD — просто значок у заголовку (зелений — пристрій підключено й увімкнено, сірий — ні), без окремого рядка
   const ob = obdTile();
   const head = title => `<div class="q-head"><b>${title}</b><button class="q-obd${ob.on ? ' on' : ''}" data-q="obd" aria-label="${t('obdTitle')}: ${esc(ob.txt)}"><span>OBD</span></button><button class="q-x" data-q="close" aria-label="${t('close')}">${ICON.x}</button></div>`;
   const tile = (k, icon, label, state, on, extra = '') => `<button class="q-tile${on ? ' on' : ''}${extra}" data-q="${k}" aria-pressed="${!!on}">${icon}<span class="q-l">${label}</span><span class="q-s">${state}</span></button>`;
@@ -404,7 +404,7 @@ function hud() {
   if (g.arrived) { parts = t('tripDone').split(' '); sep = ' '; }
   else if (g.active && g.route) { clock = new Date(g.eta); parts = [fmtDist(g.remain), fmtDur(g.remTime)]; }
   else if (plan.trip && plan.trip.route) { const r = plan.trip.route; parts = [fmtDist(r.dist), fmtDur(r.time), t('previewReady')]; pre = true; }
-  // (1.1.33, Діма) у дорозі крупно — кілометри й час у дорозі (їх видно на ходу), час прибуття — дрібніше, під ними, з прапорцем фінішу
+  // (1.1.33, водій) у дорозі крупно — кілометри й час у дорозі (їх видно на ходу), час прибуття — дрібніше, під ними, з прапорцем фінішу
   const drive = !!(g.active && g.route && !g.arrived), tm = $('eta').parentNode, eta = $('eta'), ek = (drive ? 'd' : '') + fmtClock(clock);
   if (tm.classList.contains('drive') !== drive) { tm.classList.toggle('drive', drive); requestAnimationFrame(fitRemain); }
   if (eta.dataset.k !== ek) { eta.dataset.k = ek; eta.innerHTML = drive ? ETA_FLAG + `<span>${fmtClock(clock)}</span>` : fmtClock(clock); if (drive) eta.setAttribute('aria-label', t('etaAria', fmtClock(clock))); else eta.removeAttribute('aria-label'); }
@@ -669,7 +669,7 @@ definePanel('archive', {
 });
 /* ---------- (1.1.34, 1.1.36) «Улюблені місця» ----------
    Кнопка-сердечко в одному рядку з «Архів рейсів» і «Зберегти рейс», праворуч (на малому екрані S10 третій рядок не вміщався).
-   (1.1.36, Олексій: «щоб уже були значок Дім, Робота, улюблені місця і кнопки додати, прибрати, редагувати») Екран — три рядки зі значками:
+   (1.1.36, власник: «щоб уже були значок Дім, Робота, улюблені місця і кнопки додати, прибрати, редагувати») Екран — три рядки зі значками:
    «Дім», «Робота», «Улюблені місця»; у кожного праворуч «Додати» (місце шукаємо тим самим пошуком, що й «Вказати адресу», — або «Моє місце зараз»).
    Збережене місце — картка: дотик — воно стає фінішем рейсу; під назвою кнопки «Старт», «Через», олівець (змінити) і кошик (прибрати, з поверненням).
    «Змінити» в Дому й Роботи — одразу нова адреса; в улюбленого — своя назва («Склад», «База») і «Змінити адресу». Усе лежить у телефоні. */
@@ -862,7 +862,7 @@ async function softOffer(trip, strict) {
 const vehKind = () => S.vehicle === 'auto' ? 'car' : S.routeMode === 'free' ? 'free' : 'strict';
 function vehHtml() {
   const k = vehKind(), b = (kind, veh, mode, ico, l1, l2) => `<button data-veh="${veh}"${mode ? ` data-mode="${mode}"` : ''} data-kind="${kind}" class="${k === kind ? 'on' : ''}" aria-pressed="${k === kind}">${ico}<span><b>${l1}</b>${l2 ? `<small>${l2}</small>` : ''}</span></button>`;
-  // (1.1.30) порядок, як попросив Олексій: «на свій розсуд» — перша, «суворо» — посередині, «Легкова» — остання (за замовчуванням — «суворо»)
+  // (1.1.30) порядок, як попросив власник: «на свій розсуд» — перша, «суворо» — посередині, «Легкова» — остання (за замовчуванням — «суворо»)
   return `<div class="seg veh veh3">${b('free', 'truck', 'free', ICON.truck, t('vehTruck'), t('vehFree'))}${b('strict', 'truck', 'strict', ICON.truck, t('vehTruck'), t('vehStrict'))}${b('car', 'auto', '', ICON.car, t('vehCar'), '')}</div>
     <div class="veh-hint ${k}" id="vehHint">${vehHintHtml(k)}</div>`;
 }
@@ -870,7 +870,9 @@ const vehHintHtml = k => `<b>${t('vehHintT_' + k)}</b> ${t('vehHint_' + k)}`;
 // Те саме — одним рядком на екрані вибору маршруту (рейс уже прокладено: з форми, з точки на карті, з архіву). Натиснули інший вид —
 // той самий рейс одразу перераховується для нього. Так вид транспорту видно й можна змінити там, де рейс підтверджують.
 function vehMiniHtml() {
-  const k = vehKind(), b = (kind, veh, mode, ico, lbl) => `<button data-veh="${veh}"${mode ? ` data-mode="${mode}"` : ''} data-kind="${kind}" class="${k === kind ? 'on' : ''}" aria-pressed="${k === kind}" aria-label="${t('vehMiniFull_' + kind)}">${ico}<span>${lbl}</span></button>`;
+  // (п. 14) під вибраним видом «фура» — габарити з налаштувань «4,0 м · 20 т» (другим рядком, шторка від цього не вища)
+  const k = vehKind(), pf = kind => kind === k && kind !== 'car' && S.truck ? truckProf() : '';
+  const b = (kind, veh, mode, ico, lbl) => `<button data-veh="${veh}"${mode ? ` data-mode="${mode}"` : ''} data-kind="${kind}" class="${k === kind ? 'on' : ''}" aria-pressed="${k === kind}" aria-label="${t('vehMiniFull_' + kind)}${pf(kind) ? ' · ' + esc(t('truckProfAria', pf(kind))) : ''}">${ico}<span>${lbl}${pf(kind) ? `<small class="vprof">${pf(kind)}</small>` : ''}</span></button>`;
   return `<div class="seg veh vehm" role="group" aria-label="${t('vehMiniAria')}">${b('free', 'truck', 'free', ICON.truck, t('vehMini_free'))}${b('strict', 'truck', 'strict', ICON.truck, t('vehMini_strict'))}${b('car', 'auto', '', ICON.car, t('vehCar'))}</div>`;
 }
 async function pickKind(veh, mode) {
@@ -919,7 +921,7 @@ function pickHtml() {
   const tr = plan.trip;
   return `<div class="rp-zoom">${rpMarksBtn()}<button data-rp="zin" aria-label="${t('qZoomIn')}">+</button><button data-rp="zout" aria-label="${t('qZoomOut')}">−</button><button data-rp="fit" aria-label="${t('rpFit')}">${ICON.route}</button></div>
     <div class="rp-head"><button class="rp-pts" data-rp="pts" aria-label="${t('rpEditPts')}">${ptTag('a', 'rp-t')}<b>${esc(tr.a.label || '')}</b>${viasOf(tr).length ? `${ptTag('v', 'rp-t')}<b>${esc(viasOf(tr)[0].label || '')}${viasOf(tr).length > 1 ? ' +' + (viasOf(tr).length - 1) : ''}</b>` : ''}${ptTag('b', 'rp-t')}<b>${esc(tr.b.label || '')}</b>${plan.routes.length < 2 ? ` <span class="muted">· ${t('altOne')}</span>` : ''}</button><button class="rp-addv${viaArm ? ' on' : ''}" data-rp="via" aria-pressed="${viaArm}" aria-label="${t('rpAddViaFull')}">${ICON.plus}<span>${t('rpAddVia')}</span></button></div>
-    ${vehMiniHtml()}${pickWarnHtml()}${altCardsHtml(true).replace('class="alts ', 'class="alts rp-cards ')}
+    ${vehMiniHtml()}${rpInfoHtml(pickWarnHtml())}${altCardsHtml(true).replace('class="alts ', 'class="alts rp-cards ')}
     <div class="rp-btns"><div class="rp-r1"><button class="btn pri" data-rp="go">${ICON.go}${t('go')}</button><button class="btn rp-rv" data-rp="review" aria-label="${t('rvBtnFull')}">${RV_ICON}<span>${t('rvBtn')}</span></button></div><button class="btn" data-rp="save">${t('saveShort')}</button><button class="btn" data-rp="info">${t('details')}</button><button class="btn rp-x" data-rp="x" aria-label="${t('close')}">${ICON.x}</button></div>`;
 }
 // для фури проїзду не знайшлося — показуємо звичайний маршрут із червоним попередженням; старт/фініш перенесено на основну дорогу — тихо кажемо
@@ -936,6 +938,24 @@ function pickWarnHtml() {
   if (r && r.costing === 'auto' && !r.truckFail && plan.trip.free) return `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`;
   return r && r.truckFail ? `<div class="rp-warn red"><b>${t('truckFailTitle')}.</b> ${t('truckFailShort')}</div>` : softWarnHtml(r) || (r && r.snapped ? `<div class="rp-warn">${t('truckSnapped')}</div>` : '');
 }
+// (п. 13, 29.11) Попередження на шторці — на низькому екрані (до 720 px заввишки: планшет набік, телефон набік, S10) одним рядком,
+// коротко; дотик — розгорнути повністю (і назад). На високому телефоні видно все одразу. Розгорнуте лишається розгорнутим, поки шторка відкрита.
+let rpWarnOpen = false;
+function rpFold(html, short = '') {
+  const m = /^<div class="(rp-warn[^"]*)">([\s\S]*)<\/div>$/.exec(html || ''); if (!m) return html || '';
+  return `<button type="button" class="${m[1]} fold${rpWarnOpen ? ' open' : ''}" data-rp="warn" aria-expanded="${rpWarnOpen}">${short ? `<span class="rw-s">${short}</span>` : ''}<span class="rw-l">${m[2]}</span></button>`;
+}
+// (п. 14) Габарити фури з налаштувань — на шторці вибору й на картці рейсу: неправильний профіль видно ще до виїзду
+const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1).replace('.', ','), nT = v => { const x = Math.round((+v || 0) * 10) / 10; return Number.isInteger(x) ? String(x) : n1(x); };
+const truckProf = () => t('truckProf', n1(S.truck.height), nT(S.truck.weight));
+function rpInfoHtml(warn) {
+  const r = plan.routes[plan.sel] || (plan.trip && plan.trip.route), free = !!(r && r.costing === 'auto' && !r.truckFail && plan.trip && plan.trip.free);
+  const html = rpFold(warn, free ? t('freeShort') : '');
+  return html ? `<div class="rp-info">${html}</div>` : '';
+}
+function rpWarnToggle(b) {
+  rpWarnOpen = !rpWarnOpen; b.classList.toggle('open', rpWarnOpen); b.setAttribute('aria-expanded', String(rpWarnOpen));
+}
 function pickShow() {
   if (!plan.trip || g.active) return pickHide();
   if (rvIsOpen()) return;                                                  // (п. 58) поки відкрито огляд рейсу — шторка вибору чекає
@@ -944,13 +964,19 @@ function pickShow() {
 }
 // Скільки лишити праворуч, щоб рейс не ховався під стовпчиком кнопок масштабу (він стоїть біля правого краю шторки)
 const zoomPad = box => { const z = box.querySelector('.rp-zoom'); return z ? window.innerWidth - z.getBoundingClientRect().left + 14 : 70; };
+// (п. 13) Скільки карти закриває шторка: унизу — її висота; праворуч колонкою (телефон чи планшет набік) — справа шторка разом зі
+// стовпчиком кнопок (zoomPad), а знизу нічого (нижня плашка на цей час схована чи під шторкою)
+function rpPads(box) {
+  const tp = $('top'), b = box.getBoundingClientRect(), side = window.innerWidth > window.innerHeight && b.left > window.innerWidth * 0.3;
+  return { top: (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom: side ? 30 : b.height + 34, right: side ? Math.max(zoomPad(box), window.innerWidth - b.left + 14) : zoomPad(box) };
+}
 // Увесь маршрут (обидва варіанти) цілком — у вільній частині карти над шторкою
 function pickFit() {
   const box = $('routePick'); if (box.hidden || !plan.trip) return;
-  const tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
-  fitRoutes(plan.routes.map(r => r.coords), top, bottom, zoomPad(box));
+  const p = rpPads(box);
+  fitRoutes(plan.routes.map(r => r.coords), p.top, p.bottom, p.right);
 }
-function pickHide() { viaArmSet(false); const box = $('routePick'); if (!box.hidden) { box.hidden = true; freeView(); } }
+function pickHide() { viaArmSet(false); rpWarnOpen = false; const box = $('routePick'); if (!box.hidden) { box.hidden = true; freeView(); } }
 // (1.1.32) «+ Через» на шторці маршруту: наступний дотик до карти — ще одна контрольна точка, маршрут одразу перебудовується тут же
 let viaArm = false;
 function viaArmSet(on) {
@@ -979,17 +1005,17 @@ function rrHtml() {
   const warn = !sel ? '' : sel.r.truckFail ? `<div class="rp-warn red"><b>${t('truckFailTitle')}.</b> ${t('truckFailShort')}</div>` : sel.kind === 'free' ? `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>` : softWarnHtml(sel.r);
   return `<div class="rp-zoom"><button data-rp="zin" aria-label="${t('qZoomIn')}">+</button><button data-rp="zout" aria-label="${t('qZoomOut')}">−</button><button data-rp="fit" aria-label="${t('rpFit')}">${ICON.route}</button></div>
     <div class="rp-head">${ptTag('b', 'rp-t')}<b>${esc(tr.b.label || '')}</b> <span class="muted">· ${t(c.routes.length ? 'rrPickHint' : 'rrLoading')}</span></div>
-    ${warn}${c.routes.length ? rrCardsHtml(c) : `<div class="rr-wait">${t('rrLoading')}</div>`}${c.state === 'load' && c.routes.length ? `<div class="muted rr-more">${t('rrMore')}</div>` : ''}
+    ${rpFold(warn, sel && sel.kind === 'free' && !sel.r.truckFail ? t('freeShort') : '')}${c.routes.length ? rrCardsHtml(c) : `<div class="rr-wait">${t('rrLoading')}</div>`}${c.state === 'load' && c.routes.length ? `<div class="muted rr-more">${t('rrMore')}</div>` : ''}
     <div class="rp-btns rr-btns"><button class="btn pri" data-rrc="go" ${sel ? '' : 'disabled'}>${ICON.go}<span>${t('rrGo')}</span></button><button class="btn" data-rrc="x"><span>${t('rrKeep')}</span><i class="rr-sec" id="rrcSec"${c.until ? '' : ' hidden'}>${c.until ? Math.max(0, Math.ceil((c.until - Date.now()) / 1000)) : ''}</i></button></div>`;
 }
 function rrFit() {
   const box = $('routePick'), c = g.choice; if (box.hidden || !c || !c.routes.length) return;
-  const tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
-  fitRoutes(c.routes.map(x => x.r.coords), top, bottom, zoomPad(box));
+  const p = rpPads(box);
+  fitRoutes(c.routes.map(x => x.r.coords), p.top, p.bottom, p.right);
 }
 function rrRender() {
   const c = g.choice, box = $('routePick');
-  if (!c) { if (box.dataset.mode === 'rr') { clearInterval(rrTick); rrTick = 0; rrFitN = -1; box.hidden = true; delete box.dataset.mode; box.innerHTML = ''; mapM.pickRoutes(null); setFollow(true); } return; }
+  if (!c) { if (box.dataset.mode === 'rr') { clearInterval(rrTick); rrTick = 0; rrFitN = -1; rpWarnOpen = false; box.hidden = true; delete box.dataset.mode; box.innerHTML = ''; mapM.pickRoutes(null); setFollow(true); } return; }
   if (tsOpen()) tsHide(false);
   if (currentPanel()) closePanel();
   quickOpen(false); showPick(null); $('pick').hidden = true;
@@ -1002,6 +1028,7 @@ function rrClick(e) {
   const b = e.target.closest('button'); if (!b || !g.choice) return;
   if (b.dataset.rp === 'zin' || b.dataset.rp === 'zout') { zoomBy(b.dataset.rp === 'zin' ? 1 : -1); return; }
   if (b.dataset.rp === 'fit') { rrFit(); return; }
+  if (b.dataset.rp === 'warn') { rpWarnToggle(b); requestAnimationFrame(rrFit); return; }
   if (b.dataset.rrv != null) { selectChoice(+b.dataset.rrv); return; }
   if (b.dataset.rrc === 'go') { if (confirmChoice()) toast(t('rrNewToast'), 'green', 5000); return; }
   if (b.dataset.rrc === 'x') cancelChoice('no');
@@ -1046,24 +1073,44 @@ function repClick(e) {
 }
 // Приціл: позначку ставимо там, де водій бачив (уже проїхали — не чекаємо), а не лише під машиною.
 // Дотик до карти — позначка в це місце; або «Сюди» — у перехрестя прицілу; або «Де я зараз».
+// (п. 19, 29.11) Панель — унизу, під великим пальцем (а не вгорі). За замовчуванням позначка сама стає «де я зараз» за 3 с (відлік на
+// кнопці): «Мітки» → вид — два дотики внизу. Торкнулись карти чи посунули її — відлік зупиняється: позначка там, куди торкнулись,
+// або «Сюди» — у перехрестя прицілу. Випадкову позначку скасовує дотик до повідомлення (8 с), як і раніше.
 let aim = null;
+const AIM_SEC = 3;
 function aimStart(k) {
-  aim = { k, timer: setTimeout(aimEnd, 60000) };
+  aim = { k, timer: setTimeout(aimEnd, 60000), left: AIM_SEC, tick: 0 };
   const box = $('aim');
-  box.innerHTML = `<div class="aim-cross" aria-hidden="true"></div><div class="aim-bar"><div class="aim-t"><span class="aim-ic">${REP_SVG[k]}</span><span></span></div>
-    <div class="row"><button class="btn pri" data-aim="cross">${ICON.center}${t('aimCross')}</button><button class="btn" data-aim="here">${t('aimHere')}</button><button class="btn" data-aim="x" aria-label="${t('close')}">${ICON.x}</button></div></div>`;
-  box.querySelector('.aim-t span:last-child').textContent = t('aimHint', t('rep_' + k));
+  box.innerHTML = `<div class="aim-cross" aria-hidden="true"></div><div class="aim-bar aim-low"><div class="aim-t"><span class="aim-ic">${REP_SVG[k]}</span><span></span></div>
+    <div class="row"><button class="btn pri" data-aim="here"><span>${t('aimHere')}</span><i class="aim-n" id="aimN" aria-hidden="true">${AIM_SEC}</i></button><button class="btn" data-aim="cross">${ICON.center}${t('aimCross')}</button><button class="btn" data-aim="x" aria-label="${t('close')}">${ICON.x}</button></div></div>`;
+  box.querySelector('.aim-t span:last-child').textContent = t('aimHintAuto', t('rep_' + k), AIM_SEC);
   box.hidden = false; aimPlaceCross();
-  mapM.setTapHook(p => aimPlace(p));
+  mapM.setTapHook(p => { aimStop(); aimPlace(p); });
+  aim.tick = setInterval(aimTick, 1000);
+  $('map').addEventListener('pointerdown', aimStop, true);        // палець на карті (дотик, зсув, масштаб) — водій цілиться сам
+}
+function aimTick() {
+  if (!aim || !aim.tick) return;
+  if (currentPanel()) { aimEnd(); return; }                          // відкрили панель («Безпечний шлях», налаштування…) — позначку не ставимо
+  aim.left--; const n = $('aimN'); if (n) n.textContent = String(Math.max(0, aim.left));
+  if (aim.left <= 0) { aimStop(); aimPlace(null); }
+}
+function aimStop() {
+  if (!aim || !aim.tick) return;
+  clearInterval(aim.tick); aim.tick = 0; $('map').removeEventListener('pointerdown', aimStop, true);
+  const box = $('aim'), n = $('aimN'), h = box.querySelector('[data-aim="here"]'), c = box.querySelector('[data-aim="cross"]'), tx = box.querySelector('.aim-t span:last-child');
+  if (n) n.remove(); if (h) h.classList.remove('pri'); if (c) c.classList.add('pri');
+  if (tx) tx.textContent = t('aimHint', t('rep_' + aim.k));
 }
 function aimPlaceCross() {
   const c = $('aim').querySelector('.aim-cross'), mc = document.getElementById('map').getBoundingClientRect();
-  const tp = $('top'), bt = $('bottom'), bar = $('aim').querySelector('.aim-bar');
-  const top = Math.max(bar.getBoundingClientRect().bottom, tp && !tp.hidden ? 0 : 0), bot = bt && !bt.hidden ? bt.getBoundingClientRect().top : mc.bottom;
-  aim.x = Math.round(mc.left + mc.width / 2); aim.y = Math.round((top + bot) / 2);
+  const tp = $('top'), bar = $('aim').querySelector('.aim-bar'), br = bar.getBoundingClientRect();
+  // панель унизу: перехрестя — посередині між верхньою плашкою й панеллю (на телефоні набік панель праворуч — тоді до низу карти)
+  const side = br.left > mc.left + mc.width * 0.3, top = tp && !tp.hidden ? tp.getBoundingClientRect().bottom : mc.top, bot = side ? mc.bottom - 20 : br.top;
+  aim.x = Math.round(side ? mc.left + br.left / 2 : mc.left + mc.width / 2); aim.y = Math.round((top + bot) / 2);
   c.style.left = aim.x + 'px'; c.style.top = aim.y + 'px';
 }
-function aimEnd() { if (!aim) return; clearTimeout(aim.timer); aim = null; $('aim').hidden = true; mapM.setTapHook(null); }
+function aimEnd() { if (!aim) return; clearTimeout(aim.timer); clearInterval(aim.tick); $('map').removeEventListener('pointerdown', aimStop, true); aim = null; $('aim').hidden = true; mapM.setTapHook(null); }
 function aimPlace(p) {
   if (!aim) return;
   const k = aim.k, res = report(k, p);
@@ -1080,6 +1127,7 @@ function aimClick(e) {
   const b = e.target.closest('[data-aim]'); if (!b || !aim) return;
   const k = b.dataset.aim;
   if (k === 'x') { aimEnd(); return; }
+  aimStop();
   if (k === 'here') { aimPlace(null); return; }
   const mc = document.getElementById('map').getBoundingClientRect();
   aimPlace(mapM.screenToGeo(aim.x - mc.left, aim.y - mc.top));
@@ -1098,7 +1146,7 @@ const PT_NAME = { a: 'ptStart', v: 'ptVia', b: 'ptFinish' };
 let pm = null;                                   // { arm: 'a'|'v'|'b'|null — яка точка чекає дотику до карти, form: відкрили з «Рейсу» }
 const startIsMe = () => !plan.a || !!plan.a.me;  // старт — моє місце (живий GPS), а не вказана точка
 // «Їхати сюди» — завжди від мого місця. Якщо старт уже вказано на карті чи адресою, кнопка чесно зветься «Фініш тут»: старт лишається.
-// Порядок (1.1.22, як попросив Олексій): Старт · Через · Їхати сюди — так, як рейс і складається. short — у меню точки на карті:
+// Порядок (1.1.22, як попросив власник): Старт · Через · Їхати сюди — так, як рейс і складається. short — у меню точки на карті:
 // там усе в один ряд значками, тож підписи найкоротші («Старт», «Через», «Їхати»), а повна назва — для озвучення.
 const ptBtnsHtml = (short = false) => { const go = startIsMe() ? 'ptGoHere' : 'ptFinishHere', lb = k => `<span>${t(short ? k + 'S' : k)}</span>`, al = k => short ? ` aria-label="${t(k)}"` : '';
   return `<button class="btn pt-b" data-k="a"${al('ptStartHere')}>${ptTag('a', 'rp-t')}${lb('ptStartHere')}</button><button class="btn pt-b" data-k="v"${al('ptViaHere')}>${ptTag('v', 'rp-t')}${short ? lb('ptViaHere') : `<span>${t('ptVia')}</span>`}</button>
@@ -1222,9 +1270,9 @@ function tsRender() { if (!tsOpen()) return; const box = $('routePick'), f = doc
 // залишок маршруту — від машини до кінця — цілком у вільній частині карти
 function tsFit() {
   if (!tsOpen() || !g.idx) return;
-  const box = $('routePick'), tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
+  const box = $('routePick'), p = rpPads(box);
   const cs = g.idx.slice(Math.max(0, pos.rd || 0), g.idx.total).map(c => [c[1], c[0]]);
-  if (cs.length >= 2) fitRoutes([cs], top, bottom, zoomPad(box));
+  if (cs.length >= 2) fitRoutes([cs], p.top, p.bottom, p.right);
 }
 function tsHide(follow = true) {
   const box = $('routePick'); if (box.dataset.mode !== 'trip') return;
@@ -1265,6 +1313,7 @@ function pickClick(e) {
   if (k === 'marks') { rpMarksToggle(b); return; }
   if (k === 'zin' || k === 'zout') { zoomBy(k === 'zin' ? 1 : -1); return; }
   if (k === 'fit') { pickFit(); return; }
+  if (k === 'warn') { rpWarnToggle(b); requestAnimationFrame(pickFit); return; }
   if (k === 'via') { viaArmSet(!viaArm); return; }
   if (k === 'pts') { viaArmSet(false); ptsOpen(null); return; }                // змінити точки: плашка точок на карті, далі «Маршрут»
   viaArmSet(false);
@@ -1319,7 +1368,7 @@ function planSumHtml() {
     : r.truckFail ? `<div class="card" style="margin-top:8px;border:2px solid var(--red)"><div style="font-weight:700;color:var(--red)">${t('truckFailTitle')}</div><div class="muted" style="margin-top:4px">${t('truckFailText')}</div></div>`
     : r.costing === 'auto' ? (S.vehicle === 'auto' ? '' : `<div class="card softcard"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`)
     : softWarnHtml(r, 'card softcard') || (r.snapped ? `<div class="muted" style="margin-top:8px">${t('truckSnapped')}</div>` : '');
-  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${summaryHtml(tr)}${offlineHtml()}</div>${warn}
+  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${S.vehicle === 'auto' ? '' : `<div class="tprof">${ICON.truck}<span>${t('truckProfLine', truckProf())}</span></div>`}${summaryHtml(tr)}${offlineHtml()}</div>${warn}
     <div class="btns"><button class="btn dark" data-act="go">${ICON.go}${t('go')}</button><button class="btn" data-act="save">${t('saveLater')}</button></div>
     <div class="btns"><button class="btn rv-open" data-act="review">${RV_ICON}<span>${t('rvBtnFull')}</span></button></div>
     <div class="gm-cmp"><button class="btn sm" data-act="gmaps">${t('gmCompare')}</button><span class="muted">${t('gmCompareHint')}</span></div>
@@ -1543,7 +1592,7 @@ function plNearest(keys) {
   }
   return out.sort((a, b) => a.dist - b.dist).slice(0, 15);
 }
-/* Мінізображення замість кольорових кружечків (1.1.22, прохання Олексія): на значку — те, що він означає (колонка, вилка
+/* Мінізображення замість кольорових кружечків (1.1.22, прохання власника): на значку — те, що він означає (колонка, вилка
    з ножем, «P», ліжко, душ…), а колір значка — той самий, що в точки цього виду на карті. Ті самі значки — у списку нижче. */
 const picSvg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const PIC_D = {
@@ -1953,7 +2002,7 @@ export function initUI() {
   bus.on('hazards', () => refresh('trip'));
   bus.on('view', railState);
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
-  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id))); });
+  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним
@@ -1981,8 +2030,8 @@ export function initUI() {
     if (d.reason === 'manual') return;
     if (d.reason === 'spoof') { say(t('voiceSpoof'), { urgent: true }); return; }
     const c = nextCp();
-    if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps')); }
-    else if (g.active && pos.onRoute) { say(t('voiceLostRoute'), { urgent: true }); toast(t('lostRouteToast'), 'yellow', 10000, () => openPanel('gps')); }
+    if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps'), { reply: false, head: true }); }
+    else if (g.active && pos.onRoute) { say(t('voiceLostRoute'), { urgent: true }); toast(t('lostRouteToast'), 'yellow', 10000, () => openPanel('gps'), { reply: false, head: true }); }
     else say(t('voiceLost'), { urgent: true });
   });
   // Контрольний поворот пройдено: тихий «дзинь» завжди; плашка — коли позначку довелось підтягнути чи вона довго чекала

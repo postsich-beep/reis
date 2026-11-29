@@ -499,7 +499,7 @@ function addLayers() {
   });
   map.addLayer({ id: 'stops-major', type: 'circle', source: 'stops', minzoom: 5, maxzoom: 9.5, filter: ['all', ['>=', ['get', 'r'], 2], ['!=', ['get', 't'], 'c']], paint: stopPaint(2.2) });
   map.addLayer({ id: 'stops-all', type: 'circle', source: 'stops', minzoom: 9.5, filter: ['!=', ['get', 't'], 'c'], paint: stopPaint(2.6) });
-  // камери — значком камери (пропозиція Діми): здалеку дрібніше, зблизька — як справжній знак
+  // камери — значком камери (пропозиція водія): здалеку дрібніше, зблизька — як справжній знак
   const camSize = ['interpolate', ['linear'], ['zoom'], 7.5, 0.5, 10, 0.7, 13, 1.0, 16, 1.25];
   map.addLayer({ id: 'cams-ico', type: 'symbol', source: 'stops', minzoom: 7.5, filter: ['==', ['get', 't'], 'c'],
     layout: { 'icon-image': 'cam-ico', 'icon-size': camSize, 'icon-allow-overlap': true, 'icon-padding': 0 } });
@@ -576,7 +576,7 @@ function tuneLabels() {
   else if (map.getLayer('reis-house') && firstRoad) { try { map.moveLayer('reis-house', firstRoad); } catch (_) {} }
 }
 // Контрольні повороти рейсу: видно, коли GPS немає, або коли водій увімкнув їх у Лабораторії.
-// (1.1.36, Олексій: «був перехрестя і не було точки; навіть коли перехрестя пройдено, точка має лишатись, щоб я міг на неї повернутись;
+// (1.1.36, власник: «був перехрестя і не було точки; навіть коли перехрестя пройдено, точка має лишатись, щоб я міг на неї повернутись;
 // кожен поворот на маршруті») Показуємо ВСІ повороти рейсу, а не лише 12 найближчих попереду: пройдені лишаються (p: 1 — білі з обідком),
 // наступний — більший (n: 1). Дотик до будь-якого — позначка переходить на нього (cpAt → nav.jumpToCp).
 let cpKey = '';
@@ -673,7 +673,7 @@ export function setTilt(v, live = false) {
 // у нижній частині вільної карти — і дивиться строго вгору; рухається й повертається карта під нею.
 // Позицію між фіксами (раз на секунду) ведемо плавно кадр за кадром: і стрілку, і камеру — однією точкою,
 // тому стрілка не «гуляє» відносно центру, як було з окремою анімацією камери.
-export const ANCHOR = { frac: 0.79 };          // частка висоти вільної карти від її верху до стрілки (1.1.29: Діма — «на пару міліметрів нижче, більше простору попереду»; було 0,72; 1.1.32: Олексій — «ще трохи нижче», було 0,75)
+export const ANCHOR = { frac: 0.79 };          // частка висоти вільної карти від її верху до стрілки (1.1.29: водій — «на пару міліметрів нижче, більше простору попереду»; було 0,72; 1.1.32: власник — «ще трохи нижче», було 0,75)
 const cam = { cur: null, from: null, to: null, t0: 0, dur: 0, lastPosT: 0, brg: null, tBrg: 0, z: null, raf: 0, lastT: 0, drawT: 0, blendUntil: 0, pad: null, anc: null, ancT: 0,
   dd: null, rdT: 0, rdAt: 0, v: 0, idx: null, onR: false };
 export const camState = cam;
@@ -703,14 +703,14 @@ export function anchorPoint() {
   const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, cr = c.getBoundingClientRect(), now = Date.now();
   if (cam.anc && cam.anc.W === W && cam.anc.H === H && now - cam.ancT < 1000) return cam.anc;
   let top = 0, bot = H;
-  // (1.1.35, Діма: «коли відкрито два вікна, трикутник поїхав угору від „Рейсу“») Вікно на пів планшета — майже квадратне й невисоке:
+  // (1.1.35, водій: «коли відкрито два вікна, трикутник поїхав угору від „Рейсу“») Вікно на пів планшета — майже квадратне й невисоке:
   // рахуємо в ньому, як на покладеному набік екрані (стрілка одразу над плашкою, як він звик на весь екран), а не як на високому телефоні.
   const split = W >= 460 && H <= 660;
   if (W <= H && !split) {
     const tp = document.getElementById('top'), bt = document.getElementById('bottom');
     if (tp && !tp.hidden) top = Math.max(0, tp.getBoundingClientRect().bottom - cr.top);
     if (bt && !bt.hidden) bot = Math.min(H, bt.getBoundingClientRect().top - cr.top);
-    // (1.1.34) Без GPS стрілка стоїть на тій самій висоті, що й із GPS (Олексій: «в офлайні стрілка вища, ніж в онлайні»).
+    // (1.1.34) Без GPS стрілка стоїть на тій самій висоті, що й із GPS (власник: «в офлайні стрілка вища, ніж в онлайні»).
     // До 1.1.34 її піднімали над стовпчиком кнопок ±100 / «Поворот», але ці кнопки — праворуч, а стрілка — посередині: не заважають.
     if (bot - top < 160) { top = 0; bot = H; }
   } else {                                       // альбомна: плашки по боках, середина екрана вільна

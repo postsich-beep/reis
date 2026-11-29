@@ -5,8 +5,11 @@
 //   3. Кожна зовнішня адреса з коду є в політиці захисту сторінки (web/js/csp.js); посилання «назовні» — окремий список.
 //   4. У репозиторії немає схожого на секрети: закритих ключів PEM, ключів Claude (sk-ant-…), токенів GitHub (ghp_…) тощо.
 //      Відомий старий ключ android/keystore/reis.jks і пароль до нього — лише попередження (оболонка №11 переходить на новий).
-//   5. Слова й координати особистого рейсу — поки лише попередження (їх приберуть окремо). Самих слів тут немає —
-//      лише їхні відбитки SHA-256, щоб цей файл сам не носив особистого рейсу. Додаткові слова — файл зі шляхом у REIS_PRIVATE_WORDS.
+//   5. Слова й координати особистого рейсу власника — ПОМИЛКА (з 29.11, п. 50: їх прибрано з коду, перевірок і документів;
+//      у тестах і прикладах — нейтральні точки). Координата рахується лише парою «широта, довгота» поруч (два різні збіги в межах
+//      40 знаків): одне випадкове число на дорозі за кілометри від адреси — не адреса. Імена власника й водія — попередження
+//      (у коді, перевірках і документах — ролі «власник», «водій»). Самих слів тут немає — лише їхні відбитки SHA-256, щоб цей файл
+//      сам не носив особистого. Додаткові слова (помилка) — файл зі шляхом у REIS_PRIVATE_WORDS.
 // Код виходу 1 — є помилки; попередження вихід не псують.
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
@@ -91,22 +94,27 @@ for (const f of files) {
   if (/(?:store|key)Password\s*=\s*"[^"$]{4,}"/.test(s)) (f === 'android/app/build.gradle.kts' ? warn : err)(`${f}: пароль ключа підпису записано в коді${f === 'android/app/build.gradle.kts' ? ' (відомий старий)' : ''}`);
 }
 
-/* ---------- 5. слова особистого рейсу (поки попередження) ---------- */
+/* ---------- 5. слова особистого рейсу (помилка) й імена (попередження) ---------- */
 const H = s => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const PRIV = new Set(['5315803085815434', '20ee53c05b1dd0bd', 'e9725308c658b9fa', 'c7fa7df3498ed5ab', 'b7e7fb80bf61bd7c', '616df45f2dac0936', '4cc25ca766c7b740', '509fdd7db8681bf6',
   '5e0c3ce84a77991d', '8c0debb5479478cb', '497b0f9ed41f0fcf', 'f27af04c704bacdc', '255a8821e3573c1b', '863401c12b5bf97a', 'c6c5ce87ec658fc7', '2d1a03cd1a9ea02e', '2a81e171632181b9']);
-const LENS = new Set([5, 6, 7, 8, 10]);
+const NAMES = new Set(['102e5617f97aae90', '5ab1657684e43e15', '19c7b7a0b0063181', '3ebde12a6d38de23', 'ad70094c5cb0a4cc', '2aec0d3b8be529c5', 'e84d74ed9ee7608d', '756db1afea41ab6f',
+  '702aa655da6313f8', '95ff50dc1e6f253d', '2f5a4848dae943e7', 'e2eeff7865699d17', '055eed79cae9fb46', 'ac6ff6c496743f86', 'f3e7eb1a084b9c44', '9b3c677c5b39217f', '67b8e5fd81e7706e',
+  'eb4d4c7d460462a0', '746c759f70baa893']);
+const LENS = new Set([4, 5, 6, 7, 8, 9, 10]);
 if (process.env.REIS_PRIVATE_WORDS && existsSync(process.env.REIS_PRIVATE_WORDS)) for (const w of readFileSync(process.env.REIS_PRIVATE_WORDS, 'utf8').split(/\r?\n/)) { const x = w.trim().toLowerCase(); if (x) { PRIV.add(H(x)); LENS.add(x.length); } }
 const SKIP_PRIV = /^web\/data\/(places|stops|hazards)\.json$|^web\/vendor\/|^tests\/fixtures\/addr\//;     // звичайні дані OpenStreetMap
-const privHits = new Map();
+const COORD = /^\d{2}\.\d{4}$/;
 for (const f of files) {
   if (SKIP_PRIV.test(f) || KEYFILE.test(f)) continue;
   const s = textOf(f); if (s == null) continue;
-  let n = 0;
-  for (const m of s.toLowerCase().matchAll(/\d{2}\.\d{4}|[\p{L}]+/gu)) { const w = m[0]; if (LENS.has(w.length) && PRIV.has(H(w))) n++; }
-  if (n) privHits.set(f, n);
+  let n = 0, nm = 0; const co = [];
+  for (const m of s.toLowerCase().matchAll(/\d{2}\.\d{4}|[\p{L}]+/gu)) { const w = m[0]; if (!LENS.has(w.length)) continue; const h = H(w);
+    if (PRIV.has(h)) { if (COORD.test(w)) co.push([m.index, h]); else n++; } else if (NAMES.has(h)) nm++; }
+  n += co.filter(([i, h]) => co.some(([j, g]) => g !== h && Math.abs(j - i) <= 40)).length;   // координати — лише парою
+  if (n) err(`${f}: слова чи координати особистого рейсу — ${n} раз(и) (п. 50: у коді, перевірках і документах — нейтральні точки й назви)`);
+  if (nm) warn(`${f}: імена власника чи водія — ${nm} раз(и) (пишіть ролями: «власник», «водій»)`);
 }
-for (const [f, n] of privHits) warn(`${f}: слова чи координати особистого рейсу — ${n} раз(и) (пункт 50: замінити нейтральними)`);
 
 /* ---------- SECURITY.md ---------- */
 if (!existsSync(join(ROOT, 'SECURITY.md'))) err('немає SECURITY.md у корені (як повідомити про вразливість)');

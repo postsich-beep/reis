@@ -46,7 +46,7 @@ export function trailToggle(k, row) {
 }
 export async function trailAct(a) {
   if (a === 'spMy') { openPanel('myPasses'); return true; }
-  if (a === 'spDel') { const n = await safe.wipe(); toast(t(n ? 'spDelDoneSent' : 'spDelDone'), 'green', 6000); refresh('myPasses'); return true; }
+  if (a === 'spDel') { const n = await safe.wipe(); toast(t(n ? 'spDelDoneSent' : 'spDelDone'), 'green', 6000, undefined, { reply: true }); refresh('myPasses'); return true; }
   return false;
 }
 
@@ -120,8 +120,8 @@ export async function dataAct(a) {
   if (a === 'bkSave') {
     const r = await bk.saveToFile({ withJourneys: bkJr });
     lastSave = r;
-    if (!r) toast(t('bkSaveErr'), 'yellow', 6000);
-    else if (!P.isNative) toast(t('bkSaved', r.name), 'green', 6000);             // у застосунку — коли оболонка скаже, куди саме лягло
+    if (!r) toast(t('bkSaveErr'), 'yellow', 6000, undefined, { reply: true });                                 // (п. 16) відповідь на дотик і після await
+    else if (!P.isNative) toast(t('bkSaved', r.name), 'green', 6000, undefined, { reply: true });             // у застосунку — коли оболонка скаже, куди саме лягло
     refresh('backup');
     return true;
   }
@@ -161,10 +161,10 @@ definePanel('backup', {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const a = b.dataset.act;
       if (a === 'bkCheck') check(($('bkText') || {}).value || '');
-      else if (a === 'bkApply' && parsed && parsed.ok) { await bk.apply(parsed.data); toast(t('bkDone'), 'green', 4000); setTimeout(() => { if (!P.reloadUi()) location.reload(); }, 1200); }
+      else if (a === 'bkApply' && parsed && parsed.ok) { await bk.apply(parsed.data); toast(t('bkDone'), 'green', 4000, undefined, { reply: true }); setTimeout(() => { if (!P.reloadUi()) location.reload(); }, 1200); }
       else if (a === 'bkCopy') {
         const o = await bk.make({ withJourneys: bkJr }), txt = JSON.stringify(o);
-        try { await navigator.clipboard.writeText(txt); toast(t('bkCopied'), 'green', 8000); } catch (_) { const ta = $('bkText'); if (ta) { ta.value = txt; ta.select(); } }
+        try { await navigator.clipboard.writeText(txt); toast(t('bkCopied'), 'green', 8000, undefined, { reply: true }); } catch (_) { const ta = $('bkText'); if (ta) { ta.value = txt; ta.select(); } }
       } else dataAct(a);
     };
     body.onchange = e => {
@@ -201,6 +201,6 @@ export function initSecUi() {
   bus.on('native:saved', d => {
     if (!d || !/^reis-dani/.test(d.name || '')) return;
     if (d.error) return;                                                            // помилку вже показує ui_lab
-    toast(t(bk.oldAndroid() ? 'bkSavedOld' : 'bkSaved', d.path || d.name), 'green', 10000);
+    toast(t(bk.oldAndroid() ? 'bkSavedOld' : 'bkSaved', d.path || d.name), 'green', 10000, undefined, { reply: true });
   });
 }
