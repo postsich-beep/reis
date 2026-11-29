@@ -896,7 +896,7 @@ function pickHtml() {
   const tr = plan.trip;
   return `<div class="rp-zoom">${rpMarksBtn()}<button data-rp="zin" aria-label="${t('qZoomIn')}">+</button><button data-rp="zout" aria-label="${t('qZoomOut')}">−</button><button data-rp="fit" aria-label="${t('rpFit')}">${ICON.route}</button></div>
     <div class="rp-head"><button class="rp-pts" data-rp="pts" aria-label="${t('rpEditPts')}">${ptTag('a', 'rp-t')}<b>${esc(tr.a.label || '')}</b>${viasOf(tr).length ? `${ptTag('v', 'rp-t')}<b>${esc(viasOf(tr)[0].label || '')}${viasOf(tr).length > 1 ? ' +' + (viasOf(tr).length - 1) : ''}</b>` : ''}${ptTag('b', 'rp-t')}<b>${esc(tr.b.label || '')}</b>${plan.routes.length < 2 ? ` <span class="muted">· ${t('altOne')}</span>` : ''}</button><button class="rp-addv${viaArm ? ' on' : ''}" data-rp="via" aria-pressed="${viaArm}" aria-label="${t('rpAddViaFull')}">${ICON.plus}<span>${t('rpAddVia')}</span></button></div>
-    ${vehMiniHtml()}${pickWarnHtml()}${altCardsHtml(true).replace('class="alts ', 'class="alts rp-cards ')}
+    ${vehMiniHtml()}${rpInfoHtml(pickWarnHtml())}${altCardsHtml(true).replace('class="alts ', 'class="alts rp-cards ')}
     <div class="rp-btns"><button class="btn pri" data-rp="go">${ICON.go}${t('go')}</button><button class="btn" data-rp="save">${t('saveShort')}</button><button class="btn" data-rp="info">${t('details')}</button><button class="btn rp-x" data-rp="x" aria-label="${t('close')}">${ICON.x}</button></div>`;
 }
 // для фури проїзду не знайшлося — показуємо звичайний маршрут із червоним попередженням; старт/фініш перенесено на основну дорогу — тихо кажемо
@@ -913,6 +913,25 @@ function pickWarnHtml() {
   if (r && r.costing === 'auto' && !r.truckFail && plan.trip.free) return `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`;
   return r && r.truckFail ? `<div class="rp-warn red"><b>${t('truckFailTitle')}.</b> ${t('truckFailShort')}</div>` : softWarnHtml(r) || (r && r.snapped ? `<div class="rp-warn">${t('truckSnapped')}</div>` : '');
 }
+// (п. 13, 29.11) Попередження на шторці — на низькому екрані (до 720 px заввишки: планшет набік, телефон набік, S10) одним рядком,
+// коротко; дотик — розгорнути повністю (і назад). На високому телефоні видно все одразу. Розгорнуте лишається розгорнутим, поки шторка відкрита.
+let rpWarnOpen = false;
+function rpFold(html, short = '') {
+  const m = /^<div class="(rp-warn[^"]*)">([\s\S]*)<\/div>$/.exec(html || ''); if (!m) return html || '';
+  return `<button type="button" class="${m[1]} fold${rpWarnOpen ? ' open' : ''}" data-rp="warn" aria-expanded="${rpWarnOpen}">${short ? `<span class="rw-s">${short}</span>` : ''}<span class="rw-l">${m[2]}</span></button>`;
+}
+// (п. 14) Габарити фури з налаштувань — на шторці вибору й на картці рейсу: неправильний профіль видно ще до виїзду
+const n1 = v => (Math.round((+v || 0) * 10) / 10).toFixed(1).replace('.', ','), nT = v => { const x = Math.round((+v || 0) * 10) / 10; return Number.isInteger(x) ? String(x) : n1(x); };
+const truckProf = () => t('truckProf', n1(S.truck.height), nT(S.truck.weight));
+const truckProfHtml = () => S.vehicle === 'auto' || !S.truck ? '' : `<span class="rp-prof" aria-label="${esc(t('truckProfAria', truckProf()))}">${ICON.truck}<b>${truckProf()}</b></span>`;
+function rpInfoHtml(warn) {
+  const r = plan.routes[plan.sel] || (plan.trip && plan.trip.route), free = !!(r && r.costing === 'auto' && !r.truckFail && plan.trip && plan.trip.free);
+  const html = truckProfHtml() + rpFold(warn, free ? t('freeShort') : '');
+  return html ? `<div class="rp-info">${html}</div>` : '';
+}
+function rpWarnToggle(b) {
+  rpWarnOpen = !rpWarnOpen; b.classList.toggle('open', rpWarnOpen); b.setAttribute('aria-expanded', String(rpWarnOpen));
+}
 function pickShow() {
   if (!plan.trip || g.active) return pickHide();
   const box = $('routePick'); box.innerHTML = pickHtml(); box.hidden = false;
@@ -920,13 +939,19 @@ function pickShow() {
 }
 // Скільки лишити праворуч, щоб рейс не ховався під стовпчиком кнопок масштабу (він стоїть біля правого краю шторки)
 const zoomPad = box => { const z = box.querySelector('.rp-zoom'); return z ? window.innerWidth - z.getBoundingClientRect().left + 14 : 70; };
+// (п. 13) Скільки карти закриває шторка: унизу — її висота; праворуч колонкою (телефон чи планшет набік) — справа шторка разом зі
+// стовпчиком кнопок (zoomPad), а знизу нічого (нижня плашка на цей час схована чи під шторкою)
+function rpPads(box) {
+  const tp = $('top'), b = box.getBoundingClientRect(), side = window.innerWidth > window.innerHeight && b.left > window.innerWidth * 0.3;
+  return { top: (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom: side ? 30 : b.height + 34, right: side ? Math.max(zoomPad(box), window.innerWidth - b.left + 14) : zoomPad(box) };
+}
 // Увесь маршрут (обидва варіанти) цілком — у вільній частині карти над шторкою
 function pickFit() {
   const box = $('routePick'); if (box.hidden || !plan.trip) return;
-  const tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
-  fitRoutes(plan.routes.map(r => r.coords), top, bottom, zoomPad(box));
+  const p = rpPads(box);
+  fitRoutes(plan.routes.map(r => r.coords), p.top, p.bottom, p.right);
 }
-function pickHide() { viaArmSet(false); const box = $('routePick'); if (!box.hidden) { box.hidden = true; freeView(); } }
+function pickHide() { viaArmSet(false); rpWarnOpen = false; const box = $('routePick'); if (!box.hidden) { box.hidden = true; freeView(); } }
 // (1.1.32) «+ Через» на шторці маршруту: наступний дотик до карти — ще одна контрольна точка, маршрут одразу перебудовується тут же
 let viaArm = false;
 function viaArmSet(on) {
@@ -955,17 +980,17 @@ function rrHtml() {
   const warn = !sel ? '' : sel.r.truckFail ? `<div class="rp-warn red"><b>${t('truckFailTitle')}.</b> ${t('truckFailShort')}</div>` : sel.kind === 'free' ? `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>` : softWarnHtml(sel.r);
   return `<div class="rp-zoom"><button data-rp="zin" aria-label="${t('qZoomIn')}">+</button><button data-rp="zout" aria-label="${t('qZoomOut')}">−</button><button data-rp="fit" aria-label="${t('rpFit')}">${ICON.route}</button></div>
     <div class="rp-head">${ptTag('b', 'rp-t')}<b>${esc(tr.b.label || '')}</b> <span class="muted">· ${t(c.routes.length ? 'rrPickHint' : 'rrLoading')}</span></div>
-    ${warn}${c.routes.length ? rrCardsHtml(c) : `<div class="rr-wait">${t('rrLoading')}</div>`}${c.state === 'load' && c.routes.length ? `<div class="muted rr-more">${t('rrMore')}</div>` : ''}
+    ${rpFold(warn, sel && sel.kind === 'free' && !sel.r.truckFail ? t('freeShort') : '')}${c.routes.length ? rrCardsHtml(c) : `<div class="rr-wait">${t('rrLoading')}</div>`}${c.state === 'load' && c.routes.length ? `<div class="muted rr-more">${t('rrMore')}</div>` : ''}
     <div class="rp-btns rr-btns"><button class="btn pri" data-rrc="go" ${sel ? '' : 'disabled'}>${ICON.go}<span>${t('rrGo')}</span></button><button class="btn" data-rrc="x"><span>${t('rrKeep')}</span><i class="rr-sec" id="rrcSec"${c.until ? '' : ' hidden'}>${c.until ? Math.max(0, Math.ceil((c.until - Date.now()) / 1000)) : ''}</i></button></div>`;
 }
 function rrFit() {
   const box = $('routePick'), c = g.choice; if (box.hidden || !c || !c.routes.length) return;
-  const tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
-  fitRoutes(c.routes.map(x => x.r.coords), top, bottom, zoomPad(box));
+  const p = rpPads(box);
+  fitRoutes(c.routes.map(x => x.r.coords), p.top, p.bottom, p.right);
 }
 function rrRender() {
   const c = g.choice, box = $('routePick');
-  if (!c) { if (box.dataset.mode === 'rr') { clearInterval(rrTick); rrTick = 0; rrFitN = -1; box.hidden = true; delete box.dataset.mode; box.innerHTML = ''; mapM.pickRoutes(null); setFollow(true); } return; }
+  if (!c) { if (box.dataset.mode === 'rr') { clearInterval(rrTick); rrTick = 0; rrFitN = -1; rpWarnOpen = false; box.hidden = true; delete box.dataset.mode; box.innerHTML = ''; mapM.pickRoutes(null); setFollow(true); } return; }
   if (tsOpen()) tsHide(false);
   if (currentPanel()) closePanel();
   quickOpen(false); showPick(null); $('pick').hidden = true;
@@ -978,6 +1003,7 @@ function rrClick(e) {
   const b = e.target.closest('button'); if (!b || !g.choice) return;
   if (b.dataset.rp === 'zin' || b.dataset.rp === 'zout') { zoomBy(b.dataset.rp === 'zin' ? 1 : -1); return; }
   if (b.dataset.rp === 'fit') { rrFit(); return; }
+  if (b.dataset.rp === 'warn') { rpWarnToggle(b); requestAnimationFrame(rrFit); return; }
   if (b.dataset.rrv != null) { selectChoice(+b.dataset.rrv); return; }
   if (b.dataset.rrc === 'go') { if (confirmChoice()) toast(t('rrNewToast'), 'green', 5000); return; }
   if (b.dataset.rrc === 'x') cancelChoice('no');
@@ -1197,9 +1223,9 @@ function tsRender() { if (!tsOpen()) return; const box = $('routePick'), f = doc
 // залишок маршруту — від машини до кінця — цілком у вільній частині карти
 function tsFit() {
   if (!tsOpen() || !g.idx) return;
-  const box = $('routePick'), tp = $('top'), top = (tp.hidden ? 0 : tp.getBoundingClientRect().bottom) + 24, bottom = box.getBoundingClientRect().height + 34;
+  const box = $('routePick'), p = rpPads(box);
   const cs = g.idx.slice(Math.max(0, pos.rd || 0), g.idx.total).map(c => [c[1], c[0]]);
-  if (cs.length >= 2) fitRoutes([cs], top, bottom, zoomPad(box));
+  if (cs.length >= 2) fitRoutes([cs], p.top, p.bottom, p.right);
 }
 function tsHide(follow = true) {
   const box = $('routePick'); if (box.dataset.mode !== 'trip') return;
@@ -1240,6 +1266,7 @@ function pickClick(e) {
   if (k === 'marks') { rpMarksToggle(b); return; }
   if (k === 'zin' || k === 'zout') { zoomBy(k === 'zin' ? 1 : -1); return; }
   if (k === 'fit') { pickFit(); return; }
+  if (k === 'warn') { rpWarnToggle(b); requestAnimationFrame(pickFit); return; }
   if (k === 'via') { viaArmSet(!viaArm); return; }
   if (k === 'pts') { viaArmSet(false); ptsOpen(null); return; }                // змінити точки: плашка точок на карті, далі «Маршрут»
   viaArmSet(false);
@@ -1270,7 +1297,7 @@ function planSumHtml() {
     : r.truckFail ? `<div class="card" style="margin-top:8px;border:2px solid var(--red)"><div style="font-weight:700;color:var(--red)">${t('truckFailTitle')}</div><div class="muted" style="margin-top:4px">${t('truckFailText')}</div></div>`
     : r.costing === 'auto' ? (S.vehicle === 'auto' ? '' : `<div class="card softcard"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`)
     : softWarnHtml(r, 'card softcard') || (r.snapped ? `<div class="muted" style="margin-top:8px">${t('truckSnapped')}</div>` : '');
-  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${summaryHtml(tr)}${offlineHtml()}</div>${warn}
+  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${S.vehicle === 'auto' ? '' : `<div class="tprof">${ICON.truck}<span>${t('truckProfLine', truckProf())}</span></div>`}${summaryHtml(tr)}${offlineHtml()}</div>${warn}
     <div class="btns"><button class="btn dark" data-act="go">${ICON.go}${t('go')}</button><button class="btn" data-act="save">${t('saveLater')}</button></div>
     <div class="gm-cmp"><button class="btn sm" data-act="gmaps">${t('gmCompare')}</button><span class="muted">${t('gmCompareHint')}</span></div>
     ${truckHtml(r, 0, d => Date.now() + d / Math.max(1, r.dist) * r.time * 1000)}`;
