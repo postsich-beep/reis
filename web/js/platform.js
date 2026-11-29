@@ -29,6 +29,8 @@ window.__reis = (type, d) => {
 /* ---------- геолокація ---------- */
 let watchId = null;
 export function startLocation() {
+  // (п. 17) Місце питаємо лише після згоди водія на екрані першого запуску («Дозволити»); «Не зараз» — не питаємо, доки не торкнеться плашки
+  if (!S.onboarded || S.locLater) { log('info', 'місце не питаємо: водій ще не дозволив'); return; }
   if (N) { try { N.startTracking(); } catch (e) { log('err', 'startTracking ' + e); } return; }
   if (!navigator.geolocation || watchId != null) return;
   watchId = navigator.geolocation.watchPosition(p => {

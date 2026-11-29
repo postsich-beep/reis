@@ -13,7 +13,8 @@ import { sdb, TYPES, SHOWER_COLOR } from './stopsdb.js';
 import * as showers from './showers.js';
 import { routeCats, hazardsAlong, hazardText, indexOf } from './roads.js';
 import * as rough from './rough.js';
-import { vp, onMap as vpOnMap } from './vplaces.js';
+import { vp, onMap as vpOnMap, level as vpLevel } from './vplaces.js';
+import { t } from './i18n.js';
 import { reps, REP_SVG, shown as repShown, repStamp } from './reports.js';
 import * as P from './platform.js';
 import { shownPts, recording as jrLive, segments as jrSegments, geojson as jrGeo, SPEED_COLORS } from './journey.js';
@@ -172,15 +173,20 @@ export function screenToGeo(x, y) { if (!map) return null; const p = map.unproje
 const VP_ICON = { food: '<svg viewBox="0 0 32 32"><path d="M6 14a10 7 0 0 1 20 0z" fill="#f5a524"/><circle cx="12" cy="10" r=".9" fill="#fff6d6"/><circle cx="17" cy="8.6" r=".9" fill="#fff6d6"/><circle cx="20.5" cy="11" r=".9" fill="#fff6d6"/><path d="M5.5 15.6q2.6 1.8 5.2 0t5.3 0 5.3 0 5.2 0" stroke="#3fae49" stroke-width="2.2" fill="none" stroke-linecap="round"/><rect x="6" y="17.4" width="20" height="3.6" rx="1.8" fill="#7a2e12"/><path d="M6.5 22.4h19a1.5 1.5 0 0 1-1.6 3.1H8.1a1.5 1.5 0 0 1-1.6-3.1z" fill="#f5a524"/></svg>' };
 VP_ICON.complex = VP_ICON.park = '<svg viewBox="0 0 32 32"><rect x="5" y="5" width="22" height="22" rx="5" fill="#1f6feb"/><path d="M12.5 22.5V9.5h5a4 4 0 0 1 0 8h-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const VP_STAR = '<i class="vpm-star"><svg viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .7-4.5 4.1 1.2 5.9L12 16.5l-5.3 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="#fff"/></svg></i>';
+// (п. 59) перевірено дистанційно — не зірка, а «галочка» на сірому: зірки лише там, де ми були; лише реклама — без значка (на карті реклами немає)
+const VP_REMOTE = '<i class="vpm-star vpm-remote"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4L18 8" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>';
 export function drawVerified() {
   if (!map) return;
   const on = S.mapVerified !== false, keep = new Set();
   if (on) for (const p of vp.list) {
     if (!vpOnMap(p)) continue;
     keep.add(p.id);
-    if (vpMarks.has(p.id)) { vpMarks.get(p.id).setLngLat([p.lon, p.lat]); continue; }
+    const lv = vpLevel(p) || 'none';
+    if (vpMarks.has(p.id) && vpMarks.get(p.id).getElement().dataset.lv === lv) { vpMarks.get(p.id).setLngLat([p.lon, p.lat]); continue; }
+    if (vpMarks.has(p.id)) { vpMarks.get(p.id).remove(); vpMarks.delete(p.id); }
     const el = document.createElement('button');
-    el.className = 'vpm'; el.innerHTML = (VP_ICON[p.kind] || VP_ICON.food) + VP_STAR; el.setAttribute('aria-label', p.name);
+    el.className = 'vpm vpm-' + lv; el.dataset.lv = lv; el.innerHTML = (VP_ICON[p.kind] || VP_ICON.food) + (lv === 'visit' ? VP_STAR : lv === 'remote' ? VP_REMOTE : '');
+    el.setAttribute('aria-label', p.name + (lv === 'remote' ? ' — ' + t('vpRemoteShort') : ''));
     el.addEventListener('click', e => { if (tapHook) return; e.stopPropagation(); bus.emit('vpTap', p.id); });
     vpMarks.set(p.id, new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lon, p.lat]).addTo(map));
   }
