@@ -453,6 +453,16 @@ body[data-theme="night"]{
 .arch .item .arch-del{width:46px;padding:0;color:var(--ink-2)}
 .arch .item .arch-del svg{width:20px;height:20px}
 .arch-empty{display:flex;flex-direction:column;align-items:center;gap:12px;margin:34px 16px;text-align:center;color:var(--ink-2);font-size:15px;line-height:1.4}
+/* (1.1.40) «Мої проїзди», згода «Безпечний шлях», перенесення даних */
+.sp-trip .grow{min-width:0}
+.sp-raw{margin-top:6px}
+.sp-raw summary{cursor:pointer;font-weight:600;padding:4px 0}
+.sp-pre{max-height:38vh;overflow:auto;margin:6px 0 0;padding:8px;border-radius:10px;background:var(--panel);font:12px/1.45 ui-monospace,monospace;white-space:pre;color:var(--ink);user-select:text;-webkit-user-select:text}
+.sp-ask p{margin:0 0 12px;line-height:1.45}
+.sp-ask p:last-child{margin-bottom:0}
+.sp-hz{margin-top:2px}
+.bk-text{width:100%;min-height:96px;font:13px/1.35 ui-monospace,monospace;resize:vertical}
+.bk-file{position:relative;cursor:pointer}
 .arch-empty svg{width:44px;height:44px;opacity:.55}
 .pt-two{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:-2px 0 10px}
 .pt-two button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 8px;border-radius:12px;border:2px solid transparent;background:var(--panel-2);color:var(--ink);font:600 14px/1.15 var(--f-ui);min-width:0}

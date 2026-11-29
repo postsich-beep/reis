@@ -94,7 +94,7 @@ async function fillRaw(body) {
   for (const pre of body.querySelectorAll('[data-sppre]')) {
     const tr = safe.sp.trips.find(x => x.id === pre.dataset.sppre); if (!tr) continue;
     const pl = await safe.payload(tr);
-    pre.textContent = JSON.stringify({ k: 'sp', l: pl }, null, 1);
+    pre.textContent = '{"k":"sp","l":[\n' + pl.map(x => ' ' + JSON.stringify(x)).join(',\n') + '\n]}';       // по рядку на проїзд
   }
 }
 definePanel('myPasses', {
@@ -141,7 +141,7 @@ function backupHtml() {
     ${fileOk() ? `<div class="btns"><label class="btn bk-file">${t('bkFile')}<input id="bkFile" type="file" accept=".json,application/json,text/plain" hidden></label></div>` : `<div class="muted" style="margin:0 2px 8px">${t('bkNoFile')}</div>`}
     <div class="form"><label class="full">${t('bkPaste')}<textarea id="bkText" class="inp bk-text" rows="4" autocomplete="off" spellcheck="false"></textarea></label></div>
     <div class="btns"><button class="btn" data-act="bkCheck">${t('bkCheck')}</button></div>
-    <div id="bkRes">${parsed ? parsed.ok ? `<div class="card bk-sum">${esc(t('bkSum', s.made.slice(0, 10), sum))}<div class="btns"><button class="btn pri wide" data-act="bkApply">${t('bkApply')}</button></div></div>` : `<div class="muted" style="color:var(--red)">${t('bkErr_' + parsed.err)}</div>` : ''}</div>`;
+    <div id="bkRes">${parsed ? parsed.ok ? `<div class="card bk-sum">${esc(t('bkSum', s.made.slice(0, 10).split('-').reverse().join('.'), sum))}<div class="btns"><button class="btn pri wide" data-act="bkApply">${t('bkApply')}</button></div></div>` : `<div class="muted" style="color:var(--red)">${t('bkErr_' + parsed.err)}</div>` : ''}</div>`;
 }
 function check(text) {
   parsed = bk.parse(text);
