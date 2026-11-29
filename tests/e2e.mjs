@@ -7788,6 +7788,84 @@ if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   ok(`[${T}] прохід 56 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`прохід 56 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ знімки вигляду «до / після» (лише на прохання: LOOK=1 ONLY=look node tests/e2e.mjs --shots тека) ============ */
+// (п. 21) Правка вигляду без зміни поведінки (шкала розмірів і кольорів): ті самі екрани в тих самих станах на трьох розмірах —
+// знімок <екран>-<стан>.png і обчислені стилі кожного видимого елемента <екран>-<стан>.css.json. Час на сторінці стоїть
+// (setFixedTime), анімації й переходи вимкнено, повідомлення прибрано (крім стану «без GPS») — щоб два прогони збігались до пікселя.
+// Порівняти теки «до» й «після»: python3 tools/look_diff.py <до> <після> [<звіт>] (Pillow, numpy).
+if (process.env.LOOK && run('look')) for (const sc of [{ n: 'x393', w: 393, h: 800, title: 'телефон 393×800' }, { n: 'S10', w: 360, h: 670, title: 'S10 360×670' }, { n: 'tab', w: 1000, h: 540, dpr: 1, title: 'планшет набік 1000×540' }]
+  .filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr, googleDefault: true, before: pg => pg.clock.setFixedTime(new Date('2026-11-29T10:00:00+02:00')) });
+  await page.addStyleTag({ content: '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important}' });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const PROPS = ['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-overflow', 'white-space', 'text-shadow',
+    'color', 'background-color', 'background-image', 'opacity', 'visibility', 'box-shadow', 'filter', 'transform', 'z-index', 'overflow-x', 'overflow-y', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+    'align-items', 'justify-content', 'row-gap', 'column-gap', 'grid-template-columns', 'grid-template-rows', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+    'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-style', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'outline-style', 'outline-width', 'outline-color',
+    '-webkit-line-clamp', 'fill', 'stroke', 'stroke-width', 'cursor', 'pointer-events', 'content'];
+  const snap = async (name, keepToasts) => {
+    if (!keepToasts) await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+    await sleep(450);
+    await shot(page, `${sc.n}-${name}`);
+    if (!SHOTS) return;
+    const css = await app(page, props => {
+      const out = {}, path = el => { const a = []; for (let e = el; e && e !== document.body; e = e.parentElement) { let i = 0, s = e; while ((s = s.previousElementSibling)) i++; a.push(e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + ':' + i); } return a.reverse().join('>'); };
+      const take = (cs, svg) => { const o = {}; for (const p of svg ? ['fill', 'stroke', 'stroke-width', 'opacity', 'color', 'display', 'visibility'] : props) o[p] = cs.getPropertyValue(p); return o; };
+      for (const el of document.querySelectorAll('body *')) {
+        if (!el.getClientRects().length) continue;                                     // не показано (сховано саме або предок)
+        const r = el.getBoundingClientRect(), svg = el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg', k = path(el);
+        out[k] = { ...take(getComputedStyle(el), svg), _box: [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10).join(',') };
+        if (!svg) for (const ps of ['::before', '::after']) { const c = getComputedStyle(el, ps); if (c.content && c.content !== 'none' && c.content !== 'normal') out[k + ps] = take(c, false); }
+      }
+      return out;
+    }, PROPS);
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(SHOTS, `${sc.n}-${name}.css.json`), JSON.stringify(css));
+  };
+  const A0 = coords[0], p1 = coords[120];
+  await emitN('loc', { prov: 'gps', lat: A0[0], lon: A0[1], acc: 5, spd: 0, brg: 270, t: Date.now() }); await sleep(900);
+  await snap('01-main');
+  // пошук
+  await page.click('#srBar'); await sleep(300);
+  await page.fill('#srIn', 'садова'); await page.waitForFunction(() => document.querySelectorAll('#srBody [data-sri]').length >= 2 && !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {});
+  await snap('02-search');
+  await app(page, () => window.__reisBack()); await sleep(300);
+  // форма «Рейс» і вибір маршруту
+  await page.click('#tabs button[data-panel="trip"]');
+  await page.fill('#in_a', 'Харків'); await page.waitForSelector('#sg_a button', { timeout: 5000 }); await page.click('#sg_a button');
+  await page.fill('#in_b', 'Полтава'); await page.waitForSelector('#sg_b button', { timeout: 5000 }); await page.click('#sg_b button');
+  await snap('03-trip-form');
+  await page.click('[data-act="build"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(900);
+  await snap('04-pick');
+  await page.click('#routePick [data-rp="go"]'); await sleep(900);
+  await emitN('loc', { prov: 'gps', lat: p1[0], lon: p1[1], acc: 5, spd: 22, brg: 270, t: Date.now() }); await sleep(900);
+  await snap('05-drive');
+  await page.click('#tabs button[data-panel="trip"]'); await page.waitForSelector('#routePick[data-mode="trip"]'); await sleep(400);
+  await snap('06-trip-sheet');
+  await page.click('#routePick [data-ts="stay"]'); await sleep(200);
+  await page.click('#bQuick'); await sleep(300); await snap('07-quick'); await page.click('#quick [data-q="close"]');
+  await app(page, async () => { const f = window.__app.feed; await f.pollAir(); await f.pollTelegram(true); }); await sleep(500);
+  await page.click('#tabs button[data-panel="feed"]'); await page.waitForSelector('#panelBody .ev-air'); await snap('08-feed'); await page.click('#panelOk');
+  await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips'); await snap('09-places'); await page.click('#panelOk');
+  await page.click('#bQuick'); await page.click('#quick [data-q="settings"]'); await page.waitForSelector('#panelBody .app-logo'); await snap('10-settings'); await page.click('#panelOk');
+  await page.click('#spdGps'); await snap('11-gps'); await page.click('#panelOk');
+  await page.click('#tabRep'); await snap('12-marks'); await page.click('#repSheet [data-rep="x"]');
+  await page.click('#bQuick'); await page.click('#quick [data-q="cal"]'); await page.waitForSelector('#calib:not([hidden])'); await snap('13-calib');
+  await page.click('#calib [data-cb="x"]'); await sleep(250);
+  // без GPS: ±100, «Поворот», повідомлення «GPS втрачено»
+  await app(page, () => window.__app.nav.nudge(0)); await sleep(900);
+  await snap('14-nogps', true);
+  // ніч
+  await app(page, () => { window.__app.S.theme = 'night'; window.__app.map.applyTheme(); }); await sleep(300);
+  await snap('15-night-drive');
+  await page.click('#bQuick'); await sleep(300); await snap('16-night-quick'); await page.click('#quick [data-q="close"]');
+  await page.click('#tabs button[data-panel="feed"]'); await page.waitForSelector('#panelBody .ev-air'); await snap('17-night-feed'); await page.click('#panelOk');
+  await page.click('#tabs button[data-panel="trip"]'); await page.waitForSelector('#routePick[data-mode="trip"]'); await snap('18-night-trip-sheet'); await page.click('#routePick [data-ts="stay"]');
+  await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips'); await snap('19-night-places'); await page.click('#panelOk');
+  ok(`знімки вигляду, ${sc.title}: 19 станів без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`знімки вигляду (${sc.n}) дійшли до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
