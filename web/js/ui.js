@@ -21,6 +21,7 @@ import { off, offlineActive } from './offline.js';
 import { autoOn as addrAutoOn, waitsWifi as addrWaitsWifi } from './addr.js';
 import { sdb, TYPES, F, nearbyRows, alongRoute, brandOf } from './stopsdb.js';
 import * as places from './places.js';
+import * as searchCtx from './searchctx.js';
 import { exportGpx, track, trackKm } from './track.js';
 import { jvIsOpen, jvClose } from './ui_journey.js';
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation } from './vplaces.js';
@@ -243,7 +244,8 @@ function railState() {
   const qb = $('bQuick');
   // (1.1.28) звук має власну кнопку під типом карти — на кнопці швидких налаштувань лишився тільки знак запису треку
   qb.innerHTML = ICON.quick + (S.rec ? '<i class="q-badge rec"></i>' : '');
-  const sbar = $('srBar'); if (!sbar.dataset.k) { sbar.dataset.k = '1'; sbar.innerHTML = ICON.search + `<span>${t('srBar')}</span>`; $('bSearch').innerHTML = ICON.search; $('bSearch').setAttribute('aria-label', t('srBtn')); }
+  // (1.1.40) праворуч на плашці — мікрофон: одне касання відкриває пошук і одразу слухає
+  const sbar = $('srBar'); if (!sbar.dataset.k) { sbar.dataset.k = '1'; sbar.innerHTML = ICON.search + `<span>${t('srBar')}</span>` + (P.canListen() ? `<i class="sb-mic" role="button" aria-label="${t('srMicAria')}">${ICON.mic}</i>` : ''); sbar.classList.toggle('has-mic', P.canListen()); $('bSearch').innerHTML = ICON.search; $('bSearch').setAttribute('aria-label', t('srBtn')); }
   const sb = $('bSnd'), on = !!S.voice;
   if (sb.dataset.on !== String(on)) { sb.dataset.on = String(on); sb.innerHTML = on ? ICON.vol : ICON.mute; sb.classList.toggle('off', !on);
     sb.setAttribute('aria-pressed', String(on)); sb.setAttribute('aria-label', t(on ? 'sndBtnOn' : 'sndBtnOff')); }
@@ -1288,14 +1290,15 @@ const ADDR = /\d|вул|просп|пров|пл\.|бульв|шосе|ул\.|у
 async function findPlaces(q) {
   await places.load();
   // (1.1.30) міста — від більшого до меншого, решта — від найближчого (rankPlaces)
-  const mc = mapM.map && mapM.map.getCenter ? mapM.map.getCenter() : null, ref = pos.lat != null ? pos : mc ? { lat: mc.lat, lon: mc.lng } : null;
+  // (1.1.40) «найближчого» — до того, де людина (якір: GPS, останнє місце, домашній район), а не до середини карти
+  const ref = searchCtx.anchor(), opt = { home: searchCtx.homeArea(), hist: searchCtx.histList() };
   const local = places.search(q, 8);
-  if (local.length >= 5 && !ADDR.test(q)) return rankPlaces(local, q, ref);
-  if (q.length < 3 || !P.online()) return rankPlaces(local, q, ref);
+  if (local.length >= 5 && !ADDR.test(q)) return rankPlaces(local, q, ref, opt);
+  if (q.length < 3 || !P.online()) return rankPlaces(local, q, ref, opt);
   let remote = [];
-  try { remote = await geocode(q, ref); } catch (e) { log('warn', 'пошук: ' + e.message); }
+  try { remote = await geocode(q, ref, { box: !!ref && local.every(l => l.m !== 3), addr: ADDR.test(q) }); } catch (e) { log('warn', 'пошук: ' + e.message); }
   const near = (a, b) => Math.abs(a.lat - b.lat) < 0.02 && Math.abs(a.lon - b.lon) < 0.03;
-  return rankPlaces(local.concat(remote.filter(r => !local.some(l => near(l, r)))), q, ref).slice(0, 9);
+  return rankPlaces(local.concat(remote.filter(r => !local.some(l => near(l, r)))), q, ref, opt).slice(0, 9);
 }
 // (1.1.29) «Їхати сюди» з пошуку: старт — моє місце, фініш — знайдене місце; рейс одразу прокладається (з вибором варіанта й виду рейсу)
 export function routeTo(p) {
