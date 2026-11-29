@@ -29,23 +29,43 @@ export function pointIn(s) {
   return null;
 }
 
+// у посиланні: точна шпилька Google Maps (!3d…!4d…), параметр q / query / destination / ll, geo:широта,довгота, середина карти /@…
+const N = '(-?\\d{1,3}(?:\\.\\d+)?)', LL = new RegExp('^\\s*' + N + '\\s*,\\s*\\+?' + N);
+export function pointInUrl(u) {
+  u = String(u || ''); if (!u) return null;
+  const d = dec(u), pt = m => m && ok(+m[1], +m[2]) ? { lat: +m[1], lon: +m[2] } : null;
+  let r = pt(new RegExp('!3d' + N + '!4d' + N).exec(d)); if (r) return r;
+  const qi = u.indexOf('?');
+  if (qi >= 0) for (const kv of u.slice(qi + 1).split('#')[0].split('&')) {
+    const [k, v = ''] = kv.split('=');
+    if (/^(q|query|destination|daddr|ll|center)$/i.test(k) && (r = pt(LL.exec(dec(v))) || pointIn(dec(v)))) return r;
+  }
+  if (/^geo:/i.test(u) && (r = pt(new RegExp('^geo:\\s*' + N + '\\s*,\\s*' + N, 'i').exec(d)))) return r;
+  return pt(new RegExp('/@' + N + ',' + N).exec(d)) || pointIn(d);
+}
+
+const ADR = /(^|[\s,(«"])(вул|вулиця|просп|проспект|пров|провулок|пл|площа|бульв|бульвар|шосе|узвіз|ул|улица|м|с|смт|село|селище|місто|обл|область|район|р-н|траса)(\.|\s|,|$)/i;
+// «Розвантаження: вулиця Хрещатик 22» → «вулиця Хрещатик 22» (підпис перед двокрапкою — не адреса; «до 18:00» не чіпаємо)
+const noLead = x => { const c = x.indexOf(':'); return c > 0 && c < 40 && !/\d\s*$/.test(x.slice(0, c)) && x.slice(c + 1).trim().length >= 5 ? x.slice(c + 1).trim() : x; };
+
 /** Що показати: { lat, lon, label, sub } — точку; { q } — пошук; null — нічого корисного. */
 export function plan(d) {
   if (!d || typeof d !== 'object') return null;
   const text = String(d.text || '').slice(0, 500), url = String(d.url || '');
   let p = d.lat != null && d.lon != null && ok(+d.lat, +d.lon) ? { lat: +d.lat, lon: +d.lon } : null;
-  if (!p) p = pointIn(text) || pointIn(dec(url)) || pointIn(dec(d.full || ''));
+  if (!p) p = pointIn(text) || pointInUrl(url) || pointInUrl(d.full);
   // рядки тексту без посилань і самих координат: перший — назва місця (Google Maps: «Назва\nадреса\nпосилання»), другий — адреса
   const G = re => new RegExp(re.source, 'gi');
   const lines = text.split('\n').map(x => x.replace(URLS, ' ').replace(G(PLAIN), ' ').replace(G(DMS), ' ').replace(/\s+/g, ' ')
-    .replace(/^[\s,;:·—–-]+|[\s,;:·—–-]+$/g, '').trim()).filter(x => x.length > 1);
+    .replace(/^[\s,;:·—–-]+|[\s,;:·—–-]+$/g, '').trim()).map(noLead).filter(x => x.length > 1);
   if (p) {
     const label = (lines[0] || t('shareLabel')).slice(0, 80);
     const sub = lines.length > 1 ? lines[1].slice(0, 120) : `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
     return { lat: p.lat, lon: p.lon, label, sub };
   }
-  // без координат — у пошук: адреса з повідомлення (назва й адреса двома рядками — беремо обидва)
-  const q = lines.slice(0, 2).join(', ').slice(0, 120);
+  // без координат — у пошук: рядки, схожі на адресу («вул.», «с.», «м.», «область»…), інакше перші два (назва й адреса)
+  const adr = lines.filter(x => ADR.test(x));
+  const q = (adr.length ? adr : lines).slice(0, 2).join(', ').slice(0, 120);
   return q ? { q } : null;
 }
 

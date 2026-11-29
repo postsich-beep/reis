@@ -82,7 +82,7 @@ open class Bridge(protected val act: MainActivity) {
         .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MANUFACTURER + " " + Build.MODEL)
         .put("repo", BuildConfig.UPDATE_REPO).put("nativeRev", BuildConfig.NATIVE_REV).put("inst", canInstall).put("voices", 1)
         .put("store", if (BuildConfig.SELF_UPDATE) "github" else "play").put("bt", ModLink.supported(act)).put("share", true)
-        .put("urgent", true).put("sig", WebSig.state(act)).put("files", true).toString()
+        .put("urgent", true).put("alertVol", true).put("sig", WebSig.state(act)).put("files", true).toString()
 
     @JavascriptInterface
     fun ready() { act.onJsReady() }
@@ -296,6 +296,39 @@ open class Bridge(protected val act: MainActivity) {
             val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
             vb.vibrate(VibrationEffect.createWaveform(pat, -1), attrs)
         } catch (_: Exception) {}
+    }
+
+    /* ---------- (оболонка №11, п. 56) гучність телефона на час важливого попередження — так її кличе веб-частина (hzwarn.js):
+       ReisNative.alertVolume(1…3) — ступінь (5 км, 1 км, 100 м): звук мультимедіа (ним ідуть і сигнал WebView, і голос підказок)
+       не нижче 50 % · 65 % · 80 %; голосніше, ніж уже стоїть, не робимо тихіше. alertVolume(0) — повернути, як було (якщо водій
+       сам за цей час не міняв гучність). Забули повернути — повертаємо самі за 3 хв. */
+    private var musicSaved = -1
+    private var musicSet = -1
+    private val musicBack = Runnable { setAlertVolume(0) }
+
+    @JavascriptInterface
+    fun alertVolume(level: Int) { main.post { setAlertVolume(level) } }
+
+    private fun setAlertVolume(level: Int) {
+        val am = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val s = AudioManager.STREAM_MUSIC
+        try {
+            if (level <= 0) {
+                main.removeCallbacks(musicBack)
+                if (musicSaved >= 0 && am.getStreamVolume(s) == musicSet) am.setStreamVolume(s, musicSaved, 0)
+                musicSaved = -1; musicSet = -1
+                return
+            }
+            val max = am.getStreamMaxVolume(s)
+            val want = Math.ceil(max * when (level) { 1 -> 0.5; 2 -> 0.65; else -> 0.8 }).toInt().coerceIn(1, max)
+            val cur = am.getStreamVolume(s)
+            if (cur < want) {
+                if (musicSaved < 0) musicSaved = cur
+                am.setStreamVolume(s, want, 0)
+                musicSet = want
+            }
+            main.removeCallbacks(musicBack); main.postDelayed(musicBack, 180_000)
+        } catch (e: Exception) { Log.w("Reis", "alertVolume", e) }
     }
 
     private fun restoreVolume() {
