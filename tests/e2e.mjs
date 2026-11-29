@@ -151,8 +151,9 @@ const NTFY = { msgs: [], posts: 0, fail: false, gets: 0 };
 const { webcrypto: WC, createHash: sha } = await import('node:crypto');
 const enc8 = new TextEncoder(), dec8 = new TextDecoder();
 async function grpKeys(code) {
-  const c = code.normalize('NFKC').toLowerCase().replace(/\s+/g, ''), topic = 'reis2' + sha('sha256').update('reis.topic.v2:' + c).digest('hex').slice(0, 32);
-  const base = await WC.subtle.importKey('raw', enc8.encode(c), 'PBKDF2', false, ['deriveKey']);
+  const c = code.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  const base = await WC.subtle.importKey('raw', enc8.encode(c), 'PBKDF2', false, ['deriveKey', 'deriveBits']);
+  const topic = 'reis2' + Buffer.from(await WC.subtle.deriveBits({ name: 'PBKDF2', salt: enc8.encode('reis.topic.v2'), iterations: 150000, hash: 'SHA-256' }, base, 128)).toString('hex');
   const key = await WC.subtle.deriveKey({ name: 'PBKDF2', salt: enc8.encode('reis.rep.key.v2'), iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   return { topic, key };
 }

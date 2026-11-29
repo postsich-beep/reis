@@ -141,6 +141,7 @@ export function onMsg(r, at, me) {
   let x = byId(r.id), changed = false;
   if (k === 'ok' && who === me) return false;                                        // своє ж «Так», що повернулось із каналу
   if (!x) { x = add(r, own, at); if (!x) return false; changed = true; }
+  if (k === 'ok') { x.ok = x.ok || {}; if (x.ok[who]) return changed; x.ok[who] = at; }      // одне «Так» від телефона на позначку (і повтор того самого не продовжує)
   if (k === 'ok' && who !== x.dev && at > x.at && at - x.born < REP_MAX_LIFE) {
     x.at = at; x.conf = (x.conf || 0) + 1;
     for (const d of Object.keys(x.no)) if (x.no[d] < at) delete x.no[d];          // новіше «Так» сильніше за давнє «Немає»

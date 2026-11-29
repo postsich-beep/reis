@@ -1,12 +1,13 @@
 // (1.1.40) Закритий канал групи: шифрування й псевдоніми (WebCrypto, без сторонніх бібліотек).
-//   • «Код групи» (S.repKey) знають лише свої телефони. З нього виходять ім'я каналу на ntfy.sh (SHA-256) і ключ AES-GCM
-//     (PBKDF2, 150 000 кроків — підібрати код перебором дорого). Хто не знає коду, не прочитає й не підробить повідомлення.
+//   • «Код групи» (S.repKey) знають лише свої телефони. З нього виходять ім'я каналу на ntfy.sh і ключ AES-GCM — обидва
+//     через PBKDF2-SHA-256 (150 000 кроків, різні «солі»): навіть власник сервера ntfy, що бачить імена каналів, не підбере
+//     короткий код швидким перебором SHA-256. Хто не знає коду, не прочитає й не підробить повідомлення.
 //   • Замість постійного номера телефона в повідомленні — псевдонім на кожну позначку: HMAC(секрет телефона, id позначки).
 //     Той самий телефон на тій самій позначці — той самий псевдонім (один голос), різні позначки одного телефона не звʼязати.
 //   • Секрет телефона (32 випадкові байти) лежить лише в цьому телефоні («reis.sec»), у файл перенесення даних не йде.
 const enc = new TextEncoder(), dec = new TextDecoder();
 export const CODE_MIN = 8;
-const SEC_LS = 'reis.sec', TOPIC_SALT = 'reis.topic.v2:', KEY_SALT = 'reis.rep.key.v2', KDF_ITER = 150000;
+const SEC_LS = 'reis.sec', TOPIC_SALT = 'reis.topic.v2', KEY_SALT = 'reis.rep.key.v2', KDF_ITER = 150000;
 
 export function b64u(buf) {
   const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = '';
@@ -36,8 +37,9 @@ const kcache = new Map();
 export function groupKeys(code) {
   const c = normCode(code);
   if (!kcache.has(c)) kcache.set(c, (async () => {
-    const topic = 'reis2' + (await sha256hex(TOPIC_SALT + c)).slice(0, 32);
-    const base = await crypto.subtle.importKey('raw', enc.encode(c), 'PBKDF2', false, ['deriveKey']);
+    const base = await crypto.subtle.importKey('raw', enc.encode(c), 'PBKDF2', false, ['deriveKey', 'deriveBits']);
+    const tb = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(TOPIC_SALT), iterations: KDF_ITER, hash: 'SHA-256' }, base, 128);
+    const topic = 'reis2' + hex(tb);
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode(KEY_SALT), iterations: KDF_ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     return { topic, key, code: c };
   })());

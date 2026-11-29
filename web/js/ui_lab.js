@@ -145,7 +145,7 @@ function micHtml() {
   let h = seg('mic', [['auto', t('micAuto'), m === 'auto'], ['headset', t('micHeadset'), m === 'headset'], ['phone', t('micPhone'), m === 'phone']]);
   h += `<div class="muted" style="margin:-4px 2px 6px">${t('micHint_' + m)}</div>`;
   const ins = [...new Set((i.inputs || []).filter(x => x.kind !== 'tel').map(x => micName(x.kind, x.name)))];
-  h += `<div class="muted" style="margin:0 2px 8px">${t('micNow', ins.length ? ins.join(', ') : '—')}</div>`;
+  h += `<div class="muted" style="margin:0 2px 8px">${esc(t('micNow', ins.length ? ins.join(', ') : '—'))}</div>`;     // (1.1.40) назву гарнітури задає її власник — екрануємо
   if ((i.sdk || 0) < 33) h += note('micSdk');
   else if (i.onDevice) h += `<div class="btns" style="margin-top:0"><button class="btn sm wide" data-act="micLang">${t('micLang')}</button></div>` + note('micLangHint');
   return h;
