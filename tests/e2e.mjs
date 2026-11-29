@@ -6356,6 +6356,8 @@ if (run('50')) try {
       if (s === 'Довж') { await shot(page, '80-search-dovzh-letter'); }
     }
     await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(500);
+    // (1.1.45) останній запит («Довженка 6») ще може перемальовувати список — чекаємо, поки рядки з'являться
+    await page.waitForFunction(() => document.querySelectorAll('#srBody .sr-item').length > 0, null, { timeout: 6000 }).catch(() => {});
     const r2 = { rows: await rowsOf(page), m: await mapSt(page) }, dz = steps.find(x => x.s === 'Довж');
     ok(`50.2 по літері з паузами — карта стоїть на кожній літері (${steps.filter(x => x.srMap || !sameC(x, m0)).map(x => x.s).join(', ') || 'жодного стрибка'}); на «Довж» перший рядок «${dz.top}» (ближче, не Довжанськ); у кінці — «${first(r2)}»`,
       steps.every(x => !x.srMap && sameC(x, m0)) && !/Довжанськ/.test(dz.top) && /км/.test(dz.d) && parseFloat(dz.d.replace(/[^\d,]/g, '').replace(',', '.')) <= 150 && /Довженка 6$/.test(r2.rows[0].t) && /^Львів/.test(r2.rows[0].s), JSON.stringify(steps));
