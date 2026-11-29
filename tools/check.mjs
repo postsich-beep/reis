@@ -91,7 +91,7 @@ for (const f of files) {
   if (KEYFILE.test(f)) { (KNOWN.has(f) ? warn : err)(`${f}: файл ключа в репозиторії${KNOWN.has(f) ? ' (відомий старий, вважати розкритим)' : ''}`); continue; }
   const s = textOf(f); if (s == null) continue; scanned++;
   for (const [rx, what] of SECRET_RX) { const m = s.match(rx); if (m) err(`${f}: схоже на секрет — ${what}`); }
-  if (/(?:store|key)Password\s*=\s*"[^"$]{4,}"/.test(s)) (f === 'android/app/build.gradle.kts' ? warn : err)(`${f}: пароль ключа підпису записано в коді${f === 'android/app/build.gradle.kts' ? ' (відомий старий)' : ''}`);
+  if (/(?:store|key)Password\s*=\s*"[^"$\\]{4,}"/.test(s)) (f === 'android/app/build.gradle.kts' ? warn : err)(`${f}: пароль ключа підпису записано в коді${f === 'android/app/build.gradle.kts' ? ' (відомий старий)' : ''}`);
 }
 
 /* ---------- 5. слова особистого рейсу (помилка) й імена (попередження) ---------- */
