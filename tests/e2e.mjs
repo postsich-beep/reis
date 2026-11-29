@@ -7303,13 +7303,14 @@ if (run('59')) try {
   await page.waitForFunction(() => !document.getElementById('routePick').hidden && /свою дорогу/.test(document.getElementById('toasts').textContent), null, { timeout: 25000 }).catch(() => {});
   const wt = await app(page, () => document.getElementById('toasts').textContent);
   await shot(page, '59-my-way');
+  const wl = await app(page, () => { const L = window.__app.route.routeLog().slice(-1)[0]; return L ? { info: L.info, tiles: L.tiles, rows: L.rows.map(w => w.src + ':' + w.roads) } : null; });
   const nW = routeReqs.length;
   await app(page, () => { const e = [...document.querySelectorAll('#toasts > *')].find(x => /свою дорогу/.test(x.textContent)); if (e) e.click(); });
   for (let i = 0; i < 24 && routeReqs.length <= nW; i++) await sleep(500); await sleep(2500);
   const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => w2.list.some(x => hv([l.lat, l.lon], [x.via.lat, x.via.lon]) < 30)));
   const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'), L = window.__app.route.routeLog().slice(-1)[0]; return { list: M.list(), first: L && L.rows[0] && L.rows[0].roads, log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях|маршрут:|ворота/.test(m)).slice(-6), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
   ok(`(ідея 1) рейс повз це місце не дорогою водія — пропозиція: «${(wt.match(/Тут ви вже[^.]*\.[^.]*\./) || [wt.slice(0, 80)])[0]}»; дотик — точка «через» на його шляху (запити: ${wq.join(', ')})`,
-    /Тут ви вже звертали на свою дорогу \(разів: [2-9]\)\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd }));
+    /Тут ви вже звертали на свою дорогу \(разів: [2-9]\)\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd, wl }));
   ok('прохід 59а–г без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
   ROUTE.fn = null;
