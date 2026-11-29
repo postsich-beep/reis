@@ -95,8 +95,13 @@ jobs:
 
       # (оболонка №11) Варіантів два: github (reis.apk, як досі) і play (для Google Play — збирається лише в apk-check.yml).
       # Варіант github кладе файл у apk/github/release — копіюємо туди, звідки його бере крок «Файли релізу».
+      # (п. 53) Потім — підпис із ротацією ключа (старий → новий, Android 9+): tools/sign-apk.sh; секретів нового ключа немає —
+      # лишається підпис старим ключем, як досі (попередження в журналі, випуск не падає).
       - name: Збірка APK
         working-directory: android
+        env:
+          APK_KEYSTORE_B64: ${{ secrets.APK_KEYSTORE_B64 }}
+          APK_KEYSTORE_PASS: ${{ secrets.APK_KEYSTORE_PASS }}
         run: |
           gradle --no-daemon :app:assembleGithubRelease \
             -PvCode=${{ steps.v.outputs.code }} \
@@ -105,6 +110,7 @@ jobs:
             -PnativeRev=${{ steps.v.outputs.native }}
           mkdir -p app/build/outputs/apk/release
           cp app/build/outputs/apk/github/release/app-github-release.apk app/build/outputs/apk/release/app-release.apk
+          bash ../tools/sign-apk.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Файли релізу
         run: |

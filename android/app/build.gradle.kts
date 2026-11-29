@@ -16,7 +16,10 @@ android {
 
     defaultConfig {
         applicationId = "ua.reis.nav"
-        minSdk = 26
+        // (оболонка №11, п. 53) Android 9 і новіші: з Android 9 телефон перевіряє підпис схемою v3 — новий ключ програми
+        // (ротація) діє, і APK, підписаний лише старим розкритим ключем, поверх «Рейсу» вже не стане. На Android 8 перекрити
+        // старий ключ неможливо, тож його не підтримуємо (рішення Олексія 29.11).
+        minSdk = 28
         targetSdk = 34
         versionCode = vCode
         versionName = vName

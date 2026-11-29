@@ -7,7 +7,7 @@ name: Перевірка збірки APK (гілка)
 on:
   push:
     branches: ['release-*']
-    paths: ['android/**', '.github/workflows/apk-check.yml']
+    paths: ['android/**', 'tools/sign-*.sh', '.github/workflows/apk-check.yml']
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      # (оболонка №11) Секрети задає Олексій у браузері (Settings → Secrets and variables → Actions). Тут — лише чи вони є й чи
+      # підходять (так / ні); значення в журнал не потрапляють.
+      - name: Секрети
+        env:
+          WEB_SIGN_KEY: ${{ secrets.WEB_SIGN_KEY }}
+          APK_KEYSTORE_B64: ${{ secrets.APK_KEYSTORE_B64 }}
+          APK_KEYSTORE_PASS: ${{ secrets.APK_KEYSTORE_PASS }}
+        run: |
+          has() { [ -n "$1" ] && echo "є" || echo "немає"; }
+          echo "WEB_SIGN_KEY: $(has "$WEB_SIGN_KEY")"
+          echo "APK_KEYSTORE_B64: $(has "$APK_KEYSTORE_B64")"
+          echo "APK_KEYSTORE_PASS: $(has "$APK_KEYSTORE_PASS")"
+          T="$RUNNER_TEMP/sec"; mkdir -p "$T"; chmod 700 "$T"
+          if [ -n "$WEB_SIGN_KEY" ]; then
+            printf '%s\n' "$WEB_SIGN_KEY" > "$T/w.key"
+            P1=android/app/src/main/assets/webkeys/web-1.pem
+            if openssl pkey -in "$T/w.key" -pubout 2>/dev/null | cmp -s - <(openssl pkey -pubin -in "$P1" 2>/dev/null); then echo "WEB_SIGN_KEY до пари з web-1.pem: так"; else echo "WEB_SIGN_KEY до пари з web-1.pem: НІ"; fi
+          fi
+          if [ -n "$APK_KEYSTORE_B64" ] && [ -n "$APK_KEYSTORE_PASS" ]; then
+            printf '%s' "$APK_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$T/k.p12" 2>/dev/null || true
+            if keytool -list -keystore "$T/k.p12" -storetype PKCS12 -storepass:env APK_KEYSTORE_PASS -alias reis2 >/dev/null 2>&1; then
+              echo "новий ключ програми (reis2) відкривається: так"
+              keytool -list -v -keystore "$T/k.p12" -storetype PKCS12 -storepass:env APK_KEYSTORE_PASS -alias reis2 2>/dev/null | grep -E 'SHA256:|Signature algorithm|Public Key Algorithm' | sed 's/^/  /'
+            else echo "новий ключ програми (reis2) відкривається: НІ"; fi
+          fi
+          rm -rf "$T"
 
       - name: Відкриті ключі підпису оновлень (якщо вже є) — справжні ключі P-256
         run: |
@@ -85,3 +112,33 @@ jobs:
             if "$SIGNER" verify "$P" >/dev/null 2>&1; then echo "::warning::play APK чомусь підписано"; else echo "play APK без підпису — як і треба"; fi
           fi
           echo "### Оболонка: обидва варіанти зібрано" >> "$GITHUB_STEP_SUMMARY"
+
+      # (п. 53) Проба підпису з ротацією ключа тим самим скриптом, що й у випуску (tools/sign-apk.sh): є секрети — справжнім новим
+      # ключем, немає — тимчасовим ключем, створеним тут же (лише щоб перевірити ланцюжок rotate → sign → verify). Файл нікуди не йде.
+      - name: Проба підпису reis.apk з ротацією ключа
+        env:
+          APK_KEYSTORE_B64: ${{ secrets.APK_KEYSTORE_B64 }}
+          APK_KEYSTORE_PASS: ${{ secrets.APK_KEYSTORE_PASS }}
+        run: |
+          set -e
+          cp android/app/build/outputs/apk/github/release/app-github-release.apk "$RUNNER_TEMP/try.apk"
+          if [ -z "$APK_KEYSTORE_B64" ] || [ -z "$APK_KEYSTORE_PASS" ]; then
+            echo "::notice::Секретів нового ключа немає — проба тимчасовим ключем"
+            export APK_KEYSTORE_PASS="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/dummy.p12" -storetype PKCS12 -alias reis2 -keyalg RSA -keysize 2048 -validity 9000 \
+              -dname "CN=Reis rotation test only" -storepass:env APK_KEYSTORE_PASS -keypass:env APK_KEYSTORE_PASS
+            export APK_KEYSTORE_B64="$(base64 -w0 "$RUNNER_TEMP/dummy.p12")"
+            rm -f "$RUNNER_TEMP/dummy.p12"
+          fi
+          bash tools/sign-apk.sh "$RUNNER_TEMP/try.apk"
+          rm -f "$RUNNER_TEMP/try.apk"
+
+      # (п. 52) Проба підпису web.zip тим самим скриптом, що й у випуску (лише коли секрет уже задано; без нього на гілці не падаємо)
+      - name: Проба підпису web.zip
+        env:
+          WEB_SIGN_KEY: ${{ secrets.WEB_SIGN_KEY }}
+        run: |
+          if [ -z "$WEB_SIGN_KEY" ]; then echo "::warning::Секрету WEB_SIGN_KEY ще немає — випуск із ключами в webkeys/ зупиниться до публікації, доки його не задати"; exit 0; fi
+          mkdir -p "$RUNNER_TEMP/w" && (cd web && zip -qr "$RUNNER_TEMP/w/web.zip" .)
+          bash tools/sign-web.sh "$RUNNER_TEMP/w/web.zip"
+          rm -rf "$RUNNER_TEMP/w"
