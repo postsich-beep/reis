@@ -119,7 +119,7 @@ let adSaidTrip = null, lastTrip = null;
 function check() {
   if (!vp.ready || !g.active || !g.idx || pos.rd == null || S.mapVerified === false) return;
   const now = Date.now(), tripId = g.trip && g.trip.id;
-  if (tripId === lastTrip && now - lastCheck < 15000) return;           // раз на 15 с; новий рейс чи щойно ввімкнений шар — одразу
+  if (tripId === lastTrip && now - lastCheck < 15000) return;           // раз на 15 с; новий рейс — одразу
   lastCheck = now; lastTrip = tripId;
   for (const p of vp.list) {
     const w = whereIs(p); if (!w || !w.route || w.off > 600 || w.ahead < 1500 || w.ahead > 25000) continue;

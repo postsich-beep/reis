@@ -54,7 +54,7 @@ function labHtml() {
   h += `<div class="sec">${t('labRough')}</div><div class="muted" style="margin:0 2px 8px">${t('labRoughHint')}</div><div class="list">${toggleRow('rough', t('tg_rough'), t('tgd_rough'), S.rough)}${toggleRow('roughMap', t('tg_roughMap'), t('tgd_roughMap'), S.roughMap)}</div><div id="roughBox">${roughHtml()}</div>`;
   h += `<div class="sec">${t('labTest')}</div><div id="simBox">${simHtml()}</div>`;
   h += `<div class="sec">${t('labSoon')}</div><div class="list">${SOON.map(k => toggleRow(k, t('soon_' + k), t('soond_' + k), false, t('soon'))).join('')}</div>`;
-  h += `<div class="sec">${t('labMore')}</div><div class="btns"><button class="btn" data-go="settings">${t('settings')}</button><button class="btn" data-go="setSvc">${t('setSvc')}</button><button class="btn" data-go="channels">${t('channels')}</button></div>
+  h += `<div class="sec">${t('labMore')}</div><div class="btns"><button class="btn" data-go="settings">${t('settings')}</button>${svcOk() ? `<button class="btn" data-go="setSvc">${t('setSvc')}</button>` : ''}<button class="btn" data-go="channels">${t('channels')}</button></div>
     <div class="btns"><button class="btn" data-go="gps">GPS</button><button class="btn" data-go="diag">${t('diag')}</button><button class="btn" data-go="about">${t('about')}</button></div>`;
   return h;
 }
@@ -151,12 +151,14 @@ function micHtml() {
    «Додатково» (кнопка внизу). Ключ Claude, модель, токен тривог і адреси серверів — «Службові»: лише через Лабораторію (на логотипі
    два дотики, на другому тримати 3 с) → «Службові». Поля й обробники ті самі (id не мінялись) — це той самий екран, лише інший набір
    розділів: 'settings' — основне, 'setMore' — додатково, 'setSvc' — службове. */
+const svcOk = () => (P.appInfo() || {}).store !== 'play';        // (п. 18, 54) у збірці для Google Play службових полів немає зовсім
 const setView = () => { const c = currentPanel(); return c === 'setMore' ? 'more' : c === 'setSvc' ? 'svc' : 'main'; };
 function settingsHtml() {
   const tr = S.truck, num = (id, label, v, step = '0.1', max = '') => `<label>${label}<input id="${id}" type="number" inputmode="decimal" step="${step}"${max ? ` max="${max}"` : ''} value="${v}"></label>`;
   const tog = k => toggleRow(k, t('set_' + k), t('setd_' + k), S[k]);
   const styleOn = STYLES.find(x => x[1] === S.styleUrl);
   const view = setView();
+  if (view === 'svc' && !svcOk()) return '';
   if (view === 'svc') return [
     `<div class="muted set-svc-hint">${t('setSvcHint')}</div>`,
     `<div class="sec">Claude</div><div class="form">

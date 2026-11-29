@@ -4333,9 +4333,9 @@ if (run('34')) for (const sc of [...SCREENS.filter(x => ['S10', 'tiny', 'land', 
   // карта сама до машини не повертається, поки дивимось поїздку
   await app(page, () => { window.__app.map.view.lastTouch = Date.now() - 60000; }); await sleep(3400);
   ok(`[${T}] поки поїздка на екрані, карта сама до машини не повертається`, await app(page, () => !window.__app.map.view.follow));
-  // системна «Назад»: поїздка → список → налаштування → карта
-  const bk = []; for (let i = 0; i < 4; i++) { const r = await app(page, () => window.__reisBack()); await sleep(250); bk.push(await app(page, r => [r, window.__app.uiJourney.jvIsOpen() ? 'поїздка' : document.getElementById('panel').hidden ? 'карта' : document.getElementById('panelTitle').textContent].join(':'), r)); }
-  ok(`[${T}] системна «Назад» іде по кроках: поїздка → «Архів поїздок» → «Налаштування» → карта (і лише тоді — згорнути програму)`, bk.join(' ') === 'true:Архів поїздок true:Налаштування true:карта false:карта', bk.join(' '));
+  // системна «Назад»: поїздка → список → (п. 20.7) «Архів рейсів» → «Рейс» → карта
+  const bk = []; for (let i = 0; i < 5; i++) { const r = await app(page, () => window.__reisBack()); await sleep(250); bk.push(await app(page, r => [r, window.__app.uiJourney.jvIsOpen() ? 'поїздка' : document.getElementById('panel').hidden ? 'карта' : document.getElementById('panelTitle').textContent].join(':'), r)); }
+  ok(`[${T}] системна «Назад» іде по кроках: поїздка → «Архів поїздок» → «Архів рейсів» → «Рейс» → карта (і лише тоді — згорнути програму)`, bk.join(' ') === 'true:Архів поїздок true:Архів рейсів true:Рейс true:карта false:карта', bk.join(' '));
   const aft = await app(page, () => { const vis = el => !!el && !el.hidden && getComputedStyle(el).visibility !== 'hidden'; return { jv: (window.__app.map.map.getSource('jv')._data.features || []).length, pins: document.querySelectorAll('.jv-pin').length, top: vis(document.getElementById('tabs')), clean: document.body.classList.contains('map-clean'), follow: window.__app.map.view.follow }; });
   ok(`[${T}] після перегляду карта як була: лінії поїздки й позначок немає, нижня плашка на місці, карта знову стежить за машиною`, aft.jv === 0 && aft.pins === 0 && aft.top && !aft.clean && aft.follow, JSON.stringify(aft));
   ok(`[${T}] головний екран цілий`, (await page.evaluate(layoutCheck)).length === 0, JSON.stringify(await page.evaluate(layoutCheck)));
@@ -6228,6 +6228,29 @@ if (run('57')) try {
   const STOPS57 = { ...STOPS_JSON, rows: [...STOPS_JSON.rows, [coords[turnIdx[3] + 90][0], coords[turnIdx[3] + 90][1], 'e', 4, 'Кафе з телефоном', 0, { p: '+380 67 123-45-67', w: 'http://example.org/kafe', id: 'n57' }]] };
   const before = async p => { await p.route('**/data/verified.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(VP57) }));
     await p.route('**/data/stops.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(STOPS57) })); };
+  // (п. 59) справжня картотека web/data/verified.json — формат записів (те, що пам'ятка docs/verified-places.md обіцяє перевірити)
+  { const VJ = JSON.parse(readFileSync(join(ROOT, 'data', 'verified.json'), 'utf8')), bad = [], ids = new Set(), DT = /^\d{4}-\d{2}(-\d{2})?$/, D10 = /^\d{4}-\d{2}-\d{2}$/;
+    const KINDS = ['food', 'park', 'complex', 'shower', 'tire', 'repair', 'service'];
+    if (!/^\d{8}$/.test(VJ.date || '')) bad.push('date: ' + VJ.date);
+    for (const p of VJ.places || []) {
+      const e = m => bad.push((p.id || '?') + ': ' + m), lv = p.level || 'visit';
+      if (!/^[a-z0-9-]+$/.test(p.id || '')) e('id латиницею'); if (ids.has(p.id)) e('id повторюється'); ids.add(p.id);
+      if (!KINDS.includes(p.kind)) e('kind ' + p.kind); if (!p.name) e('немає name'); if (!p.say) e('немає say');
+      if (!['visit', 'remote', 'none'].includes(lv)) e('level ' + p.level);
+      if (lv === 'remote' && p.rating != null) e('у remote не буває rating');
+      if (lv === 'visit' && !(Number.isInteger(p.rating) && p.rating >= 1 && p.rating <= 5)) e('rating 1–5');
+      if (lv !== 'none' && !DT.test(p.checked || '')) e('checked ' + p.checked);
+      if (lv === 'none' && !p.ad) e('level none — лише для реклами (ad)');
+      if (p.lat != null || p.lon != null) { if (!(p.lat > 44 && p.lat < 53 && p.lon > 22 && p.lon < 41)) e('координати поза Україною'); }
+      if (p.priced != null && !D10.test(p.priced)) e('priced ' + p.priced);
+      if (p.ad && p.ad.until != null && !D10.test(p.ad.until)) e('ad.until ' + p.ad.until);
+      if (p.tags != null && !(p.tags && Array.isArray(p.tags.uk))) e('tags — { "uk": [ … ] }');
+      for (const f of [...(p.photos || []), ...(p.thumbs || [])]) if (!existsSync(join(ROOT, 'data', f))) e('немає файла ' + f);
+      if ((p.photos || []).length && (p.thumbs || []).length !== p.photos.length) e('thumbs — стільки ж, скільки photos');
+      for (const s of p.sources || []) if (!/^https?:\/\//.test((s && s.url) || '')) e('sources: url ' + (s && s.url));
+      for (const [n, pr] of p.menu || []) if (typeof n !== 'string' || typeof pr !== 'string') e('menu — пари ["страва", "ціна"]');
+    }
+    ok(`п. 59: web/data/verified.json: ${(VJ.places || []).length} місць, помилок немає (рівні, зірки, дати, координати, фото на диску, посилання)`, bad.length === 0, bad.join(' | ')); }
   const calls = page => app(page, () => window.__nativeCalls.slice());
   const vis = (page, sel) => app(page, s => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; }, sel);
 
@@ -6320,6 +6343,11 @@ if (run('57')) try {
   await shot(page, '57-06-settings-svc');
   await page.click('#panelBack'); await sleep(250);
   ok('п. 18: «назад» зі «Службових» — у Лабораторію', await app(page, () => document.getElementById('panelTitle').textContent === 'Лабораторія'));
+  // збірка для Google Play (оболонка №11 каже store: 'play'): службових полів немає зовсім (п. 18, п. 54)
+  await app(page, () => { const N = window.ReisNative, i0 = N.info; window.__info0 = i0; N.info = () => JSON.stringify({ ...JSON.parse(i0()), store: 'play' }); });
+  await app(page, () => window.__app.lab.tools()); await sleep(300);
+  ok('п. 18: у збірці для Google Play в Лабораторії немає «Службових»', await app(page, () => !!document.querySelector('[data-go="settings"]') && !document.querySelector('[data-go="setSvc"]')));
+  await app(page, () => { window.ReisNative.info = window.__info0; });
   await page.click('#panelOk'); await sleep(200);
 
   // п. 20.7 — архіви в одному місці
