@@ -13,21 +13,24 @@ on:
         description: 'Яку версію повернути (як у списку релізів, наприклад v1.1.7.49)'
         required: true
 
-permissions:
-  contents: write
+# (п. 47) права — мінімальні й на кожну задачу окремо; сторонні дії — закріплені за SHA коміту
+permissions: {}
 
 jobs:
   restore:
     name: Відновлення
     runs-on: ubuntu-latest
+    permissions:
+      contents: write          # прочитати закриту копію (чернетки бачить лише той, хто може писати) і опублікувати оновлення
     env:
       GH_TOKEN: ${{ github.token }}
       R: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
     steps:
       # (оболонка №11) відкриті ключі й скрипт підпису — зі сховища (сам код інтерфейсу береться з архіву, не звідси)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0)
         with:
+          persist-credentials: false
           path: repo
           sparse-checkout: |
             tools/sign-web.sh
@@ -37,6 +40,8 @@ jobs:
       - name: Файли версії — із закритої копії, інакше з публічного релізу
         run: |
           set -e
+          # (п. 47) метка йде в запит до GitHub — лише літери, цифри, «.», «_», «-» (як у справжніх метках v1.1.41.83)
+          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::метка «$TAG» — дозволено лише літери, цифри, крапку, _ і -"; exit 1; }
           mkdir -p src out
           ID=$(gh api "repos/$R/releases?per_page=100" --paginate -q ".[] | select(.draft and .tag_name == \"archive-$TAG\") | .id" | head -1)
           if [ -n "$ID" ]; then

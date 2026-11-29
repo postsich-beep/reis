@@ -7,26 +7,74 @@ on:
     paths-ignore: ['firmware/**', 'docs/**']
   workflow_dispatch:
 
-permissions:
-  contents: write
+# (п. 47) Права — мінімальні й на кожну задачу окремо: писати в сховище (випуск) може лише задача apk.
+# Сторонні дії закріплені за SHA коміту (у коментарі — тег і точна версія; SHA взято з GitHub 29.11.2026:
+# git ls-remote https://github.com/<дія> refs/tags/<тег>). Оновити дію — лише свідомо, новим SHA.
+permissions: {}
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # (п. 45) Поріг випуску: швидка перевірка головного (кілька хвилин). Не пройшла — задача apk не починається, на телефони нічого
+  # не йде. Набір — проходи 2, 2в, 8, 9, 13, 15, 21, 48, 29, 33, 37 на екрані S10 (2г не беремо — він чутливий до часу). Дим не
+  # ловить ведення без GPS і стрічку подій — для них, як і досі, цільові проходи до злиття (таблиця «що міняли → які проходи»).
+  smoke:
+    name: Дим (поріг випуску)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4 (= v4.4.0)
+        with:
+          node-version: '22'
+
+      - name: Статична перевірка (версія, надписи, адреси в CSP, секрети)
+        run: |
+          if [ ! -f tools/check.mjs ]; then echo "::warning::tools/check.mjs ще немає (приходить разом із веб-частиною безпеки 1.1.42) — статичну перевірку пропущено"; exit 0; fi
+          node tools/check.mjs
+
+      - name: Браузер для перевірки
+        run: |
+          npm install --no-save playwright-core@1.65.1
+          npx playwright-core install --with-deps chromium
+
+      - name: Димовий набір
+        env:
+          ONLY: '2,2в,8,9,13,15,21,48,29,33,37'
+          SCR: S10
+        run: |
+          set -o pipefail
+          node tests/e2e.mjs 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+          # набір мусить справді щось перевірити: перейменований прохід дав би «УСІ 0 ПЕРЕВІРОК ПРОЙДЕНО»
+          N=$(sed -n 's/^УСІ \([0-9]*\) ПЕРЕВІРОК ПРОЙДЕНО$/\1/p' "$RUNNER_TEMP/smoke.log" | tail -1)
+          if [ "${N:-0}" -lt 100 ]; then echo "::error::Дим перевірив лише ${N:-0} пунктів (має бути понад 100) — чи не змінилися номери проходів у tests/e2e.mjs?"; exit 1; fi
+          echo "### Дим: усі $N перевірок пройдено" >> "$GITHUB_STEP_SUMMARY"
+
   apk:
     name: APK і реліз
+    needs: smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write          # випуск v<версія> (releases/latest — звідти телефони беруть оновлення) і закрита копія archive-v<версія>
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0)
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4 (= v4.9.1)
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a  # v4 (= v4.4.3)
         with:
           gradle-version: '8.9'
 
@@ -56,7 +104,14 @@ jobs:
 
       - name: Шрифти й значки для офлайн-карти (Protomaps)
         run: |
-          git clone --depth 1 https://github.com/protomaps/basemaps-assets /tmp/bma
+          # (п. 47) basemaps-assets закріплено на коміті: шрифти й значки звідти потрапляють у web.zip. Новіший — лише свідомо:
+          # git ls-remote https://github.com/protomaps/basemaps-assets HEAD → новий SHA сюди. 028c18f7 — коміт від 31.10.2025;
+          # саме з нього зібрано web.zip 1.1.41.83 (усі 27 файлів шрифтів і значків збігаються байт у байт).
+          BMA=028c18f713baecad011301ff7a69acc39bcc2ae7
+          git init -q /tmp/bma
+          git -C /tmp/bma fetch -q --depth 1 https://github.com/protomaps/basemaps-assets "$BMA"
+          git -C /tmp/bma -c advice.detachedHead=false checkout -q FETCH_HEAD
+          test "$(git -C /tmp/bma rev-parse HEAD)" = "$BMA" || { echo "::error::basemaps-assets: отримано не той коміт ($(git -C /tmp/bma rev-parse HEAD))"; exit 1; }
           # Набори літер для підписів: по файлу на кожні 256 символів Юнікоду. Кладемо лише потрібні для України;
           # якого набору немає — застосунок підставляє порожній (1.1.15), карта малюється, бракує лише цих літер.
           # 0-255 латинка й цифри · 256-511 латинка сусідів · 512-767 апостроф «ʼ» · 1024-1279 кирилиця · 8192-8447 тире, лапки
@@ -79,8 +134,13 @@ jobs:
           set -e
           V=v1.13.6
           F=sherpa-onnx-$V-android.tar.bz2
-          curl -fsSL --retry 3 -o /tmp/$F "https://github.com/k2-fsa/sherpa-onnx/releases/download/$V/$F" \
-            || curl -fsSL --retry 3 -o /tmp/$F "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/$F"
+          # (п. 47) контрольна сума файлу з випуску GitHub k2-fsa/sherpa-onnx v1.13.6 (порахована 29.11.2026; .so в ньому ті самі,
+          # що в reis.apk 1.1.41.83). Запасне джерело (HuggingFace) перевіряємо тією самою сумою: інший файл — збірка зупиняється.
+          SUM=bb7f891b259f4faee5c55d4cc10d79a3ba2b27416e9320d2c4d044400834d75b
+          get() { rm -f "/tmp/$F"; curl -fsSL --retry 3 -o "/tmp/$F" "$1" && echo "$SUM  /tmp/$F" | sha256sum -c -; }
+          get "https://github.com/k2-fsa/sherpa-onnx/releases/download/$V/$F" \
+            || { echo "::warning::sherpa-onnx з GitHub не завантажився або сума не та — пробую HuggingFace"; get "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/$F"; } \
+            || { echo "::error::sherpa-onnx $V: немає файлу з контрольною сумою $SUM (ні з GitHub, ні з HuggingFace)"; exit 1; }
           mkdir -p /tmp/so && tar xjf /tmp/$F -C /tmp/so
           for abi in arm64-v8a armeabi-v7a; do
             mkdir -p android/app/src/main/jniLibs/$abi
@@ -128,47 +188,111 @@ jobs:
       # (оболонка №11) Підпис оновлення інтерфейсу. Телефон з оболонкою №11, у якій є відкриті ключі
       # (android/app/src/main/assets/webkeys/*.pem), приймає web.zip лише з правильним web.zip.sig.
       # Закритий ключ — секрет WEB_SIGN_KEY (PEM, ECDSA P-256), у сховище й журнал він не потрапляє.
+      # (п. 47) Запуск уручну НЕ з main нічого не публікує (кроки випуску нижче — лише для main), тож там без секрету підпис
+      # пропускаємо, щоб пробний запуск дійшов до кінця. У main — як і було: без секрету чи з чужим ключем випуск зупиняється.
       - name: Підпис web.zip
         env:
           WEB_SIGN_KEY: ${{ secrets.WEB_SIGN_KEY }}
-        run: bash tools/sign-web.sh out/web.zip
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -z "$WEB_SIGN_KEY" ]; then
+            echo "::notice::Пробний запуск з $GITHUB_REF без секрету WEB_SIGN_KEY — підпис пропущено (не з main нічого не публікується)"; exit 0
+          fi
+          bash tools/sign-web.sh out/web.zip
 
+      # (п. 47) Випуск — gh (є на раннері GitHub), а не стороння дія softprops/action-gh-release. Те саме, що й було: метка
+      # v<ім'я>.<номер запуску>, ті самі файли, випуск «останній» (releases/latest — звідти телефони беруть оновлення).
+      # gh release create із файлами спершу робить чернетку, вантажить усі файли й лише тоді публікує — телефон не побачить
+      # «останній» випуск без version.json чи web.zip.sig. Метка — на зібраному коміті (--target). Повторний запуск тієї самої
+      # збірки (Re-run) оновлює наявний випуск, як і раніше. Наприкінці — перевірка, що releases/latest — саме цей випуск.
       - name: Реліз
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.v.outputs.name }}
-          name: Рейс ${{ steps.v.outputs.name }}
-          body: |
-            Установка: завантажте **reis.apk** на телефон і відкрийте файл.
-            Оновлення ставиться поверх попередньої версії, налаштування зберігаються.
-          make_latest: 'true'
-          files: |
-            out/reis.apk
-            out/web.zip.sig
-            out/web.zip
-            out/version.json
-            out/SHA256SUMS
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          TAG: v${{ steps.v.outputs.name }}
+          TITLE: Рейс ${{ steps.v.outputs.name }}
+        run: |
+          set -e
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::випуск — лише з main"; exit 1; }
+          NOTES="Установка: завантажте **reis.apk** на телефон і відкрийте файл.
+          Оновлення ставиться поверх попередньої версії, налаштування зберігаються."
+          FILES=(out/reis.apk out/web.zip.sig out/web.zip out/version.json out/SHA256SUMS)
+          [ -f out/web.zip.sig ] || FILES=(out/reis.apk out/web.zip out/version.json out/SHA256SUMS)   # підпису немає лише без ключів у webkeys/
+          if gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
+            echo "::warning::Випуск $TAG уже є (повторний запуск) — оновлюю файли"
+            gh release upload "$TAG" -R "$R" --clobber "${FILES[@]}"
+            gh release edit "$TAG" -R "$R" --title "$TITLE" --notes "$NOTES" --draft=false --latest
+          else
+            gh release create "$TAG" -R "$R" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" --latest "${FILES[@]}"
+          fi
 
       # Закрита копія кожної версії: чернетка релізу бачить лише власник. Якщо публічний реліз зламають чи зіпсують —
       # беремо звідси (і повертаємо робочу версію кнопкою «Відновити версію з архіву»).
       - name: Закрита копія версії (архів)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: archive-v${{ steps.v.outputs.name }}
-          name: Архів · Рейс ${{ steps.v.outputs.name }}
-          draft: true
-          body: |
-            Закрита копія версії ${{ steps.v.outputs.name }} (інтерфейс ${{ steps.v.outputs.web }}, оболонка ${{ steps.v.outputs.native }}), коміт ${{ github.sha }}.
-            SHA256SUMS — контрольні суми; source.tar.gz — вихідний код саме цієї версії.
-          files: |
-            out/reis.apk
-            out/web.zip.sig
-            out/web.zip
-            out/version.json
-            out/SHA256SUMS
-            out/source.tar.gz
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          TAG: archive-v${{ steps.v.outputs.name }}
+          TITLE: Архів · Рейс ${{ steps.v.outputs.name }}
+          VNAME: ${{ steps.v.outputs.name }}
+          VWEB: ${{ steps.v.outputs.web }}
+          VNATIVE: ${{ steps.v.outputs.native }}
+        run: |
+          set -e
+          NOTES="Закрита копія версії $VNAME (інтерфейс $VWEB, оболонка $VNATIVE), коміт $GITHUB_SHA.
+          SHA256SUMS — контрольні суми; source.tar.gz — вихідний код саме цієї версії."
+          FILES=(out/reis.apk out/web.zip.sig out/web.zip out/version.json out/SHA256SUMS out/source.tar.gz)
+          [ -f out/web.zip.sig ] || FILES=(out/reis.apk out/web.zip out/version.json out/SHA256SUMS out/source.tar.gz)
+          # повторний запуск: чернетка з цією меткою вже є — прибираємо її й робимо заново (restore.yml бере першу таку чернетку)
+          for ID in $(gh api "repos/$R/releases?per_page=100" --paginate -q ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            echo "::warning::Закрита копія $TAG уже є (чернетка $ID, повторний запуск) — роблю заново"
+            gh api -X DELETE "repos/$R/releases/$ID"
+          done
+          gh release create "$TAG" -R "$R" --draft --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" "${FILES[@]}"
 
-      - uses: actions/upload-artifact@v4
+      # (п. 47) Перевірка після випуску (окремим кроком — щоб закрита копія була за будь-якої відповіді): releases/latest — саме
+      # цей випуск і в ньому всі файли. Ні — запуск червоний: телефони нового оновлення не побачать, треба дивитись.
+      - name: Перевірка випуску (releases/latest)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          TAG: v${{ steps.v.outputs.name }}
+        run: |
+          set -e
+          WANT=4; [ -f out/web.zip.sig ] && WANT=5
+          LATEST=""
+          for i in 1 2 3; do LATEST=$(gh api "repos/$R/releases/latest" -q .tag_name || true); [ "$LATEST" = "$TAG" ] && break; sleep 5; done
+          if [ "$LATEST" != "$TAG" ]; then
+            echo "::warning::releases/latest — «$LATEST», а не $TAG — позначаю $TAG останнім"
+            gh release edit "$TAG" -R "$R" --latest
+            sleep 3; LATEST=$(gh api "repos/$R/releases/latest" -q .tag_name || true)
+            [ "$LATEST" = "$TAG" ] || { echo "::error::releases/latest — «$LATEST», а не $TAG: телефони цього оновлення не побачать"; exit 1; }
+          fi
+          NAMES=$(gh api "repos/$R/releases/latest" -q '[.assets[].name] | sort | join(" ")')
+          N=$(echo "$NAMES" | wc -w)
+          echo "releases/latest: $LATEST — $NAMES"
+          [ "$N" -eq "$WANT" ] || { echo "::error::у випуску $TAG файлів $N ($NAMES), а мало бути $WANT"; exit 1; }
+          echo "### Випуск $TAG — останній (releases/latest): $NAMES" >> "$GITHUB_STEP_SUMMARY"
+
+      # Запуск уручну не з main — пробний: замість випуску файли лишаються в «Artifacts» цього запуску (14 днів)
+      - name: Що було б у випуску (пробний запуск не з main)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "### Пробний запуск з ${GITHUB_REF#refs/heads/}: нічого не опубліковано" >> "$GITHUB_STEP_SUMMARY"
+          echo "Метка була б v${{ steps.v.outputs.name }}; файли: $(cd out && ls | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
+          (cd out && sha256sum *) | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Файли пробного запуску
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4 (= v4.6.2)
+        with:
+          name: reis-trial-${{ steps.v.outputs.name }}
+          path: out/
+          retention-days: 14
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4 (= v4.6.2)
         with:
           name: reis-apk
           path: out/reis.apk
@@ -177,9 +301,13 @@ jobs:
     name: Перевірка інтерфейсу
     runs-on: ubuntu-latest
     continue-on-error: true
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4 (= v4.4.0)
         with:
           node-version: '22'
       - run: npm install --no-save playwright-core@1.65.1
