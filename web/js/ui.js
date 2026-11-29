@@ -25,6 +25,7 @@ import * as searchCtx from './searchctx.js';
 import { exportGpx, track, trackKm } from './track.js';
 import { jvIsOpen, jvClose, journeysBtnHtml } from './ui_journey.js';
 import { openReview, closeReview, rvIsOpen, RV_ICON, init as initReview } from './review.js';     // (п. 58) «Огляд рейсу»
+import { suggest as waySuggest, asked as wayAsked } from './myways.js';                            // (ідея 1) свій шлях водія
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
@@ -308,7 +309,7 @@ function hud() {
   // (1.1.24) круг менший, знак обмеження — ліворуч угорі: три цифри («100») і «≈100» пишемо дрібніше, щоб знак їх не закривав
   sp.classList.toggle('d3', !guess && spdTxt.length >= 3); sp.classList.toggle('d4', guess && spdTxt.length >= 4);
   $('spdUnit').textContent = sv.kind === 'none' ? t('spdUnknown') : sv.kind === 'est' ? t('spdEst') : sv.kind === 'plan' ? t('spdPlan') : sv.kind === 'approx' ? t('spdNet') : sv.kind === 'manual' ? t('spdManual') : sv.kind === 'still' && manualSpeed() === 0 ? t('standShort') : t('kmh');
-  sp.classList.toggle('est', sv.kind !== 'gps' && sv.kind !== 'still');
+  sp.classList.toggle('est', sv.kind !== 'gps' && sv.kind !== 'still' && sv.kind !== 'bus');      // (п. 39) швидкість із шини фури — справжня, як GPS
   sp.classList.toggle('wide', guess);
   const cam = S.cams ? poi.nextCam : null;
   // червоний — коли перевищено більш ніж на 20 км/год (з цього починається штраф); без GPS — червоно-помаранчевий
@@ -831,6 +832,15 @@ function planHtml() {
     <div id="planErr" class="muted" style="color:var(--red);margin-top:8px">${esc(plan.err)}</div>
     <div class="trip-tools" id="tripTools">${tripToolsHtml()}</div>`;
 }
+// (ідея 1) Рейс веде повз місце, де водій уже двічі звертав на свою дорогу, — і не нею: одним дотиком — рейс через його шлях (точка «через»)
+function wayOffer(trip, r) {
+  try {
+    if (g.active || viasOf(trip).length >= VIA_MAX) { log('info', 'свій шлях: рейс уже йде чи точок «через» досить — не пропоную'); return; }
+    const w = waySuggest(r); if (!w) return;
+    wayAsked(w);
+    toast(t('myWayOffer', w.n), 'yellow', 12000, () => { if (plan.trip !== trip) return; wayAsked(w, true); ptsSet('v', { lat: w.via.lat, lon: w.via.lon, label: t('myWayLabel') }); });
+  } catch (e) { log('info', 'свій шлях: ' + (e && e.message)); }
+}
 // Знак «фурам заборонено», а іншої дороги немає й усі їздять: рейс уже показано, тим часом питаємо сервер про варіант
 // через такі дороги. Якщо він помітно коротший — додаємо третьою карткою; вибирає водій.
 async function softOffer(trip, strict) {
@@ -1298,7 +1308,8 @@ export function gmapsDirUrl(tr) {
 function orderWhyHtml() {
   const e = plan.routes.length && plan.routes[0].orderLog; if (!e || !e.rows || e.rows.length < 2) return '';
   const sel = plan.routes[plan.sel], selN = sel && sel.orderN ? sel.orderN - 1 : -1;
-  return `<div class="rwhy"><div class="rwhy-t">${t('whyTitle')}</div>${e.rows.map((w, i) => `<div class="rwhy-r${w.shown ? '' : ' off'}${i === selN ? ' on' : ''}"><b>${w.n}.</b> <span>${esc(w.roads || t('altLocal'))}${/^ворота/.test(w.src) ? ' · ' + t('whyGate') : ''}${w.shown ? '' : ' · ' + t('whyHidden')}</span> <em>${esc(orderText(w))}</em></div>`).join('')}</div>`;
+  // (п. 27) під заголовком — яким годинником рахується час на картках
+  return `<div class="rwhy"><div class="rwhy-t">${t('whyTitle')}</div><div class="rwhy-n">${t(e.est ? 'whyEstOn' : 'whyEstOff')}</div>${e.rows.map((w, i) => `<div class="rwhy-r${w.shown ? '' : ' off'}${i === selN ? ' on' : ''}"><b>${w.n}.</b> <span>${esc(w.roads || t('altLocal'))}${/^ворота/.test(w.src) ? ' · ' + t('whyGate') : ''}${w.shown ? '' : ' · ' + t('whyHidden')}</span> <em>${esc(orderText(w))}</em></div>`).join('')}</div>`;
 }
 function planSumHtml() {
   const tr = plan.trip, r = tr.route, alt = r.alt;
@@ -1373,7 +1384,7 @@ async function doBuild() {
     if (plan.saveAfter) { plan.saveAfter = false; saveCurrentTrip(); return; }       // «Зберегти рейс» без прокладеного рейсу: проклали — і одразу в архів
     if (plan.onMap) { plan.onMap = false; ptsEnd(false); }
     closePanel(); pickShow();
-    softOffer(trip, r); return;
+    softOffer(trip, r); wayOffer(trip, r); return;
   } catch (e) {
     // помилки сервера — людською мовою, а не «No path could be found for input»
     plan.err = e.code ? t('routeFail') + ' ' + (e.code === 171 ? t('noEdge') : [170, 442].includes(e.code) ? t('noPath') : (e.message || '')) : t('netErr') + ' ' + (e.message || '');
@@ -1978,7 +1989,9 @@ export function initUI() {
   let cpToastT = 0;
   bus.on('cpPass', ev => {
     if (pos.mode !== 'dr') return;
-    if (ev.by === 'gyro' || ev.by === 'button') chime('pass');
+    if (ev.by === 'gyro' || ev.by === 'button' || (ev.by === 'pair' && ev.last)) chime('pass');
+    // (п. 31) «був?» без відповіді, а два відчуті повороти поспіль збіглися з рейсом — позначку підтягнуто саму: кажемо одним рядком
+    if (ev.by === 'pair') { if (ev.last) toast(t('turnPassPair', cpWhat(ev.cp)) + (ev.jump >= 60 ? ' ' + t('turnPassPairJump', fmtDist(ev.jump)) : ''), 'green', 8000, () => { if (undoTurn()) toast(t('turnUndone'), '', 4000); }); return; }
     if (ev.by !== 'gyro' || ev.late || (ev.jump < 60 && ev.waited < 10)) return;      // late — зараховано разом із дотиком до «був?»: про це вже каже сповіщення кнопки
     const now = Date.now(); if (now - cpToastT < 20000) return; cpToastT = now;
     toast(t(ev.jump >= 60 ? 'turnPassJump' : 'turnPassWait', ev.jump >= 60 ? fmtDist(ev.jump) : fmtMS(ev.waited)) + (ev.next ? ' ' + t('turnMatchNext', fmtDist(ev.next.dist)) : ''), 'green', 6000);

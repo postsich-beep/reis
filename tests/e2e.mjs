@@ -7454,6 +7454,197 @@ if (run('57')) try {
   await ctx.close();
 } catch (e) { ok('прохід 57 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 
+/* ============ прохід 59 (пп. 27, 29, 39, ідея 9; 29.11): час на картці — оцінка за класом доріг; план і факт у архіві; ворота при
+   перебудові в дорозі й «+N хв»; швидкість і курс модуля в розрахунку без GPS; свій сервер маршрутів і захист сторінки ============
+   Карта й варіанти — ті самі, що в проході 49 (справжні квадрати Львова з tests/fixtures/gates). Модуль — справжні пакети протоколу v1. */
+if (run('59')) try {
+  const FXD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates');
+  const FX = JSON.parse(readFileSync(join(FXD, 'routes.json'), 'utf8')), cors = { 'access-control-allow-origin': '*' };
+  const hv = (a, b) => { const x = (b[1] - a[1]) * D2R * Math.cos((a[0] + b[0]) / 2 * D2R), y = (b[0] - a[0]) * D2R; return Math.hypot(x, y) * R; };
+  const mkTc = (c, km, secs, name) => { const n = c.length; return { legs: [{ shape: enc6(c), maneuvers: [{ type: 1, instruction: 'Рушайте.', street_names: Array.isArray(name) ? name : [name], length: km, time: secs, begin_shape_index: 0, end_shape_index: n - 1 }, { type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n - 1, end_shape_index: n - 1 }], summary: { length: km, time: secs } }], summary: { length: km, time: secs }, status: 0 }; };
+  const mkT = (k, secs, name) => mkTc(FX.routes[k].coords, FX.routes[k].km, secs, name);
+  const G59 = { down: false, cFail: false, seen: [] };
+  const setup = async (page) => {
+    await page.route('https://tiles.openfreemap.org/planet', r => { if (G59.down) return r.abort(); r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }); });
+    await page.route('https://tiles.openfreemap.org/planet/**', r => { if (G59.down) return r.abort(); const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort();
+      const f = join(FXD, `${m[2]}_${m[3]}_${m[4]}.pbf`); r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
+  };
+  // сервер, як у проході 49: свої варіанти — Н-09 і об'їзна (по 34 хв); крізь ворота Стрийської — 33 хв. У дорозі (п. 29): «звідси вперед» крізь
+  // ворота — об'їзна (довша), «назад на вибраний» (точки вздовж нього) — Стрийська; G59.cFail — «назад на вибраний» не вдається
+  const gateNear = L => L.slice(1, -1).some(l => l.search_filter && l.search_filter.min_road_class === 'primary' && hv([l.lat, l.lon], FX.gates[1].p) < 150);
+  ROUTE.fn = q => { const L = q.locations;
+    if (L.length === 3 && L[0].heading == null && gateNear(L)) return { body: { trip: mkT('stry', 1980, ['Стрийська вулиця', 'М-06']) } };      // побудова з воротами (як у проході 49)
+    if (L.length > 2) { const kind = L.length === 3 ? 'fresh' : 'chosen'; G59.seen.push({ kind, gate: gateNear(L), n: L.length });
+      if (kind === 'chosen' && G59.cFail) return { status: 400, body: { error: 'test', error_code: 999 } };
+      return { body: { trip: kind === 'fresh' ? mkT('byp', 2040, 'М-06') : mkT('stry', 1980, ['Стрийська вулиця', 'М-06']) } }; }
+    if (L[0].heading != null) { G59.seen.push({ kind: 'plain', gate: false, n: L.length }); return { body: { trip: mkT('byp', 2040, 'М-06') } }; }
+    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }] } : { trip: mkT('n09', 2040, 'Н-09') } }; };
+  const { page, ctx, errors } = await newPage(true, { googleDefault: true, viewport: { width: 393, height: 800 } }); await setup(page);
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  // а) (п. 27) на екрані: стоїмо біля старту, тицяємо у фініш → картки. Час на картках — клас доріг + 20 с за різкий поворот (у Google: 23, 26)
+  await emitN('loc', { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && document.querySelectorAll('#routePick .alt').length >= 3, null, { timeout: 25000 }); await sleep(700);
+  const ca = await app(page, () => { const rs = [...document.querySelectorAll('#routePick .alt')].map(x => ({ txt: x.textContent.replace(/\s+/g, ' ').trim(), min: +((x.querySelector('b') || {}).textContent || '').replace(/\D+/g, ''), flags: [...x.querySelectorAll('.fl i')].map(i => i.textContent) }));
+    return rs; });
+  await shot(page, '59-cards-est');
+  ok(`(п. 27) на картках — та сама оцінка, за якою стоїть порядок: ${ca.map(c => `«${c.txt}»`).join(' | ')}; «найшвидший» — на першій (Стрийська, ≈24 хв; у Google 23), далі Н-09 ≈28 (Google 26), об'їзна ≈31; час сервера (33–34 хв) на картках більше не стоїть`,
+    ca.length === 3 && /М-06/.test(ca[0].txt) && ca[0].min >= 23 && ca[0].min <= 25 && ca[1].min >= 27 && ca[1].min <= 29 && ca[2].min >= 30 && ca[2].min <= 32 && ca[0].flags.includes('найшвидший') && !ca.some(c => c.min === 33 || c.min === 34), JSON.stringify(ca));
+  const est = await app(page, () => { const rs = window.__app.route.routeLog().slice(-1)[0]; const g = window.__app.guide.g; return { log: rs ? { est: rs.est, rows: rs.rows.map(w => ({ n: w.n, card: w.card, srv: w.srv, shown: w.shown })) } : null }; });
+  ok(`журнал порядку: на картках — оцінка (${est.log && est.log.est}); у кожного показаного варіанта «на картці» ≠ «сервер»: ${est.log && est.log.rows.map(w => `${w.n}${w.shown ? '' : '×'}: сервер ${w.srv} → картка ${w.card}`).join(', ')}`,
+    !!est.log && est.log.est === true && est.log.rows.filter(w => w.shown).every(w => w.card != null && w.card < w.srv - 2), JSON.stringify(est));
+  await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .rwhy', { timeout: 10000 }); await sleep(300);
+  const wn = await app(page, () => { const n = document.querySelector('#panelBody .rwhy-n'); n.scrollIntoView({ block: 'center' }); return n ? n.textContent : ''; }); await sleep(200);
+  await shot(page, '59-why-est');
+  const rdw = await readCheck(page, '#panelBody .rwhy');
+  ok(`«Деталі» → «Чому такий порядок»: «${wn}»; читається`, /за класом доріг і поворотами/.test(wn) && !rdw.length, JSON.stringify({ wn, rdw }));
+  await app(page, () => document.getElementById('panelOk').click()); await sleep(300);
+  // маневри: час кожного — та сама оцінка (сума = час рейсу), час сервера — окремо
+  const mv = await app(page, async ([a, b]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Старт' }, null, { lat: b[0], lon: b[1], label: 'Фініш' }); tr.costing = 'auto'; tr.free = true;
+    const r = await Rt.buildRoute(tr, { alternates: 2 }), all = [r, ...r.alts]; return all.map(x => ({ est: x.est, t: x.time, srv: x.timeSrv, truck: x.timeTruck, sum: Math.round(x.mans.reduce((s, m) => s + m.time, 0)), msrv: Math.round(x.mans.reduce((s, m) => s + (m.timeSrv || 0), 0)), cov: x.estCov })); }, [FX.a, FX.b]);
+  ok(`час до кожного маневру — за тією самою оцінкою: сума маневрів = час рейсу (${mv.map(x => x.sum + '/' + x.t).join(', ')} с), час сервера лишився окремо (${mv.map(x => x.srv).join(', ')} с), покриття картою ${mv.map(x => x.cov).join(', ')}`,
+    mv.length === 3 && mv.every(x => x.est === 'class' && Math.abs(x.sum - x.t) <= 2 && x.srv >= 1900 && x.t < x.srv - 120 && x.msrv === x.srv && x.cov >= 0.9), JSON.stringify(mv));
+  // карти немає (інше місто: квадратів у пам'яті немає, мережа квадратів недоступна) — на картках, як раніше, час сервера (два годинники не змішуємо)
+  G59.down = true;
+  const nm = await app(page, async ([a, b]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0] + 1.2, lon: a[1] + 1.5, label: 'Інший старт' }, null, { lat: b[0] + 1.2, lon: b[1] + 1.5, label: 'Інший фініш' }); tr.costing = 'auto'; tr.free = true;
+    const r = await Rt.buildRoute(tr, { alternates: 2 }); return { est: !!r.est, t: r.time, srv: r.timeSrv, log: Rt.routeLog().slice(-1)[0].est }; }, [FX.a, FX.b]);
+  G59.down = false;
+  ok(`квадратів карти немає — на картках час сервера, як і раніше (${Math.round(nm.t / 60)} хв), у журналі «на картках — час сервера»`, !nm.est && nm.log === false && Math.abs(nm.t - nm.srv) < 120, JSON.stringify(nm));
+  // б) (п. 27) план і факт: рейс почався — у поїздку записано план (на картці / сервер / з обмежувачем / клас доріг); перебудова — лічильник
+  await app(page, async ([a, b]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Старт' }, null, { lat: b[0], lon: b[1], label: 'Фініш' }); tr.costing = 'auto'; tr.free = true;
+    tr.route = await Rt.buildRoute(tr, { alternates: 2 }); await window.__app.guide.startTrip(tr, { onRoute: true }); }, [FX.a, FX.b]); await sleep(1200);
+  const pj = await app(page, () => { const c = window.__app.journey.jr.cur; return c ? { plan: c.plan, rr: c.rr, gates: (window.__app.guide.g.trip.gates || []).map(G => G.cls + ':' + G.end + ':' + G.brg) } : null; });
+  ok(`(п. 27) рейс почався — у поїздці план: на картці ${pj && Math.round(pj.plan.t / 60)} хв (${pj && pj.plan.src}), сервер ${pj && Math.round(pj.plan.srv / 60)}, клас доріг ${pj && Math.round(pj.plan.cls / 60)}, покриття ${pj && pj.plan.cov}; (п. 29) ворота вибраного варіанта — у рейсі: ${pj && pj.gates.join(', ')}`,
+    !!pj && pj.plan.src === 'class' && pj.plan.t >= 1380 && pj.plan.t <= 1500 && pj.plan.srv >= 1900 && pj.plan.cls === pj.plan.t && pj.plan.km > 15 && pj.rr === 0 && pj.gates.some(x => /^primary:b:/.test(x)), JSON.stringify(pj));
+  // архів: поїздка з планом і фактом — рядок «План … · насправді …»
+  const jid = await app(page, async () => { const J = window.__app.journey, now = Math.round(Date.now() / 1000), id = 'jtest59';
+    const pts = [[49.75, 24.0, now - 1700, 40, 0], [49.79, 24.01, now - 900, 50, 0], [49.82, 24.02, now, 30, 0]];
+    J.jr.list.unshift({ id, title: 'Старт → Фініш', a: 'Старт', b: 'Фініш', sim: false, why: 'arrived', ...J.stats(pts), plan: { t: 1452, srv: 1980, truck: 1985, cls: 1452, src: 'class', cov: 1, km: 16.5 }, fact: J.factOf(J.stats(pts), 'arrived'), rr: 1 });
+    await window.__app.core.db.set('kv', 'jr:' + id, pts); return id; });
+  await app(page, id => window.__app.uiJourney.jvOpen(id), jid); await sleep(800);
+  const jv = await app(page, () => { const e = document.querySelector('.jv-plan'); if (e) e.scrollIntoView({ block: 'center' }); return e ? e.textContent.trim() : ''; }); await sleep(200);
+  await shot(page, '59-journey-plan');
+  ok(`«Архів поїздок»: «${jv}»`, /^План 24 хв \(за класом доріг; сервер — 33 хв\) · насправді 28 хв · перебудов: 1$/.test(jv), jv);
+  await app(page, () => window.__app.uiJourney.jvClose(false)); await sleep(300);
+  // в) (п. 29) з'їхали з рейсу біля старту: шлях звідси — крізь ворота (точка «через» на Стрийській, лише дорогою її класу); «назад на вибраний» —
+  //    теж крізь них; обидва порівнюються оцінкою (а не часом сервера)
+  const stry = FX.routes.stry.coords;
+  const at = d => app(page, ([d, c]) => { const p = new window.__app.core.RouteIndex(c).at(d); return { lat: p.lat, lon: p.lon, brg: p.brg }; }, [d, stry]);
+  let D = 300, side = 0, lastT = 0;
+  const fix = async () => { const now = Date.now(); if (lastT) D += Math.min(40, 15 * (now - lastT) / 1000); lastT = now; const p = await at(D); await emitN('loc', { prov: 'gps', lat: p.lat + side, lon: p.lon, acc: 5, spd: 15, brg: p.brg, t: Date.now() }); };
+  const drive = async (secs, f, stop) => { for (let i = 0; i < secs; i++) { if (f) side = f(side); await fix(); await sleep(1000); if (stop && await stop()) return i + 1; } return secs; };
+  const auto = () => app(page, () => window.__auto.slice());
+  await app(page, () => { window.__auto = []; window.__app.bus.on('autoRoute', e => window.__auto.push(e)); document.getElementById('toasts').innerHTML = ''; });
+  // GPS знову є (стенд міг «мовчати» довше 5 с — тоді застосунок чекає, щоб водій підтвердив місце)
+  const gpsOn = async () => { for (let k = 0; k < 8; k++) { await fix(); await sleep(400); if (await app(page, () => window.__app.nav.pos.mode === 'gps' && window.__app.nav.pos.onRoute)) return true; if (k >= 2) await app(page, () => window.__app.nav.acceptPending()); } return false; };
+  await gpsOn(); await drive(4);
+  G59.seen.length = 0;
+  await drive(40, s => Math.min(0.003, s + 0.0003), async () => (await auto()).length > 0); await sleep(500);
+  const ar = await auto(), lg = await app(page, () => window.__app.core.getLog().map(x => x.msg).filter(m => /з'їзд|ворота \(|перебудова: прибуття/.test(m)).slice(-4));
+  ok(`(п. 29) з'їхали — шлях звідси крізь ворота (${JSON.stringify(G59.seen.find(x => x.kind === 'fresh'))}), «назад на вибраний» теж крізь них (${JSON.stringify(G59.seen.find(x => x.kind === 'chosen'))}); порівняно оцінкою: «${(lg.find(m => /повернення на вибраний/.test(m)) || '').slice(0, 140)}» → ${ar.map(e => e.kind).join()}`,
+    G59.seen.some(x => x.kind === 'fresh' && x.gate) && G59.seen.some(x => x.kind === 'chosen' && x.gate) && lg.some(m => /\(за оцінкою\)/.test(m)) && ar.length === 1 && ar[0].kind === 'chosen', JSON.stringify({ seen: G59.seen, lg, ar }));
+  await drive(14, s => Math.max(0, s - 0.0003));                  // назад на рейс плавно (стрибок GPS застосунок вважав би підміною)
+  await app(page, () => window.__app.guide.stopTrip()); await sleep(400);
+  // г) (ідея 9) новий рейс; «назад на вибраний» не вдався — новий шлях звідси довший за той, яким їхали: на картці «+N хв до прибуття»
+  await app(page, async ([a, b]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Старт' }, null, { lat: b[0], lon: b[1], label: 'Фініш' }); tr.costing = 'auto'; tr.free = true;
+    tr.route = await Rt.buildRoute(tr, { alternates: 2 }); await window.__app.guide.startTrip(tr, { onRoute: true }); window.__auto = []; document.getElementById('toasts').innerHTML = ''; }, [FX.a, FX.b]);
+  await gpsOn(); await drive(4); G59.seen.length = 0; G59.cFail = true;
+  await drive(40, s => Math.min(0.003, s + 0.0003), async () => (await auto()).length > 0); await sleep(600); G59.cFail = false;
+  const ag = await auto(), tg = await app(page, () => document.getElementById('toasts').textContent);
+  const dbg = await app(page, () => { const g = window.__app.guide.g, P = window.__app.nav.pos; return { act: g.active, off: Math.round(P.off), on: P.onRoute, mode: P.mode, offR: g.offRoute, offer: !!g.offer, rr: g.rerouting, log: window.__app.core.getLog().map(x => x.msg).slice(-6) }; });
+  await shot(page, '59-auto-later');
+  ok(`(ідея 9) сама перебудова дала довший шлях: «${(tg.match(/Новий маршрут звідси[^]*?до прибуття\./) || [tg.slice(0, 90)])[0]}» (+${ag[0] && ag[0].extra} хв)`,
+    ag.length === 1 && ag[0].kind === 'fresh' && ag[0].extra >= 3 && ag[0].extra <= 12 && new RegExp('Новий маршрут звідси: \\d+ км\\. \\+' + ag[0].extra + ' хв до прибуття\\.').test(tg), JSON.stringify({ ag, tg: tg.slice(0, 200), seen: G59.seen, dbg }));
+  await app(page, () => window.__app.guide.stopTrip());
+  // ґ) (ідея 1) свій шлях водія: з'їзд у г) записано (за GPS); той самий з'їзд удруге — один запис, 2 рази; наступна побудова повз це
+  //    місце пропонує його шлях. Для пропозиції — з'їзд із відомою геометрією (на рейсі за 2,5 км від старту, дорога водія — 350 м праворуч)
+  const w1 = await app(page, async () => { const M = await import('/js/myways.js'); return M.list(); });
+  // на кожному з трьох шляхів (котрий стане першим, залежить від порядку варіантів — тут він не перевіряється)
+  const w2 = await app(page, async cs => { const M = await import('/js/myways.js'), core = window.__app.core; M.clear(); const one = [];
+    for (const c of cs) {
+      const p = new core.RouteIndex(c).at(2500), via = core.destPoint(p, (p.brg + 90) % 360, 350);
+      M.record({ lat: p.lat, lon: p.lon, brg: p.brg }, via);
+      if (!one.length) one.push(M.list().length);
+      const p2 = new core.RouteIndex(c).at(2520), via2 = core.destPoint(p2, (p2.brg + 95) % 360, 380);
+      M.record({ lat: p2.lat, lon: p2.lon, brg: p2.brg + 5 }, via2);
+      if (one.length === 1) one.push(M.list().length, M.list()[0].n);
+    }
+    return { list: M.list(), one }; }, [FX.routes.stry.coords, FX.routes.n09.coords, FX.routes.byp.coords]);
+  ok(`(ідея 1) з'їзд на свою дорогу в г) записано в телефоні (${w1.map(x => x.n + '×, курс ' + x.brg + '°').join('; ')}); той самий з'їзд удруге (за 20 м, курс +5°, та сама дорога) — той самий запис (записів ${w2.one[0]} → ${w2.one[1]}, ${w2.one[2]} рази)`,
+    w1.length >= 1 && w1.every(x => x.n >= 1 && x.via) && w2.one[0] === 1 && w2.one[1] === 1 && w2.one[2] === 2 && w2.list.every(x => x.n >= 2), JSON.stringify({ w1, w2 }));
+  // водій знову стоїть на старті (як в а): перший варіант — той самий шлях головною вулицею, повз місце з'їзду
+  for (let k = 0; k < 5; k++) { await emitN('loc', { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(400); if (await app(page, () => window.__app.nav.pos.mode === 'gps')) break; await app(page, () => window.__app.nav.acceptPending()); }
+  await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && /свою дорогу/.test(document.getElementById('toasts').textContent), null, { timeout: 25000 }).catch(() => {});
+  const wt = await app(page, () => document.getElementById('toasts').textContent);
+  await shot(page, '59-my-way');
+  const wl = await app(page, () => { const L = window.__app.route.routeLog().slice(-1)[0]; return L ? { info: L.info, tiles: L.tiles, rows: L.rows.map(w => w.src + ':' + w.roads) } : null; });
+  const nW = routeReqs.length;
+  await app(page, () => { const e = [...document.querySelectorAll('#toasts > *')].find(x => /свою дорогу/.test(x.textContent)); if (e) e.click(); });
+  for (let i = 0; i < 24 && routeReqs.length <= nW; i++) await sleep(500); await sleep(2500);
+  const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => w2.list.some(x => hv([l.lat, l.lon], [x.via.lat, x.via.lon]) < 30)));
+  const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'), L = window.__app.route.routeLog().slice(-1)[0]; return { list: M.list(), first: L && L.rows[0] && L.rows[0].roads, log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях|маршрут:|ворота/.test(m)).slice(-6), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
+  ok(`(ідея 1) рейс повз це місце не дорогою водія — пропозиція: «${(wt.match(/Тут ви вже[^.]*\.[^.]*\./) || [wt.slice(0, 80)])[0]}»; дотик — точка «через» на його шляху (запити: ${wq.join(', ')})`,
+    /Тут ви вже звертали на свою дорогу \(разів: [2-9]\)\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd, wl }));
+  ok('прохід 59а–г без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  ROUTE.fn = null;
+
+  // д) (п. 39) модуль у фурі: швидкість із шини (CCVS1, пакети протоколу v1) — поправка за GPS, без GPS — справжня швидкість на спідометрі,
+  //    «стоїмо» — з шини; курс — від гіроскопа модуля
+  { const { page, ctx, errors } = await newPage(true);
+    const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+    const n = coords.length, hex = a => a.map(x => (x & 255).toString(16).padStart(2, '0')).join(''), le = (v, k) => Array.from({ length: k }, (_, i) => Math.floor(v / 2 ** (8 * i)) & 255);
+    let seq = 0, iseq = 0, yaw = 0;
+    const can = kmh => { const k = Math.round(kmh * 256), id = (0x18FEF100 | 0x80000000) >>> 0; return hex([1, seq++ & 255, ...le(Date.now() % 1e9, 4), 0, ...le(id, 4), 8, 0, k & 255, (k >> 8) & 255, 0, 0, 0, 0, 0]); };
+    const imu = y => { const s16 = v => le(v < 0 ? v + 65536 : v, 2), s32 = v => le(v < 0 ? v + 4294967296 : v, 4);
+      return hex([2, iseq++ & 255, ...le(Date.now() % 1e9, 4), ...le(1000, 2), ...le(200, 2), ...s16(0), ...s16(0), ...s16(9806), ...le(5, 2), ...le(5, 2), ...le(5, 2), ...s32(0), ...s32(0), ...s32(0), ...le(10, 2), ...s32(Math.round(y * 100)), ...s16(2500)]); };
+    const mkTrip = { id: 't-59bus', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+      route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+    const at = d => app(page, d => { const p = new window.__app.core.RouteIndex(d[1]).at(d[0]); return { lat: p.lat, lon: p.lon, brg: p.brg }; }, [d, coords]);
+    await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip);
+    // 28 с із GPS (20 м/с = 72 км/год) — шина каже на 2 % більше (73,4): поправку вчимо за GPS
+    let D = 300;
+    for (let i = 0; i < 28; i++) { const p = await at(D); await emitN('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 5, spd: 20, brg: p.brg, t: Date.now() }); await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); D += 20; }
+    const k = await app(page, () => window.__app.nav.busState());
+    ok(`(п. 39) поправку шини вивчено за GPS: шина 73,4 км/год проти GPS 72 → ×${k.k} (за ${k.m} м)`, Math.abs(k.k - 0.98) <= 0.006 && k.m >= 500, JSON.stringify(k));
+    // GPS зник: швидкість — із шини (з поправкою), на спідометрі без «≈»
+    for (let i = 0; i < 18; i++) { await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); }
+    await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(1100);
+    const s1 = await app(page, () => { const N = window.__app.nav, sp = document.getElementById('speed'); return { mode: N.pos.mode, sv: N.speedView(), val: document.getElementById('spdVal').textContent, est: sp.classList.contains('est'), rd: Math.round(N.pos.rd), spd: +N.pos.spd.toFixed(1) }; });
+    await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(300); await shot(page, '59-bus-speed');
+    ok(`без GPS спідометр — справжня швидкість із шини: «${s1.val}» (${s1.sv.kind}, ${Math.round(s1.sv.kmh)} км/год), без «≈»; позначка їде з нею (${s1.spd} м/с)`,
+      s1.mode === 'dr' && s1.sv.kind === 'bus' && Math.abs(s1.sv.kmh - 72) <= 1.5 && s1.val === '72' && !s1.est && Math.abs(s1.spd - 20) <= 1.5, JSON.stringify(s1));
+    // фура стала (шина — 0): «стоїмо» — одразу з шини, позначка не повзе
+    for (let i = 0; i < 4; i++) { await emitN('mod', { c: 'can', h: can(0) }); await sleep(500); }
+    const r0 = await app(page, () => window.__app.nav.pos.rd);
+    for (let i = 0; i < 8; i++) { await emitN('mod', { c: 'can', h: can(0) }); await sleep(500); }
+    const s2 = await app(page, r0 => { const N = window.__app.nav; return { sv: N.speedView(), dd: Math.round(N.pos.rd - r0), moving: N.debugState().moving, val: document.getElementById('spdVal').textContent }; }, r0);
+    ok(`шина каже 0 — «стоїмо» (${s2.sv.kind}, «${s2.val}»), позначка за 4 с зрушила на ${s2.dd} м`, s2.sv.kind === 'still' && s2.moving === false && Math.abs(s2.dd) <= 3 && s2.val === '0', JSON.stringify(s2));
+    // курс модуля: пакети IMU — розрахунок бере його (а не телефона); «приклад» модуля швидкості не дає
+    for (let i = 0; i < 3; i++) { await emitN('mod', { c: 'imu', h: imu(yaw += 0.5) }); await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); }
+    const s3 = await app(page, () => ({ b: window.__app.nav.busState(), yaw: window.__app.nav.debugState().yawNow }));
+    await app(page, () => { window.__app.obd.demo(true); }); await sleep(300);
+    const s4 = await app(page, () => ({ bus: window.__app.nav.busNow(), sv: window.__app.nav.speedView().kind })); await app(page, () => window.__app.obd.demo(false));
+    ok(`гіроскоп модуля: курс у розрахунок іде від модуля (${s3.b.modYaw}); «Показати приклад» у вікні модуля швидкості в розрахунок не дає (${JSON.stringify(s4.bus)}, ${s4.sv})`, s3.b.modYaw === true && s4.bus === null && s4.sv !== 'bus', JSON.stringify({ s3, s4 }));
+    await app(page, () => window.__app.guide.stopTrip());
+    ok('прохід 59д без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+
+  // е) (п. 32) свій сервер маршрутів і захист сторінки: адресу (лише https, без зайвих знаків) — до дозволених; типова політика — та сама
+  { const { page, ctx, errors } = await newPage(true, { before: p => p.addInitScript(() => { try { const s = JSON.parse(localStorage.getItem('reis.settings') || '{}'); if (!s.__t59) { s.__t59 = 1; s.csp = true; s.routeUrl = 'https://routes.example.net'; localStorage.setItem('reis.settings', JSON.stringify(s)); } } catch (_) {} }) });
+    const c1 = await app(page, () => ({ on: window.__reisCsp.on, pol: window.__reisCsp.policy }));
+    await app(page, () => { const s = JSON.parse(localStorage.getItem('reis.settings')); s.routeUrl = "https://evil.example.net; script-src *"; localStorage.setItem('reis.settings', JSON.stringify(s)); });
+    await page.reload(); await page.waitForFunction(() => window.__app && document.getElementById('boot') === null, null, { timeout: 15000 });
+    const c2 = await app(page, () => ({ on: window.__reisCsp.on, pol: window.__reisCsp.policy }));
+    ok(`(п. 32) свій сервер маршрутів (https://routes.example.net) — у connect-src захисту сторінки; адреса з «; script-src *» — ні (і політика без змін)`,
+      c1.on && /connect-src 'self' https:\/\/routes\.example\.net https:\/\/valhalla1/.test(c1.pol) && c2.on && !/evil|script-src \*/.test(c2.pol) && /connect-src 'self' https:\/\/valhalla1/.test(c2.pol), JSON.stringify({ c1: c1.pol.slice(0, 200), c2: c2.pol.slice(0, 200) }));
+    ok('прохід 59е без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+} catch (e) { ROUTE.fn = null; ok('прохід 59 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

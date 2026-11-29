@@ -1,0 +1,28 @@
+# Сервер маршрутів «Рейсу»: Valhalla (наша збірка, reis-valhalla) за Caddy (HTTPS із сертифікатом Let's Encrypt).
+# Перед запуском: ./build-image.sh, ./build-ukraine.sh; у файлі .env поруч — DOMAIN=маршрути.ваш-домен і DATA=/шлях/до/valhalla-data.
+#   docker compose up -d
+services:
+  valhalla:
+    image: reis-valhalla:${VALHALLA_VERSION:-3.9.3}
+    command: ["valhalla_service", "/data/valhalla.json", "${THREADS:-2}"]
+    volumes:
+      - ${DATA:-./data}:/data:ro
+    expose:
+      - "8002"
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.8.4
+    depends_on: [valhalla]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?впишіть DOMAIN у .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+volumes:
+  caddy_data: {}
+  caddy_config: {}
