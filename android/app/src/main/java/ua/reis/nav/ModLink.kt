@@ -43,28 +43,29 @@ import java.util.UUID
  * (оболонка №11) Модуль OBD по Bluetooth LE — «тонка» оболонка: пакети модуля передаємо у веб-частину як є, розбір — там
  * (новий параметр шини додається оновленням інтерфейсу, без нового APK).
  *
- * Як працює:
- *  • obdScan — пошук по кнопці «Знайти модуль» (дозвіл питає MainActivity саме в цю мить, не при запуску): 12 с шукаємо пристрої,
- *    що оголошують службу модуля; список — подією obdDevs { list:[{addr,name,rssi,known}], done }.
- *  • obdConnect(addr) — запам'ятовуємо модуль і підключаємось. Зв'язок (GATT) живе у фоновій службі NavService: тримається з
- *    погашеним екраном і сам відновлюється — спершу пряме підключення з паузами 1–2–5 с, далі «чекати, поки модуль з'явиться»
- *    (autoConnect) з перезапуском раз на 10 хв. Вимкнули й увімкнули Bluetooth — підключаємось знову.
- *  • obdForget — забути модуль і відключитись.
- *  • Стан — obdLink { state, dev, addr, msg }:
- *      off — модуль не вибрано · search — шукаємо (лише коли не підключено) · connecting — підключаємось ·
- *      ok — підключено, пакети йдуть · lost — зв'язок урвався, відновлюємо · err — помилка, msg: noperm (немає дозволу) ·
- *      btoff (Bluetooth вимкнено) · nobt (у телефоні немає Bluetooth LE) · locoff (Android 8–11: для пошуку треба ввімкнути
- *      геолокацію) · noservice (це не модуль «Рейсу») · scan<код> (пошук не запустився) · gatt<код> (код помилки зв'язку).
- *  • Пакети — mod { c, h }: c — назва характеристики (info · stat · can · imu · wifi), h — байти в base64.
- *  • obdWrite(c, h) — запис у характеристику модуля з правом запису (ctrl — команди модулю; у шину машини модуль не пише).
- *  • obdRecord(on) — запис «усієї шини» у файл прямо зі служби (не через JS): Download/Reis/reis-bus-<дата>.txt.
+ * Як працює (назви й події — за firmware/PROTOCOL.md, розділ «Що бачить веб-частина»):
+ *  • modScan — пошук по кнопці «Знайти модуль» (дозвіл і «Увімкнути Bluetooth?» питає MainActivity саме в цю мить
+ *    і більше ніде): 12 с шукаємо пристрої, що оголошують службу модуля; подія modScan { state: scan · done · err,
+ *    list: [{ id, name, rssi, known }], msg }.
+ *  • modConnect(id) — запам'ятовуємо модуль і підключаємось; нічого не питає (без дозволу — err/perm). Зв'язок
+ *    (GATT) живе у фоновій службі NavService: тримається з погашеним екраном і сам відновлюється — спершу пряме підключення
+ *    з паузами 1–2–5 с, далі «чекати, поки модуль з'явиться» (autoConnect) з перезапуском раз на 10 хв. Вимкнули й увімкнули
+ *    Bluetooth — підключаємось знову.
+ *  • modForget — забути модуль і відключитись.
+ *  • Стан — obdLink { state, dev, addr, msg, code }: none — модуль не вибрано · search — підключаюсь · conn — підключено,
+ *    шукаємо служби · ok — підключено, підписались на сповіщення ·
+ *    lost — зв'язок перервався, підключаюсь знову (msg lost) · err — не вдалося: msg perm (немає дозволу) · off (Bluetooth
+ *    вимкнено) · інакше — текст для водія; code — короткий код (nobt, locoff, noservice, gatt<код>, scan<код>) для журналу.
+ *  • Пакети — mod { c, h }: c — назва характеристики (info · stat · can · imu · wifi · ota), h — байти пакета hex-рядком.
+ *  • modWrite(hex) — команда в CTRL; modOta(hex) — шматок прошивки в OTA (не більше 16 без відповіді). У шину машини модуль не пише.
+ *  • modRecord(on) — запис «усієї шини» у файл прямо зі служби (не через JS): Download/Reis/reis-bus-<дата>.txt.
+ *  • Сполучення (bonding) не робимо — відкрите питання PROTOCOL.md.
  */
 @SuppressLint("MissingPermission")          // кожен виклик Bluetooth — після перевірки дозволу (canConnect / canScan) і в try
 object ModLink {
     private const val TAG = "ReisMod"
 
-    // UUID служби й характеристик — протокол v1 (firmware/PROTOCOL.md; на момент збірки оболонки — із чернетки прошивки
-    // obd/fw/src/main.cpp від 29.11). Якщо в PROTOCOL.md інші — міняти тут.
+    // UUID служби й характеристик — протокол v1, firmware/PROTOCOL.md: 7e15000N-9d1b-4b6a-9f7e-52656973a001 («52656973» — «Reis»).
     val SERVICE: UUID = UUID.fromString("7e150001-9d1b-4b6a-9f7e-52656973a001")
     private val CHARS: Map<UUID, String> = mapOf(
         UUID.fromString("7e150002-9d1b-4b6a-9f7e-52656973a001") to "info",    // читання: версія, плата, що знайдено
@@ -73,7 +74,7 @@ object ModLink {
         UUID.fromString("7e150005-9d1b-4b6a-9f7e-52656973a001") to "imu",     // сповіщення 1 Гц: датчик руху
         UUID.fromString("7e150006-9d1b-4b6a-9f7e-52656973a001") to "wifi",    // сповіщення: скан Wi-Fi (прикурювач)
         UUID.fromString("7e150007-9d1b-4b6a-9f7e-52656973a001") to "ctrl",    // запис: команди модулю
-        UUID.fromString("7e150008-9d1b-4b6a-9f7e-52656973a001") to "ota"      // запис без відповіді: оновлення прошивки
+        UUID.fromString("7e150008-9d1b-4b6a-9f7e-52656973a001") to "ota"      // запис / сповіщення: оновлення прошивки
     )
     private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     private const val SCAN_MS = 12_000L
@@ -83,7 +84,7 @@ object ModLink {
     private var app: Context? = null
     private var svc: Service? = null
     private var gatt: BluetoothGatt? = null
-    private var link = "off"
+    private var link = "none"
     private var msg = ""
     private var addr = ""
     private var name = ""
@@ -128,76 +129,91 @@ object ModLink {
     /* ---------- стан для веб-частини ---------- */
     private fun emit(type: String, o: JSONObject) { MainActivity.instance?.emit(type, o.toString()) }
 
-    private fun shown() = if (scanCb != null && link != "ok") "search" else link
+    private var code = ""
 
-    fun status(): JSONObject = JSONObject().put("state", shown()).put("dev", name).put("addr", addr).put("msg", msg)
+    /** Код → msg для веб-частини: perm, off, lost вона знає сама; решту показує як є — тож решта одразу текстом. */
+    private fun msgOf(c: String): String = when {
+        c.isEmpty() -> ""
+        c == "perm" || c == "off" || c == "lost" -> c
+        c == "nobt" -> "У телефоні немає Bluetooth LE — модуль підключити не вийде."
+        c == "locoff" -> "Щоб знайти модуль, на цьому телефоні (Android 9–11) увімкніть геолокацію."
+        c == "noservice" -> "Цей пристрій — не модуль «Рейсу». Забудьте його й знайдіть модуль ще раз."
+        c == "addr" -> "Неправильна адреса модуля — знайдіть його ще раз."
+        c.startsWith("gatt") -> "Помилка зв'язку з модулем (код ${c.removePrefix("gatt")}) — підключаюсь знову."
+        c.startsWith("scan") -> "Пошук не запустився" + (if (c.length > 4) " (код ${c.removePrefix("scan")})" else "") + " — спробуйте ще раз."
+        else -> c
+    }
+
+    fun status(): JSONObject = JSONObject().put("state", link).put("dev", name).put("addr", addr).put("msg", msgOf(code)).put("code", code)
         .put("scan", scanCb != null).put("rec", rec != null)
 
     private fun publish() = emit("obdLink", status())
 
-    private fun setLink(s: String, m: String = "") { link = s; msg = m; publish() }
+    private fun setLink(s: String, c: String = "") { link = s; code = c; publish() }
 
-    /** Помилка до підключення (немає дозволу, вимкнено Bluetooth тощо): підключений модуль вона не «відключає». */
-    fun fail(code: String) = h.post {
-        if (link == "ok") { msg = code; publish(); emitDevs(true, code) }
-        else { setLink("err", code); emitDevs(true, code) }
-    }
+    /** Пошук не вдався (немає дозволу, Bluetooth вимкнено…): лише подія modScan — зв'язку з модулем це не стосується. */
+    fun scanFail(c: String) = h.post { emitDevs(true, c) }
+
+    /** Підключитись не вийшло ще до зв'язку (немає дозволу тощо): підключений модуль це не «відключає». */
+    fun linkFail(c: String) = h.post { if (link == "ok") { code = c; publish() } else setLink("err", c) }
 
     /* ---------- пошук ---------- */
     private fun emitDevs(done: Boolean, err: String = "") {
         val list = JSONArray()
         for (o in found.values.sortedByDescending { it.optInt("rssi", -127) }) list.put(o)
-        val o = JSONObject().put("list", list).put("done", done)
-        if (err.isNotEmpty()) o.put("err", err)
-        emit("obdDevs", o)
+        val o = JSONObject().put("state", if (err.isNotEmpty()) "err" else if (done) "done" else "scan").put("list", list)
+        if (err.isNotEmpty()) o.put("msg", msgOf(err)).put("code", err)
+        emit("modScan", o)
     }
 
     private fun onFound(r: ScanResult) {
         val a = r.device?.address ?: return
         val nm = r.scanRecord?.deviceName ?: (try { r.device.name } catch (_: Exception) { null }) ?: ""
-        found[a] = JSONObject().put("addr", a).put("name", nm).put("rssi", r.rssi).put("known", a == addr)
+        found[a] = JSONObject().put("id", a).put("name", nm).put("rssi", r.rssi).put("known", a == addr)
         val now = System.currentTimeMillis()
         if (now - devsAt > 400) { devsAt = now; emitDevs(false) }
     }
 
-    private val scanEnd = Runnable { stopScan(); emitDevs(true); publish() }
+    private val scanEnd = Runnable { stopScan() }
 
     fun scan(ctx: Context) = h.post {
         app = app ?: ctx.applicationContext
-        val ad = adapter(ctx) ?: run { fail("nobt"); return@post }
-        if (!ad.isEnabled) { fail("btoff"); return@post }
+        if (missingPerms(ctx, true).isNotEmpty()) { emitDevs(true, "perm"); return@post }
+        val ad = adapter(ctx) ?: run { emitDevs(true, "nobt"); return@post }
+        if (!ad.isEnabled) { emitDevs(true, "off"); return@post }
         if (Build.VERSION.SDK_INT < 31) {
             // Android 8–11 шукає пристрої лише з увімкненою геолокацією (інакше мовчки нічого не знаходить)
             val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             val on = try { if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { true }
-            if (!on) { fail("locoff"); return@post }
+            if (!on) { emitDevs(true, "locoff"); return@post }
         }
-        val sc = ad.bluetoothLeScanner ?: run { fail("btoff"); return@post }
+        val sc = ad.bluetoothLeScanner ?: run { emitDevs(true, "off"); return@post }
         stopScan()
         found.clear()
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { h.post { if (scanCb === this) onFound(result) } }
             override fun onBatchScanResults(results: MutableList<ScanResult>) { h.post { if (scanCb === this) results.forEach { onFound(it) } } }
-            override fun onScanFailed(errorCode: Int) { h.post { if (scanCb === this) { scanCb = null; h.removeCallbacks(scanEnd); fail("scan$errorCode") } } }
+            override fun onScanFailed(errorCode: Int) { h.post { if (scanCb === this) { scanCb = null; h.removeCallbacks(scanEnd); emitDevs(true, "scan$errorCode") } } }
         }
         try {
             val filters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
             val st = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
             sc.startScan(filters, st, cb)
         } catch (e: Exception) {
-            Log.w(TAG, "scan", e); fail(if (e is SecurityException) "noperm" else "scan"); return@post
+            Log.w(TAG, "scan", e); emitDevs(true, if (e is SecurityException) "perm" else "scan"); return@post
         }
         scanCb = cb
-        if (link == "err") { link = if (addr.isEmpty()) "off" else "lost"; msg = "" }
-        publish(); emitDevs(false)
+        emitDevs(false)
         h.postDelayed(scanEnd, SCAN_MS)
     }
 
+    /** Зупинити пошук (кнопкою, після вибору модуля чи за 12 с): подія modScan { state: done } зі знайденим. */
     fun stopScan() {
         h.removeCallbacks(scanEnd)
         val cb = scanCb ?: return
         scanCb = null
         try { app?.let { adapter(it)?.bluetoothLeScanner?.stopScan(cb) } } catch (_: Exception) {}
+        emitDevs(true)
     }
 
     /* ---------- підключення ---------- */
@@ -216,7 +232,7 @@ object ModLink {
         addr = a; name = nm
         stopScan(); closeGatt(); h.removeCallbacks(reconnect)
         tries = 0
-        setLink("connecting")
+        setLink("search")
         if (svc != null) open(true)
     }
 
@@ -230,7 +246,7 @@ object ModLink {
         h.removeCallbacks(reconnect); h.removeCallbacks(watchdog)
         closeGatt()
         addr = ""; name = ""; tries = 0
-        setLink("off")
+        setLink("none")
     }
 
     /** Служба стартувала: підключаємось до запам'ятованого модуля без жодних запитів дозволу. */
@@ -240,8 +256,8 @@ object ModLink {
         val p = prefs(s)
         addr = p.getString("addr", "").orEmpty(); name = p.getString("name", "").orEmpty()
         watchBt(s)
-        if (addr.isEmpty()) { setLink("off"); return@post }
-        if (gatt == null) { tries = 0; setLink("connecting"); open(true) }
+        if (addr.isEmpty()) { setLink("none"); return@post }
+        if (gatt == null) { tries = 0; setLink("search"); open(true) }
     }
 
     fun detach() = h.post {
@@ -251,7 +267,7 @@ object ModLink {
         app?.let { record(it, false) }
         closeGatt()
         svc = null
-        link = if (addr.isEmpty()) "off" else "lost"; msg = ""
+        link = if (addr.isEmpty()) "none" else "lost"; code = ""
     }
 
     private fun watchBt(s: Service) {
@@ -261,9 +277,9 @@ object ModLink {
                 when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
                     BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> h.post {
                         h.removeCallbacks(reconnect); h.removeCallbacks(watchdog); stopScan(); closeGatt()
-                        if (addr.isNotEmpty()) setLink("err", "btoff")
+                        if (addr.isNotEmpty()) setLink("err", "off")
                     }
-                    BluetoothAdapter.STATE_ON -> h.post { if (addr.isNotEmpty() && gatt == null && svc != null) { tries = 0; setLink("connecting"); open(true) } }
+                    BluetoothAdapter.STATE_ON -> h.post { if (addr.isNotEmpty() && gatt == null && svc != null) { tries = 0; setLink("search"); open(true) } }
                 }
             }
         }
@@ -289,9 +305,9 @@ object ModLink {
 
     private fun open(direct: Boolean) {
         val ctx = app ?: return
-        if (!canConnect(ctx)) { setLink("err", "noperm"); return }
+        if (!canConnect(ctx)) { setLink("err", "perm"); return }
         val ad = adapter(ctx) ?: run { setLink("err", "nobt"); return }
-        if (!ad.isEnabled) { setLink("err", "btoff"); return }            // увімкнуть Bluetooth — підключимось самі (watchBt)
+        if (!ad.isEnabled) { setLink("err", "off"); return }            // увімкнуть Bluetooth — підключимось самі (watchBt)
         val dev: BluetoothDevice = try { ad.getRemoteDevice(addr) } catch (_: Exception) { setLink("err", "addr"); return }
         closeGatt()
         discovering = false
@@ -302,6 +318,7 @@ object ModLink {
     }
 
     private fun closeGatt() {
+        otaOut = 0
         val g = gatt ?: return
         gatt = null
         chars.clear(); ops.clear(); opBusy = false; h.removeCallbacks(opTimeout)
@@ -350,6 +367,7 @@ object ModLink {
         if (g !== gatt) { try { g.close() } catch (_: Exception) {}; return }
         if (st == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
             h.removeCallbacks(watchdog)
+            setLink("conn")                                                    // підключено, служби ще шукаємо
             // більший пакет — пачка кадрів CAN за 100 мс влазить в одне сповіщення; не відповів телефон — шукаємо служби й так
             val asked = try { g.requestMtu(MTU) } catch (_: Exception) { false }
             if (!asked) discover(g) else h.postDelayed({ discover(g) }, 1500)
@@ -358,8 +376,10 @@ object ModLink {
             // відключилось: вимкнули модуль, вийшли з машини, телефон «приспав» Bluetooth — відновлюємо самі
             closeGatt()
             if (addr.isNotEmpty() && svc != null) {
-                val why = if (status != BluetoothGatt.GATT_SUCCESS) "gatt$status" else if (msg == "noservice") msg else ""
-                setLink(if (link == "ok" || link == "lost") "lost" else "connecting", why)
+                // зв'язок був — «перервався, підключаюсь знову»; не встиг з'явитись — далі «підключаюсь» (з кодом помилки, якщо є)
+                val was = link == "ok" || link == "lost" || link == "conn"
+                val why = if (code == "noservice") code else if (was) "lost" else if (status != BluetoothGatt.GATT_SUCCESS) "gatt$status" else ""
+                setLink(if (was) "lost" else "search", why)
                 retryLater()
             }
         }
@@ -369,7 +389,7 @@ object ModLink {
         if (g !== gatt) return
         val s = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(SERVICE) else null
         if (s == null) {
-            msg = if (status == BluetoothGatt.GATT_SUCCESS) "noservice" else "gatt$status"
+            code = if (status == BluetoothGatt.GATT_SUCCESS) "noservice" else "gatt$status"
             try { g.disconnect() } catch (_: Exception) {}
             return
         }
@@ -383,7 +403,8 @@ object ModLink {
 
     private fun packet(c: BluetoothGattCharacteristic, v: ByteArray) {
         val nm = CHARS[c.uuid] ?: return
-        emit("mod", JSONObject().put("c", nm).put("h", Base64.encodeToString(v, Base64.NO_WRAP)))
+        if (nm == "ota") otaOut = 0                                            // модуль відповів станом оновлення
+        emit("mod", JSONObject().put("c", nm).put("h", hex(v)))
         recWrite(nm, v)
     }
 
@@ -415,7 +436,17 @@ object ModLink {
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) { h.post { if (g === gatt) opDone() } }
     }
 
-    /** Запис у модуль (ctrl — команди). Повертає, чи прийнято в чергу. */
+    /* OTA: не більше 16 шматків без відповіді модуля (сповіщення ota приходить кожні 4 КБ) — PROTOCOL.md, «Оновлення по повітрю» */
+    @Volatile private var otaOut = 0
+    private const val OTA_MAX = 16
+
+    fun writeOta(data: ByteArray): Boolean {
+        if (otaOut >= OTA_MAX || link != "ok") return false
+        otaOut++
+        return write("ota", data)
+    }
+
+    /** Запис у модуль (ctrl — команди, ota — шматки прошивки). Повертає, чи прийнято в чергу. */
     fun write(nm: String, data: ByteArray): Boolean {
         if (data.isEmpty() || data.size > 512) return false
         h.post {

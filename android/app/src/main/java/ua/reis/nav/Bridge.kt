@@ -625,47 +625,50 @@ open class Bridge(protected val act: MainActivity) {
         }
     }
 
-    /* ---------- (оболонка №11) модуль OBD по Bluetooth (ModLink) ---------- */
-    /** Сумісність із веб-частиною 1.1.33–1.1.39 (вона кличе це при кожному запуску): нічого не питає й не шукає —
-     *  лише каже стан; запам'ятований модуль служба підключає сама. */
+    /* ---------- (оболонка №11) модуль OBD по Bluetooth (ModLink) — назви за firmware/PROTOCOL.md ---------- */
+    /** «Знайти модуль»: дозвіл Bluetooth і «Увімкнути Bluetooth?» — саме тут і більше ніде; далі 12 с пошуку; подія modScan. */
     @JavascriptInterface
-    fun obdStart() { act.emit("obdLink", ModLink.status().toString()) }
-
-    /** «Знайти модуль»: дозвіл Bluetooth — саме тут (і лише тут чи в obdConnect), далі 12 с пошуку; список — obdDevs. */
-    @JavascriptInterface
-    fun obdScan() { main.post { act.withBt(true) { ModLink.scan(act) } } }
+    fun modScan() { main.post { act.withBt(true) { ModLink.scan(act) } } }
 
     @JavascriptInterface
-    fun obdStopScan() { main.post { ModLink.stopScan(); act.emit("obdLink", ModLink.status().toString()) } }
+    fun modStop() { main.post { ModLink.stopScan() } }
 
-    /** Вибрали модуль у списку: запам'ятати й підключитись; зв'язок далі тримає служба. */
+    /** Підключитись і запам'ятати (веб-частина кличе й на старті — для запам'ятованого модуля). Нічого не питає:
+     *  дозволу немає — obdLink { state: err, msg: perm }; Bluetooth вимкнено — { err, off }, увімкнуть — підключимось самі. */
     @JavascriptInterface
-    fun obdConnect(addr: String) {
-        val a = addr.trim().uppercase()
-        if (!Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(a)) return
-        main.post { act.withBt(false) { ModLink.connect(act, a); act.ensureService() } }
+    fun modConnect(id: String) {
+        val a = id.trim().uppercase()
+        if (!Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(a)) { ModLink.linkFail("addr"); return }
+        main.post {
+            ModLink.connect(act, a)
+            if (ModLink.missingPerms(act, false).isEmpty()) act.ensureService()
+        }
     }
 
     @JavascriptInterface
-    fun obdForget() { ModLink.forget(act) }
+    fun modForget() { ModLink.forget(act) }
 
-    @JavascriptInterface
-    fun obdStatus(): String = ModLink.status().toString()
-
-    /** Запис у характеристику модуля (ctrl — команди модулю). h — base64 або hex. */
-    @JavascriptInterface
-    fun obdWrite(c: String, h: String): Boolean {
-        val s = h.trim()
-        val data = try {
-            if (s.length % 2 == 0 && Regex("^[0-9a-fA-F]+$").matches(s)) ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
-            else Base64.decode(s, Base64.DEFAULT)
-        } catch (_: Exception) { return false }
-        return ModLink.write(c.lowercase(), data)
+    private fun hexBytes(h: String): ByteArray? {
+        val s = h.filter { !it.isWhitespace() }
+        if (s.isEmpty() || s.length % 2 != 0 || s.length > 1024 || !s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     }
 
-    /** Запис усієї шини у файл (Download/Reis) — пише служба, не JS. Відповідь — busRec. */
+    /** Команда модулю: запис у CTRL (напр., '0501' — «приклад із модуля»). */
     @JavascriptInterface
-    fun obdRecord(on: Boolean) { ModLink.record(act, on) }
+    fun modWrite(hex: String): Boolean { val d = hexBytes(hex) ?: return false; return ModLink.write("ctrl", d) }
+
+    /** Шматок оновлення прошивки в OTA: [зміщення u32][дані]. false — уже 16 шматків без відповіді модуля (зачекати сповіщення ota). */
+    @JavascriptInterface
+    fun modOta(hex: String): Boolean { val d = hexBytes(hex) ?: return false; return ModLink.writeOta(d) }
+
+    /** Стан зв'язку (те саме, що остання подія obdLink). */
+    @JavascriptInterface
+    fun modStatus(): String = ModLink.status().toString()
+
+    /** Запис усієї шини у файл (Download/Reis) — пише служба, не JS. Відповідь — busRec { state, path, bytes }. */
+    @JavascriptInterface
+    fun modRecord(on: Boolean) { ModLink.record(act, on) }
 
     @JavascriptInterface
     fun reloadUi() = act.reloadUi()

@@ -47,9 +47,9 @@ class MainActivity : Activity() {
         // їх не тримаємо: раніше потік кадрів забивав чергу на 50 місць, і губились дозволи, оновлення, стан модуля.
         private val DROP_EARLY = setOf("loc", "sens", "gnss", "gnssq", "mod", "obd")
         // стан — лише останній
-        private val LATEST_ONLY = setOf("locstate", "obdLink", "obdDevs", "pip")
+        private val LATEST_ONLY = setOf("locstate", "obdLink", "modScan", "pip")
         // ці черга не губить ніколи (їх мало)
-        private val MUST_KEEP = setOf("perm", "update", "webUpdated", "share", "obdLink", "obdDevs", "apk", "saved", "busRec")
+        private val MUST_KEEP = setOf("perm", "update", "webUpdated", "share", "obdLink", "modScan", "apk", "saved", "busRec")
         private const val PENDING_MAX = 50
     }
 
@@ -232,7 +232,7 @@ class MainActivity : Activity() {
     }
 
     /* ---------- (оболонка №11) Bluetooth для модуля OBD ---------- */
-    /** Дозвіл Bluetooth питаємо лише тоді, коли водій сам шукає чи підключає модуль. scan — потрібен ще й пошук. */
+    /** Дозвіл Bluetooth питаємо лише тоді, коли водій сам шукає модуль (modScan). scan — потрібен ще й пошук. */
     fun withBt(scan: Boolean, then: () -> Unit) {
         val need = ModLink.missingPerms(this, scan)
         if (need.isEmpty()) { btOn(then); return }
@@ -241,11 +241,11 @@ class MainActivity : Activity() {
     }
 
     private fun btOn(then: () -> Unit) {
-        val ad = ModLink.adapter(this) ?: run { ModLink.fail("nobt"); return }
+        val ad = ModLink.adapter(this) ?: run { ModLink.scanFail("nobt"); return }
         if (!ad.isEnabled) {
             btThen = then
             try { startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ON) }      // системне «Увімкнути Bluetooth?»
-            catch (e: Exception) { btThen = null; ModLink.fail("btoff") }
+            catch (e: Exception) { btThen = null; ModLink.scanFail("off") }
             return
         }
         then()
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
             // «більше не питати»: системне вікно вже не з'явиться — веб-частина пропонує відкрити налаштування програми
             val again = permissions.any { shouldShowRequestPermissionRationale(it) }
             emit("perm", JSONObject().put("bt", ok).put("ask", again).toString())
-            if (ok && t != null) btOn(t) else if (!ok) ModLink.fail("noperm")
+            if (ok && t != null) btOn(t) else if (!ok) ModLink.scanFail("perm")
         }
     }
 
@@ -302,7 +302,7 @@ class MainActivity : Activity() {
             val t = btThen
             btThen = null
             val on = ModLink.adapter(this)?.isEnabled == true
-            if (on && t != null) t() else if (!on) ModLink.fail("btoff")
+            if (on && t != null) t() else if (!on) ModLink.scanFail("off")
         }
     }
 

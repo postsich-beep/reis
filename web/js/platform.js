@@ -22,10 +22,7 @@ window.__reis = (type, d) => {
     }
     else if (type === 'tts') { if (d.id === ttsId && ttsResolve) { const r = ttsResolve; ttsResolve = null; r(); } }
     else if (type === 'stt') { if (sttHandler) sttHandler(d); }
-    // (оболонка №11) модуль OBD: пакети — одразу на шину «mod» (часті, без префікса); список і стан — ще й запам'ятати
-    else if (type === 'mod') { if (d && d.c) { mod.n++; mod.last = Date.now(); bus.emit('mod', d); } }
-    else if (type === 'obdDevs') { mod.devs = Array.isArray(d && d.list) ? d.list : []; mod.done = !!(d && d.done); mod.err = (d && d.err) || ''; bus.emit('native:obdDevs', d); }
-    else if (type === 'obdLink') { mod.link = d || null; bus.emit('native:obdLink', d); }
+    // (оболонка №11) модуль OBD — події mod { c, h }, modScan, obdLink ідуть далі як native:… (розбирає obd.js, firmware/PROTOCOL.md)
     else bus.emit('native:' + type, d);
   } catch (e) { log('err', 'native event ' + type + ': ' + e); }
 };
@@ -230,22 +227,10 @@ export function apkInBrowser() { if (N) { try { if (typeof N.apkInBrowser === 'f
 export function nativeReady() { if (N) { try { N.ready(); } catch (_) {} } }
 
 /* ---------- (оболонка №11) модуль OBD по Bluetooth ----------
-   Пошук — лише по кнопці (дозвіл Bluetooth оболонка питає саме тоді); вибраний модуль оболонка запам'ятовує, тримає зв'язок у
-   фоновій службі й сама перепідключається. Події: obdLink { state: off · search · connecting · ok · lost · err, dev, addr, msg },
-   obdDevs { list: [{ addr, name, rssi, known }], done, err }, mod { c: info · stat · can · imu · wifi, h: байти base64 } — розбір
-   пакетів тут, у веб-частині (новий параметр шини — без нового APK). */
-export const mod = { devs: [], done: true, err: '', link: null, n: 0, last: 0 };
-export const modCapable = () => !!(N && typeof N.obdScan === 'function');
-const modCall = (fn, ...a) => { if (!modCapable() || typeof N[fn] !== 'function') return false; try { const r = N[fn](...a); return r === undefined ? true : r; } catch (e) { log('warn', fn + ' ' + e); return false; } };
-export const obdScan = () => modCall('obdScan');
-export const obdStopScan = () => modCall('obdStopScan');
-export const obdConnect = addr => modCall('obdConnect', String(addr || ''));
-export const obdForget = () => modCall('obdForget');
-export const obdWrite = (c, h) => !!modCall('obdWrite', String(c || ''), String(h || ''));
-export const obdRecord = on => modCall('obdRecord', !!on);
-export function obdStatus() { const r = modCall('obdStatus'); try { return typeof r === 'string' ? JSON.parse(r) : null; } catch (_) { return null; } }
-/** base64 з пакета mod → байти */
-export function modBytes(h) { try { const s = atob(String(h || '')); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; } catch (_) { return new Uint8Array(0); } }
+   Методи оболонки й події — firmware/PROTOCOL.md («Що бачить веб-частина»): N.modScan() (лише кнопкою; дозвіл Bluetooth —
+   тут), modStop(), modConnect(id) (без запиту дозволу), modForget(), modWrite(hex), modOta(hex), modRecord(on); події
+   mod { c, h: hex }, modScan { state, list, msg }, obdLink { state, dev, msg } — їх веде obd.js. */
+export const modCapable = () => !!(N && typeof N.modScan === 'function');
 
 /* ---------- (оболонка №11, просьба Діми) гучне попередження ----------
    Звучить і тоді, коли звук програми вимкнено, а звук мультимедіа на нулі (потік будильника), з вібрацією.

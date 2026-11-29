@@ -5883,23 +5883,23 @@ if (run('49')) try {
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 49 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід 55: (оболонка №11) підставна оболонка шле share, obdDevs, obdLink, mod, webUpdated — реакція веб-частини ============
-   «Поділитись» → «Рейс»: з координатами — точка й картка; лише текст — пошук із цим текстом; Bluetooth-модуль: при запуску лише
-   obdStart (без пошуку й запиту дозволу), пошук / підключення / «забути» — по виклику; пакети mod доходять до шини як є;
+   «Поділитись» → «Рейс»: з координатами — точка й картка; лише текст — пошук із цим текстом; Bluetooth-модуль (назви —
+   firmware/PROTOCOL.md): при запуску пошуку немає; події modScan / obdLink / mod доходять до шини як є (hex);
    гучне попередження йде в оболонку; неправильний підпис оновлення — одне повідомлення. Сама оболонка (Kotlin) тут не перевіряється. */
 if (run('55')) try {
   const { page, ctx, errors } = await newPage(true, { before: p => p.addInitScript(() => {
     const N = window.ReisNative, C = window.__nativeCalls;
     window.__nativeRev = 11;
-    N.obdStart = () => { C.push('obdStart'); }; N.obdScan = () => { C.push('obdScan'); }; N.obdStopScan = () => { C.push('obdStopScan'); };
-    N.obdConnect = a => { C.push('obdConnect:' + a); }; N.obdForget = () => { C.push('obdForget'); };
-    N.obdStatus = () => JSON.stringify({ state: 'off', dev: '', addr: '', msg: '' }); N.obdWrite = (c, h) => { C.push('obdWrite:' + c + ':' + h); return true; };
+    N.modScan = () => { C.push('modScan'); }; N.modStop = () => { C.push('modStop'); };
+    N.modConnect = a => { C.push('modConnect:' + a); }; N.modForget = () => { C.push('modForget'); };
+    N.modStatus = () => JSON.stringify({ state: 'none', dev: '', addr: '', msg: '' }); N.modWrite = h => { C.push('modWrite:' + h); return true; };
     N.urgentAlert = (l, t) => { C.push('urgent:' + l + ':' + t); };
   }) });
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   const calls = () => app(page, () => window.__nativeCalls.slice());
   await sleep(1700);                                    // share.js приймає події одразу, коли інтерфейс устав
   let c = await calls();
-  ok('запуск: оболонці лише «стан модуля» (obdStart), без пошуку й запиту дозволу Bluetooth', c.includes('obdStart') && !c.includes('obdScan'), c.filter(x => /^obd/.test(x)).join());
+  ok('запуск: пошуку модуля (а з ним і запиту дозволу Bluetooth) немає', !c.includes('modScan'), c.filter(x => /^mod/.test(x)).join());
   const card = () => app(page, () => { const b = document.getElementById('srCard'); return { shown: !!b && !b.hidden, text: b ? b.textContent.replace(/\s+/g, ' ').trim() : '', search: document.body.classList.contains('sr-on'), inp: (document.getElementById('srIn') || {}).value || '' }; });
   // 1) Google Maps «Поділитись»: назва, адреса, коротке посилання; оболонка вже розгорнула посилання й дала координати
   await emitN('share', { src: 'send', text: 'Склад «Тест-Логістик»\nвулиця Складська, 5, Київ', url: 'https://maps.app.goo.gl/AbCdEf123', lat: 50.4501, lon: 30.5234, how: 'pin' });
@@ -5941,32 +5941,28 @@ if (run('55')) try {
   ok('розбір: координати в тексті з комою; адреса з поштовим індексом — не координати; lat:null — не точка «0»; @середина карти — точка', plans[0] && Math.abs(plans[0].lat - 49.84123) < 1e-6 && plans[1] && plans[1].q === 'вулиця Стрийська, 109, Львів, 79000' && plans[2] && plans[2].q === 'Київ' && plans[3] && plans[3].lat === 49.1 && plans[4] === null, JSON.stringify(plans.slice(0, 5)));
   ok('розбір посилань: шпилька !3d!4d точніша за середину карти; ?q=широта,довгота; geo:0,0?q=…; geo:широта,довгота', plans[5] && plans[5].lat === 50.4501123 && plans[5].lon === 30.5234567 && plans[6] && plans[6].lat === 49.8 && plans[6].lon === 24 && plans[7] && plans[7].lat === 48.5 && plans[8] && plans[8].lon === 30.73, JSON.stringify(plans.slice(5, 9)));
   ok('розбір тексту: у пошук — рядок, схожий на адресу, без підпису «Адреса:»; «до 18:00» — не адреса', plans[9] && plans[9].q === 'с. Тестове, вул. Польова 3', JSON.stringify(plans[9]));
-  // 6) модуль: пошук по виклику, список, підключення, стан, пакети як є
-  const pm = await app(page, async () => { const P = await import('./js/platform.js'); window.__mods = []; window.__app.bus.on('mod', d => window.__mods.push(d)); window.__devs = null; window.__app.bus.on('native:obdDevs', d => { window.__devs = d; });
-    return { cap: P.modCapable(), scan: P.obdScan(), st: P.obdStatus() }; });
-  ok('оболонка №11 уміє модуль; «Знайти модуль» — виклик оболонки (дозвіл питає вона саме тоді)', pm.cap && pm.scan === true && (await calls()).includes('obdScan') && pm.st && pm.st.state === 'off', JSON.stringify(pm));
-  await emitN('obdLink', { state: 'search', dev: '', addr: '', msg: '' });
-  await emitN('obdDevs', { list: [{ addr: 'AA:BB:CC:DD:EE:01', name: 'Reis-0A1B2C', rssi: -58, known: false }, { addr: 'AA:BB:CC:DD:EE:02', name: 'Reis-77FF00', rssi: -80, known: false }], done: false });
+  // 6) модуль (назви — firmware/PROTOCOL.md): події оболонки доходять до шини як є; розбір пакетів — obd.js (гілка прошивки)
+  await app(page, () => { const b = window.__app.bus; window.__mods = []; window.__scans = []; b.on('native:mod', d => window.__mods.push(d)); b.on('native:modScan', d => window.__scans.push(d)); });
+  const pm = await app(page, async () => { const P = await import('./js/platform.js'); return P.modCapable(); });
+  ok('оболонка №11 уміє модуль (є modScan)', pm === true);
+  await emitN('modScan', { state: 'scan', list: [{ id: 'AA:BB:CC:DD:EE:01', name: 'Reis-0A1B2C', rssi: -58 }] });
+  await emitN('modScan', { state: 'done', list: [{ id: 'AA:BB:CC:DD:EE:01', name: 'Reis-0A1B2C', rssi: -58 }, { id: 'AA:BB:CC:DD:EE:02', name: 'Reis-77FF00', rssi: -80 }] });
+  await emitN('obdLink', { state: 'search', dev: 'Reis-0A1B2C', addr: 'AA:BB:CC:DD:EE:01', msg: '' });
   await sleep(100);
-  let ms = await app(page, async () => { const P = await import('./js/platform.js'); return { devs: P.mod.devs.length, done: P.mod.done, link: P.mod.link && P.mod.link.state, got: window.__devs && window.__devs.list.length, conn: window.__app.obd.st.conn }; });
-  ok('список знайдених модулів дійшов (2), пошук ще йде; «шукаю» — ще не «підключено»', ms.devs === 2 && !ms.done && ms.got === 2 && ms.link === 'search' && !ms.conn, JSON.stringify(ms));
-  await app(page, async () => { const P = await import('./js/platform.js'); P.obdConnect('AA:BB:CC:DD:EE:01'); });
-  await emitN('obdLink', { state: 'connecting', dev: 'Reis-0A1B2C', addr: 'AA:BB:CC:DD:EE:01', msg: '' });
+  let ms = await app(page, () => ({ scans: window.__scans.map(x => x.state + ':' + x.list.length).join(), conn: window.__app.obd.st.conn }));
+  ok('список знайдених модулів (modScan: шукаю → готово, 2 модулі) дійшов; «підключаюсь» — ще не «підключено»', ms.scans === 'scan:1,done:2' && !ms.conn, JSON.stringify(ms));
   await emitN('obdLink', { state: 'ok', dev: 'Reis-0A1B2C', addr: 'AA:BB:CC:DD:EE:01', msg: '' });
-  // пакет CAN як є: [тип][номер][t0] + запис; оболонка передає base64, веб-частина розбирає сама
-  const raw = [0x02, 0x07, 0x10, 0x27, 0x00, 0x00, 0x05, 0x18, 0xFE, 0xF1, 0x00, 0x08, 0x00, 0x80, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00];
-  const b64 = Buffer.from(raw).toString('base64');
-  for (let i = 0; i < 30; i++) await emitN('mod', { c: 'can', h: b64 });
-  await emitN('mod', { c: 'stat', h: 'AQI=' });
+  // пакет CAN як є (PROTOCOL.md): [тип 1][номер][t0 u32] + запис [dt][id u32, біт 31 — розширений][dlc][дані]; hex-рядок
+  const raw = [0x01, 0x07, 0x10, 0x27, 0x00, 0x00, 0x05, 0x00, 0xF1, 0xFE, 0x98, 0x08, 0x00, 0x80, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00];
+  const hex = Buffer.from(raw).toString('hex').toUpperCase();
+  for (let i = 0; i < 30; i++) await emitN('mod', { c: 'can', h: hex });
+  await emitN('mod', { c: 'stat', h: '0301' + '00'.repeat(36) });
   await sleep(150);
-  ms = await app(page, async ([b64]) => { const P = await import('./js/platform.js'); const b = P.modBytes(b64); return { n: window.__mods.length, c: window.__mods[0] && window.__mods[0].c, same: window.__mods[0] && window.__mods[0].h === b64, bytes: Array.from(b).slice(0, 8), conn: window.__app.obd.st.conn, dev: window.__app.obd.st.dev, last: window.__mods[30] && window.__mods[30].c }; }, [b64]);
-  ok('підключили вибраний модуль (адреса в оболонку), стан «підключено» — модуль у веб-частині підключений', (await calls()).includes('obdConnect:AA:BB:CC:DD:EE:01') && ms.conn && ms.dev === 'Reis-0A1B2C', JSON.stringify(ms));
-  ok('пакети модуля доходять на шину «mod» як є (31 = 30 can + 1 stat), base64 → ті самі байти', ms.n === 31 && ms.c === 'can' && ms.same && ms.last === 'stat' && ms.bytes.join() === raw.slice(0, 8).join(), JSON.stringify(ms));
-  const wr = await app(page, async () => { const P = await import('./js/platform.js'); return [P.obdWrite('ctrl', '0102'), P.obdRecord(true), P.obdForget()]; });
-  c = await calls();
-  ok('команда модулю, «забути» — виклики оболонки', wr[0] === true && c.includes('obdWrite:ctrl:0102') && c.includes('obdForget'), c.slice(-4).join());
-  await emitN('obdLink', { state: 'off', dev: '', addr: '', msg: '' }); await sleep(100);
-  ok('забули модуль — «пристрою немає»', await app(page, () => !window.__app.obd.st.conn));
+  ms = await app(page, ([hex]) => ({ n: window.__mods.length, c: window.__mods[0] && window.__mods[0].c, same: window.__mods[0] && window.__mods[0].h === hex, conn: window.__app.obd.st.conn, dev: window.__app.obd.st.dev, last: window.__mods[30] && window.__mods[30].c }), [hex]);
+  ok('obdLink «ok» — модуль у веб-частині підключений', ms.conn && ms.dev === 'Reis-0A1B2C', JSON.stringify(ms));
+  ok('пакети модуля доходять на шину як є (31 = 30 can + 1 stat, той самий hex)', ms.n === 31 && ms.c === 'can' && ms.same && ms.last === 'stat', JSON.stringify(ms));
+  await emitN('obdLink', { state: 'none', dev: '', addr: '', msg: '' }); await sleep(100);
+  ok('забули модуль (obdLink «none») — «пристрою немає»', await app(page, () => !window.__app.obd.st.conn));
   // 7) гучне попередження (просьба Діми): у оболонку — ступінь і текст, навіть коли звук програми вимкнено
   const ua = await app(page, async () => { const P = await import('./js/platform.js'); window.__app.S.mute = true; const r = [P.urgentCapable(), P.urgentAlert(100, 'Обмеження висоти 3,8 метра через 100 метрів')]; window.__app.S.mute = false; return r; });
   c = await calls();
@@ -5978,8 +5974,8 @@ if (run('55')) try {
   ok('неправильний підпис оновлення — одне повідомлення «підпис не збігся», інтерфейс не перезавантажується', sg.n === 1 && sg.rl === 0, JSON.stringify(sg).slice(0, 200));
   await shot(page, '55-sig-bad');
   // 9) стара оболонка (№10): ні модуля, ні гучних попереджень — веб-частина не падає
-  const old = await app(page, async () => { const N = window.ReisNative; delete N.obdScan; delete N.urgentAlert; const P = await import('./js/platform.js'); return [P.modCapable(), P.obdScan(), P.urgentAlert(100, 'x')]; });
-  ok('стара оболонка: модуля й гучних попереджень немає — функції чесно кажуть «ні»', old.join() === 'false,false,false', old.join());
+  const old = await app(page, async () => { const N = window.ReisNative; delete N.modScan; delete N.urgentAlert; const P = await import('./js/platform.js'); return [P.modCapable(), P.urgentAlert(100, 'x')]; });
+  ok('стара оболонка: модуля й гучних попереджень немає — функції чесно кажуть «ні»', old.join() === 'false,false', old.join());
   ok('прохід 55 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 55 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
