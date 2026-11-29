@@ -6978,6 +6978,204 @@ if (run('63')) try {
   await A.ctx.close(); await B.ctx.close();
 } catch (e) { ok('прохід 63 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 
+/* ============ прохід 58: (п. 58, просьба Олексія 29.11) «Огляд рейсу» — розібрати рейс спокійно, без поїздки ============
+   «Подумай, може бути ще режим зробити… без їзди… просто подивитись, не в рейс, а подивитись, особливо якщо це на планшеті, де більший
+   екран, щоб можна було проаналізувати». Підставний рейс Харків → «Полтава» (26,8 км): проїзд 4,2 м (впритул), міст 15 т і проїзд 3,8 м
+   (фура 4,0 м · 20 т не проходить), перевірене бістро, АЗС і зона сервісу з бази; за кермом уже 4 год 12 хв — перерва випадає на рейс.
+   Планшет набік 1000×540 і телефон 393×800. */
+if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'планшет набік 1000×540' }, { n: 'phone', w: 393, h: 800, dpr: 2, title: 'телефон 393×800' }].filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+  const HZ58 = (() => {
+    const groups = [['h', 4.2, 'вулиця Тестова', 40, 0], ['h', 3.8, 'вулиця Мостова', 40, 1], ['w', 15, 'М-03', 300, 1]];
+    const raw = [[coords[turnIdx[3] + 60], 315, 0], [coords[turnIdx[3] + 300], 315, 1], [coords[turnIdx[3] + 150], 315, 2]];
+    const pts = []; let pla = 0, plo = 0, pg = 0;
+    for (const [c, brg, gid] of raw) { const a = Math.round(c[0] * 1e5), b = Math.round(c[1] * 1e5); pts.push(a - pla, b - plo, Math.floor(brg / 5), gid - pg); pla = a; plo = b; pg = gid; }
+    return { v: 2, date: '20261129', groups, pts };
+  })();
+  const SAT = { req: [] }, EXT = [], T = sc.title, tab = sc.n === 'tab';
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr, before: async pg => {
+    await pg.route('**/data/hazards.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HZ58) }));
+    await pg.route(/^https:\/\/server\.arcgisonline\.com\//, r => { SAT.req.push(r.request().url()); r.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: SAT_PNG }); });
+    // водій уже 4 год 12 хв за кермом без перерви (лічильник poi.js): 4,5 год закінчаться за 18 хв — посеред цього рейсу
+    await pg.addInitScript(() => { try { localStorage.setItem('reis.drive', JSON.stringify({ drive: 4.2 * 3600, stand: 0, t: Date.now() })); } catch (_) {} });
+    pg.on('request', rq => { const u = rq.url(); if (!u.startsWith(BASE) && !/^data:|^blob:/.test(u)) EXT.push(u); }); } });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const R = sel => app(page, sel => { const e = document.querySelector(sel); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }, sel);
+  const rvst = () => app(page, () => { const A = window.__app, v = A.review.rv, m = A.map.map, c = m.getCenter(), box = document.getElementById('rv');
+    return { open: v.open, cls: box ? box.className : '', cur: v.cur, filter: v.filter, sat: !!m.getLayer('rv-sat'), mapType: A.S.mapType, zoom: Math.round(m.getZoom() * 10) / 10, c: [c.lat, c.lng],
+      run: v.run ? { on: v.run.on, k: v.run.k, t: Math.round(v.run.t), d: Math.round(v.run.d) } : null, total: v.tp ? Math.round(v.tp.total) : 0, active: A.guide.g.active, spoken: window.__spoken.length,
+      rows: [...document.querySelectorAll('#rvList .rv-row')].map(x => ({ i: +x.dataset.i, k: (x.className.match(/k-(\w+)/) || [])[1], on: x.classList.contains('on'), run: x.classList.contains('run'), txt: x.textContent.replace(/\s+/g, ' ').trim() })),
+      items: v.items.map(x => ({ k: x.k, d: Math.round(x.d), t: Math.round(x.t), title: x.title, lvl: x.lvl || '', near: (x.near || []).map(n => n.name + ' ' + n.rel) })), stats: v.stats,
+      kv: (document.querySelector('#rv .rv-kv') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), chips: [...document.querySelectorAll('#rv .rv-chip')].map(x => x.textContent.replace(/\s+/g, ' ').trim()),
+      hidden: ['#top', '#bottom', '#rail', '#speed'].filter(s => { const e = document.querySelector(s); return e && getComputedStyle(e).visibility === 'hidden'; }).length,
+      sel: !!document.querySelector('.rvm-sel'), runMk: !!document.querySelector('.rvm-run'), dots: m.getSource('rv-pts') ? m.getSource('rv-pts')._data.features.length : 0, toast: document.getElementById('toasts').textContent }; });
+  // точки рейсу на екрані: скільки з них у вільній частині карти (поза колонкою чи шторкою)
+  const routeIn = () => app(page, () => { const A = window.__app, m = A.map.map, cs = A.review.rv.route.coords, b = document.getElementById('rv').getBoundingClientRect(), side = innerWidth > innerHeight; let n = 0, out = 0;
+    for (let i = 0; i < cs.length; i += 8) { const p = m.project([cs[i][1], cs[i][0]]); n++; if (p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight || (side ? p.x > b.left - 4 : p.y > b.top - 4)) out++; } return { n, out }; });
+  const itemOnScreen = i => app(page, i => { const A = window.__app, m = A.map.map, it = A.review.rv.items[i], b = document.getElementById('rv').getBoundingClientRect(), p = m.project([it.lon, it.lat]), side = innerWidth > innerHeight;
+    return { x: Math.round(p.x), y: Math.round(p.y), free: p.x >= 0 && p.y >= 0 && (side ? p.x < b.left - 10 && p.y <= innerHeight : p.y < b.top - 10 && p.x <= innerWidth) }; }, i);
+  // а) рейс на карті: стоїмо на старті, тицяємо у фініш → шторка вибору маршруту; поруч із «Поїхали» — «Огляд»
+  await emitN('loc', { prov: 'gps', lat: A[0], lon: A[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), B); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && !!document.querySelector('#routePick [data-rp="review"]'), null, { timeout: 15000 }); await sleep(2600);   // тиха перевірка «варіанта через заборону» й області — до огляду
+  const pb = await app(page, () => { const g = document.querySelector('#routePick [data-rp="go"]').getBoundingClientRect(), r = document.querySelector('#routePick [data-rp="review"]'), rr = r.getBoundingClientRect(), box = document.getElementById('routePick').getBoundingClientRect();
+    return { same: Math.abs(g.top - rr.top) < 2, gw: Math.round(g.width), rw: Math.round(rr.width), txt: r.textContent.trim(), inside: rr.right <= box.right + 1 && rr.bottom <= box.bottom + 1, cut: [...r.querySelectorAll('span')].some(e => e.scrollWidth > e.clientWidth + 1) }; });
+  await shot(page, `58-${sc.n}-pick`);
+  ok(`[${T}] шторка вибору маршруту: «${pb.txt}» — у тому самому ряду, що й «Поїхали» (${pb.gw} і ${pb.rw} px), у шторці, напис не обрізано`, pb.same && pb.txt === 'Огляд' && pb.inside && !pb.cut && pb.gw > pb.rw, JSON.stringify(pb));
+  // фонові опитування (мітки водіїв, область і тривоги) живуть своїм розкладом і до огляду не стосуються — на час перевірки вимикаємо
+  await app(page, () => { const S = window.__app.S; S.repShare = false; S.lookahead = false; }); await sleep(300);
+  const ext0 = EXT.length, rq0 = routeReqs.length, geo0 = geoReqs.length;
+  // б) «Огляд»: карта з усім рейсом, список уздовж шляху
+  await page.click('#routePick [data-rp="review"]');
+  await page.waitForFunction(() => window.__app.review.rv.open && window.__app.roads.hz.ready && window.__app.review.rv.stats.hz, null, { timeout: 10000 }); await sleep(900);
+  const s1 = await rvst(), box1 = await R('#rv'), ri1 = await routeIn();
+  await shot(page, `58-${sc.n}-overview`);
+  ok(tab ? `[${T}] огляд — колонка праворуч ${box1.w} px (${Math.round(box1.w / sc.w * 100)} % ширини) на всю висоту (${box1.h} з ${sc.h}), карта ліворуч; рейс цілком на вільній карті (поза: ${ri1.out} з ${ri1.n})`
+    : `[${T}] огляд — шторка знизу ${box1.h} px (${Math.round(box1.h / sc.h * 100)} % висоти) на всю ширину, карта згори; рейс цілком на вільній карті (поза: ${ri1.out} з ${ri1.n})`,
+    s1.open && (tab ? /side/.test(s1.cls) && box1.w >= 0.35 * sc.w && box1.w <= 0.41 * sc.w && box1.r >= sc.w - 10 && box1.h >= sc.h - 20 : /sheet/.test(s1.cls) && box1.w >= sc.w - 20 && box1.h >= 0.5 * sc.h && box1.h <= 0.62 * sc.h && box1.b >= sc.h - 12) && ri1.out === 0, JSON.stringify({ box1, ri1, cls: s1.cls }));
+  ok(`[${T}] у огляді карта чиста: верхня й нижня плашки, кнопки й круг швидкості сховано (${s1.hidden} з 4); шторки вибору немає; на карті — точки списку (${s1.dots})`, s1.hidden === 4 && s1.dots >= 8 && (await R('#routePick')) === null, JSON.stringify({ hidden: s1.hidden, dots: s1.dots }));
+  ok(`[${T}] зведення згори: «${s1.kv}»`, /27 км · 30 хв/.test(s1.kv) && /прибуття ≈ \d+:\d\d/.test(s1.kv) && /обмежень: 2/.test(s1.kv) && /впритул: 1/.test(s1.kv) && /4,0 м · 20 т/.test(s1.kv), s1.kv);
+  const K = k => s1.items.filter(x => x.k === k), mono = s1.items.every((x, i, a) => !i || x.d >= a[i - 1].d);
+  ok(`[${T}] список уздовж шляху по порядку (${s1.items.length}): ${s1.items.map(x => x.k + '@' + (x.d / 1000).toFixed(1)).join(' ')}`,
+    mono && s1.items[0].k === 'start' && s1.items[s1.items.length - 1].k === 'finish' && K('turn').length >= 3 && K('limit').length === 2 && K('tight').length === 1 && K('road').some(x => x.title === 'М-03') && K('vp').length === 1 && K('stop').length >= 1 && K('brk').length === 1, JSON.stringify(s1.items.map(x => [x.k, x.d, x.title])));
+  const lim = K('limit').map(x => x.title), tg = K('tight')[0] || {}, brk = K('brk')[0] || {}, stopTxt = s1.rows.filter(x => x.k === 'stop').map(x => x.txt);
+  ok(`[${T}] обмеження з довідника: ${lim.map(x => '«' + x + '»').join(', ')}; «впритул» окремо: «${tg.title}» (${(tg.d / 1000).toFixed(1)} км)`, lim.some(x => /15/.test(x)) && lim.some(x => /3,8/.test(x)) && /Впритул: проїзд 4,2/.test(tg.title || ''), JSON.stringify({ lim, tg }));
+  ok(`[${T}] перерва приблизно тут — ${(brk.d / 1000).toFixed(1)} км (за плановим часом ${Math.round(brk.t / 60)} хв: 4,5 год закінчаться), поруч перевірене: ${brk.near && brk.near.join(', ')}`,
+    Math.abs(brk.t - 18 * 60) <= 90 && brk.near && brk.near.some(x => /Бістро \(тест\)/.test(x)), JSON.stringify(brk));
+  ok(`[${T}] стоянки й АЗС із загальної бази — без слів «для фур»: ${stopTxt.map(x => '«' + x + '»').join(', ')}`, stopTxt.length >= 1 && !s1.rows.some(x => x.k === 'stop' && /фур/i.test(x.txt)), JSON.stringify(stopTxt));
+  ok(`[${T}] у кожного рядка — відстань від старту й плановий час: «${(s1.rows.find(x => x.k === 'limit') || {}).txt}»`, s1.rows.length === s1.items.length && s1.rows.filter(x => x.k !== 'start').every(x => /\d+(,\d)? (км|м)\s*\d+:\d\d$/.test(x.txt)), JSON.stringify(s1.rows.slice(0, 4)));
+  // в) дотик до рядка — карта туди; «наступне» / «попереднє»
+  const iL = s1.items.findIndex(x => x.k === 'limit' && /3,8/.test(x.title));
+  await page.click(`#rvList .rv-row[data-i="${iL}"]`); await sleep(900);
+  const s2 = await rvst(), on2 = await itemOnScreen(iL);
+  ok(`[${T}] дотик до «${s1.items[iL].title}» — рядок підсвічено, карта там (зум ${s2.zoom}, точка у вільній частині карти: ${on2.x}, ${on2.y}), кільце на місці`, s2.cur === iL && s2.rows.find(x => x.i === iL).on && on2.free && s2.zoom >= 15 && s2.sel, JSON.stringify({ cur: s2.cur, on2, zoom: s2.zoom }));
+  await page.click('#rv [data-rv="next"]'); await sleep(700); const s3 = await rvst();
+  await page.click('#rv [data-rv="prev"]'); await sleep(700); const s4 = await rvst(), on4 = await itemOnScreen(s4.cur);
+  ok(`[${T}] «наступне» — ${s3.items[s3.cur] && s3.items[s3.cur].k} (${s3.cur}), «попереднє» — знову ${s4.cur}; карта за ними`, s3.cur === iL + 1 && s4.cur === iL && on4.free, JSON.stringify({ s3: s3.cur, s4: s4.cur, on4 }));
+  // перерва: рядок і карта
+  const iB = s1.items.findIndex(x => x.k === 'brk');
+  await page.click(`#rvList .rv-row[data-i="${iB}"]`); await sleep(900); await shot(page, `58-${sc.n}-break`);
+  // г) фільтр «Обмеження»
+  await page.click('#rv [data-rvf="lim"]'); await sleep(300); const s5 = await rvst();
+  ok(`[${T}] фільтр «Обмеження»: ${s5.rows.map(x => x.k).join(', ')} (кнопки: ${s5.chips.join(' | ')})`, s5.filter === 'lim' && s5.rows.length === s5.items.filter(x => ['limit', 'tight', 'warn', 'kyiv', 'wx', 'air'].includes(x.k)).length + 2 && s5.rows.filter(x => ['limit', 'tight'].includes(x.k)).length === 3 && s5.rows.slice(1, -1).every(x => ['limit', 'tight', 'warn', 'kyiv', 'wx', 'air'].includes(x.k)), JSON.stringify(s5.rows.map(x => x.k)));
+  const dl = (await rvst()).dots;
+  await page.click('#rv [data-rvf="all"]'); await sleep(300); const s6 = await rvst();
+  ok(`[${T}] на карті — точки лише вибраного: «Обмеження» ${dl}, «Усе» ${s6.dots}`, dl === s5.rows.length - 2 && s6.dots === s6.items.length - 2, String(dl));
+  const rd = await readCheck(page, '#rv', '#rvList');
+  if (tab) { await app(page, () => { window.__app.S.theme = 'night'; window.__app.map.applyTheme(); }); await sleep(400); await shot(page, '58-tab-night');
+    const rdn = await readCheck(page, '#rv', '#rvList'); await app(page, () => { window.__app.S.theme = 'day'; window.__app.map.applyTheme(); }); await sleep(300);
+    ok(`[${T}] уночі огляд теж читається ${rdn.length ? '— ' + rdn.join('; ') : ''}`, !rdn.length, rdn.join(' | ')); }
+  ok(`[${T}] огляд читається: написи не дрібніші 12 px, не обрізані, не перекриті, контраст ≥ 3:1 ${rd.length ? '— ' + rd.join('; ') : ''}`, !rd.length, rd.join(' | '));
+  // д) «Прогнати»: позначка їде вздовж рейсу з прискоренням, список підсвічує; без голосу й без ведення
+  await page.click(`#rvList .rv-row[data-i="0"]`); await sleep(500);
+  const sp0 = (await rvst()).spoken;
+  await page.click('#rv [data-rv="run"]'); await sleep(300);
+  const r0 = await rvst();
+  await page.click('#rv [data-rv="speed"]'); await page.click('#rv [data-rv="speed"]'); await sleep(2200);
+  const r1 = await rvst();
+  await shot(page, `58-${sc.n}-run`);
+  ok(`[${T}] «Прогнати»: почали з ×${r0.run && r0.run.k}, перемкнули на ×${r1.run && r1.run.k}; за 2 с позначка проїхала ${r1.run && (r1.run.d / 1000).toFixed(1)} км (${r1.run && Math.round(r1.run.t / 60)} хв за планом), підсвічено «${(r1.rows.find(x => x.run) || {}).txt}»`,
+    !!r0.run && r0.run.k === 50 && !!r1.run && r1.run.k === 200 && r1.run.d > 2000 && r1.run.t > 200 && r1.runMk && r1.rows.some(x => x.run), JSON.stringify({ r0: r0.run, r1: r1.run }));
+  await page.waitForFunction(() => { const r = window.__app.review.rv.run; return r && !r.on; }, null, { timeout: 20000 }); await sleep(300);
+  const r2 = await rvst();
+  ok(`[${T}] доїхали до фінішу за ${r2.run && Math.round(r2.run.t / 60)} хв за планом (рейс — ${Math.round(r2.total / 60)} хв): «${r2.toast.trim().slice(0, 60)}»; без голосу (${r2.spoken - sp0} фраз) і без ведення (рейс ${r2.active ? 'почато' : 'не почато'})`,
+    !!r2.run && r2.run.t === r2.total && /Прогнали до фінішу/.test(r2.toast) && r2.spoken === sp0 && !r2.active && r2.rows[r2.rows.length - 1].run, JSON.stringify({ run: r2.run, total: r2.total, spoken: r2.spoken, active: r2.active }));
+  await page.click('#rv [data-rv="stop"]'); await sleep(300);
+  // е) «Фініш згори»: супутник біля фінішу лише на час огляду; вибір типу карти водія не змінено
+  await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const ext1 = EXT.length;
+  await page.click('#rv [data-rv="fin"]'); for (let i = 0; i < 40 && !SAT.req.length; i++) await sleep(150); await sleep(900);
+  const f1 = await rvst(), onF = await itemOnScreen(f1.items.length - 1);
+  await shot(page, `58-${sc.n}-fin`);
+  ok(`[${T}] «Фініш згори»: знімок супутника (${SAT.req.length} квадратів), зум ${f1.zoom}, фініш у вільній частині карти; тип карти водія — як був («${f1.mapType}»)`, f1.sat && SAT.req.length > 0 && f1.zoom >= 16.5 && onF.free && f1.mapType === 'scheme' && f1.cur === f1.items.length - 1, JSON.stringify({ sat: f1.sat, n: SAT.req.length, zoom: f1.zoom, onF, mapType: f1.mapType }));
+  await page.click('#rv [data-rv="fin"]'); await sleep(400); const f2 = await rvst();
+  await ctx.setOffline(true); await sleep(300); await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  await page.click('#rv [data-rv="fin"]'); await sleep(700); const f3 = await rvst();
+  await ctx.setOffline(false); await sleep(300); if (f3.sat) { await page.click('#rv [data-rv="fin"]'); await sleep(300); }
+  ok(`[${T}] «Знову схема» — знімок прибрано; без інтернету — фініш на схемі й підказка «${f3.toast.trim()}»`, !f2.sat && !f3.sat && /лише з інтернетом/.test(f3.toast) && f3.zoom >= 16.5, JSON.stringify({ f2: f2.sat, f3: f3.sat, toast: f3.toast }));
+  // ж) у мережу огляд нічого не шле (крім знімків супутника після «Фініш згори»)
+  const extR = EXT.slice(ext0).filter(u => !/server\.arcgisonline\.com/.test(u)), satBefore = EXT.slice(ext0, ext1).filter(u => /arcgisonline/.test(u)).length;
+  ok(`[${T}] за весь огляд — жодного запиту в мережу (маршрут ${routeReqs.length - rq0}, пошук ${geoReqs.length - geo0}, інше: ${extR.length}); знімки супутника — лише після «Фініш згори» (до того — ${satBefore})`, extR.length === 0 && routeReqs.length === rq0 && geoReqs.length === geo0 && satBefore === 0, JSON.stringify(extR.slice(0, 5)));
+  // ж2) спека, тривога й ворота — лише коли програма вже знає їх для рейсу (тут підставляємо так, ніби вони вже прийшли): список перераховується сам
+  const wx1 = await app(page, async () => { const A = window.__app, v = A.review.rv, c = v.route.coords, n = c.length;
+    v.route.heat = { maxT: 31, first: { d: 12000, when: Date.now() + 900e3, temp: 31, town: 'Тестове' }, at: Date.now() };
+    v.route.gate = { cls: 'primary', end: 'b', p: [c[n - 12][0], c[n - 12][1]] };
+    v.trip.regions = [{ id: 'kharkiv', d: 0 }, { id: 'poltava', d: 15000 }]; A.feed.feed.air = { ...(A.feed.feed.air || {}), poltava: true };
+    A.bus.emit('feed', A.feed.feed); await new Promise(r => setTimeout(r, 200));
+    return v.items.filter(x => ['wx', 'air', 'gate'].includes(x.k)).map(x => ({ k: x.k, d: Math.round(x.d), title: x.title })); });
+  ok(`[${T}] спека, тривога й ворота на рейсі — у списку на своїх місцях: ${wx1.map(x => `${x.k}@${(x.d / 1000).toFixed(1)} «${x.title}»`).join(', ')}`,
+    wx1.some(x => x.k === 'wx' && x.d === 12000 && /Спека до \+31/.test(x.title)) && wx1.some(x => x.k === 'air' && x.d === 15000 && /Полтавськ/.test(x.title)) && wx1.some(x => x.k === 'gate' && x.d > 25000 && /до фінішу/.test(x.title)), JSON.stringify(wx1));
+  await page.click('#rv [data-rvf="lim"]'); await sleep(300); await shot(page, `58-${sc.n}-limits`); await page.click('#rv [data-rvf="all"]'); await sleep(200);
+  // з) «Готово» — назад на шторку вибору маршруту; варіанти знову на карті
+  await page.click('#rv .pl-ok'); await sleep(700);
+  const d1 = await app(page, () => ({ open: window.__app.review.rv.open, pick: !document.getElementById('routePick').hidden, alts: (window.__app.map.map.getSource('route-alts')._data.features || []).length, top: getComputedStyle(document.getElementById('top')).visibility, rvSrc: !!window.__app.map.map.getSource('rv-pts'), clean: document.body.classList.contains('map-clean') }));
+  ok(`[${T}] «Готово» — назад на шторку вибору маршруту (варіантів на карті: ${d1.alts}), огляду й його точок немає`, !d1.open && d1.pick && d1.alts >= 1 && d1.top === 'visible' && !d1.rvSrc && d1.clean, JSON.stringify(d1));
+  if (tab) {
+    // и) з «Деталей»: кнопка «Огляд рейсу»; «Готово» повертає в «Деталі»; системна «Назад» теж закриває огляд
+    await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody [data-act="review"]', { timeout: 8000 }); await sleep(300);
+    await page.click('#panelBody [data-act="review"]'); await page.waitForFunction(() => window.__app.review.rv.open, null, { timeout: 5000 }); await sleep(500);
+    const i1 = await app(page, () => ({ from: window.__app.review.rv.from, panel: !document.getElementById('panel').hidden, pick: !document.getElementById('routePick').hidden }));
+    await page.click('#rv .pl-ok'); await sleep(600);
+    const i2 = await app(page, () => ({ open: window.__app.review.rv.open, panel: !document.getElementById('panel').hidden && !!document.querySelector('#panelBody [data-act="review"]') }));
+    await page.click('#panelBody [data-act="review"]'); await sleep(500);
+    const back = await app(page, () => { const r = window.__reisBack(); return { r, open: window.__app.review.rv.open }; }); await sleep(400);
+    ok(`[${T}] «Деталі» → «Огляд рейсу» (панель закрито, шторки немає); «Готово» — назад у «Деталі»; системна «Назад» теж закриває огляд`, i1.from === 'info' && !i1.panel && !i1.pick && !i2.open && i2.panel && back.r === true && !back.open, JSON.stringify({ i1, i2, back }));
+    // к) «Поїхали» з огляду — рейс починається
+    await app(page, () => { window.__app.ui && document.getElementById('panelOk').click(); }); await sleep(400);
+    await page.click('#routePick [data-rp="review"]'); await page.waitForFunction(() => window.__app.review.rv.open, null, { timeout: 5000 }); await sleep(400);
+    await page.click('#rv [data-rv="go"]'); await page.waitForFunction(() => window.__app.guide.g.active, null, { timeout: 8000 }); await sleep(500);
+    const go = await app(page, () => ({ open: window.__app.review.rv.open, active: window.__app.guide.g.active, top: getComputedStyle(document.getElementById('top')).visibility }));
+    ok(`[${T}] «Поїхали» в огляді — рейс почато, огляд закрито`, go.active && !go.open && go.top === 'visible', JSON.stringify(go));
+    // л) з «Архіву рейсів»: значок-око в рядку; «Готово» — назад в архів
+    await app(page, () => window.__app.guide.stopTrip()); await sleep(400);
+    await page.click('#tabs button[data-panel="trip"]'); await page.waitForSelector('[data-act="archive"]', { timeout: 5000 }); await page.click('[data-act="archive"]');
+    await page.waitForSelector('#panelBody [data-review]', { timeout: 5000 }); await sleep(300);
+    await page.click('#panelBody [data-review]'); await page.waitForFunction(() => window.__app.review.rv.open, null, { timeout: 5000 }); await sleep(700);
+    const a1 = await rvst(), ra = await routeIn();
+    await page.click('#rv .pl-ok'); await sleep(600);
+    const a2 = await app(page, () => ({ open: window.__app.review.rv.open, arch: !document.getElementById('panel').hidden && !!document.querySelector('#panelBody .arch') }));
+    ok(`[${T}] «Архів рейсів» → око — огляд збереженого рейсу (${a1.items.length} рядків, рейс на карті: поза ${ra.out} з ${ra.n}); «Готово» — назад в архів`, a1.open && a1.items.length >= 8 && ra.out === 0 && !a2.open && a2.arch, JSON.stringify({ a2, ra }));
+  }
+  if (!tab) {
+    // м) довгий рейс (10 год за планом): перерви кожні 4,5 год — перша за 18 хв (уже 4 год 12 хв за кермом); «Легкова» — без обмежень для фур
+    const lg = await app(page, ([cs, n]) => { const A = window.__app, mk = (costing, time) => ({ id: 't-rv-' + costing, a: { lat: cs[0][0], lon: cs[0][1], label: 'Старт' }, b: { lat: cs[n - 1][0], lon: cs[n - 1][1], label: 'Фініш' }, costing,
+      route: { coords: cs, costing, mans: [{ type: 1, ins: 'Рушайте', street: 'М-03', streets: ['М-03'], i0: 0, i1: n - 1, len: 26800, time }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time } });
+      const t0 = performance.now(); A.review.openReview(mk('truck', 36000)); const ms = Math.round(performance.now() - t0);
+      const br = A.review.rv.items.filter(x => x.k === 'brk').map(x => Math.round(x.t / 60)), kv1 = document.querySelector('#rv .rv-kv').textContent.replace(/\s+/g, ' ');
+      A.review.closeReview('again'); A.review.openReview(mk('auto', 1800));
+      const car = { lim: A.review.rv.items.filter(x => ['limit', 'tight', 'warn'].includes(x.k)).length, kv: document.querySelector('#rv .rv-kv').textContent.replace(/\s+/g, ' ').trim(), go: !!document.querySelector('#rv [data-rv="go"]') };
+      A.review.closeReview('again'); return { ms, br, kv1, car }; }, [coords, coords.length]);
+    ok(`[${T}] рейс на 10 год за планом: перерви за ${lg.br.join(', ')} хв (кожні 4,5 год, перша — коли закінчаться 4,5 год з уже проїханими 4 год 12 хв); огляд відкрито за ${lg.ms} мс`,
+      lg.br.length === 3 && Math.abs(lg.br[0] - 18) <= 1 && Math.abs(lg.br[1] - 288) <= 1 && Math.abs(lg.br[2] - 558) <= 1, JSON.stringify(lg));
+    ok(`[${T}] «Легкова»: обмежень для фур не рахуємо (${lg.car.lim}), у зведенні «${lg.car.kv}»; без «Поїхали», якщо відкрито не з плану рейсу`, lg.car.lim === 0 && /Легкова/.test(lg.car.kv) && !lg.car.go, JSON.stringify(lg.car));
+  }
+  ok(`[${T}] прохід 58 без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`прохід 58 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+// прохід 58 на малих екранах: S10 (360×670) і телефон набік (670×360) — огляд уміщається й читається; на телефоні список можна розгорнути
+if (run('58')) for (const sc of SCREENS.filter(x => ['S10', 'land'].includes(x.n) && (!process.env.SCR || process.env.SCR.split(',').includes(x.n)))) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr });
+  const T = sc.title;
+  await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: A[0], lon: A[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), B); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && !!document.querySelector('#routePick [data-rp="review"]'), null, { timeout: 15000 }); await sleep(800);
+  const pk = await readCheck(page, '#routePick .rp-btns');
+  await page.click('#routePick [data-rp="review"]'); await page.waitForFunction(() => window.__app.review.rv.open, null, { timeout: 8000 }); await sleep(900);
+  const lay = () => app(page, () => { const b = document.getElementById('rv').getBoundingClientRect(), l = document.getElementById('rvList').getBoundingClientRect(), ok = document.querySelector('#rv .pl-ok').getBoundingClientRect();
+    return { cls: document.getElementById('rv').className, box: [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)], list: Math.round(l.height), ok: ok.right <= innerWidth && ok.bottom <= innerHeight, W: innerWidth, H: innerHeight }; });
+  const l1 = await lay(); await shot(page, `58-${sc.n}-overview`);
+  const rd = await readCheck(page, '#rv', '#rvList');
+  ok(`[${T}] огляд уміщається (${l1.cls}: ${l1.box.join(',')}; список ${l1.list} px), «Готово» на екрані; написи читаються ${rd.length ? '— ' + rd.join('; ') : ''}; «Огляд» на шторці не обрізано ${pk.length ? '— ' + pk.join('; ') : ''}`,
+    l1.box[0] >= 0 && l1.box[1] >= 0 && l1.box[2] <= l1.W && l1.box[3] <= l1.H && l1.list >= 90 && l1.ok && !rd.length && !pk.length, JSON.stringify({ l1, rd, pk }));
+  const go = await app(page, () => { const b = document.querySelector('#rv [data-rv="go"]'), sp = b.querySelector('span'); return { w: Math.round(b.getBoundingClientRect().width), cut: sp.getBoundingClientRect().right > b.getBoundingClientRect().right - 4 }; });
+  ok(`[${T}] «Поїхали» внизу — повним написом (${go.w} px)`, !go.cut && go.w >= 100, JSON.stringify(go));
+  if (sc.h > sc.w) { await page.click('#rv [data-rv="tall"]'); await sleep(500); const l2 = await lay(); await shot(page, `58-${sc.n}-tall`);
+    await page.click('#rv [data-rv="tall"]'); await sleep(500); const l3 = await lay();
+    ok(`[${T}] список розгортається майже на весь екран (${l1.list} → ${l2.list} px) і згортається назад (${l3.list} px)`, /tall/.test(l2.cls) && l2.list > l1.list + 120 && l2.box[1] >= 0 && !/tall/.test(l3.cls) && Math.abs(l3.list - l1.list) < 4, JSON.stringify({ l2, l3 })); }
+  ok(`[${T}] прохід 58 (малий екран) без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`прохід 58 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

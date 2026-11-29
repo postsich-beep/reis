@@ -246,7 +246,7 @@ function rowHtml(r, i, ico, firstLocal) {
   const isCity = sr.city && r.local && sameP(r, sr.city) && !sr.rest;
   const show = !sr.city && !sr.setFor && !sr.pick && r.local && i === firstLocal;
   const sub = r.street ? `<button class="sr-house" data-srh="${i}">${ICON.plus}<span>${t('srHouse')}</span></button>`
-    : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', r.label)}</span></button>`
+    : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', esc(r.label))}</span></button>`
     : show ? `<button class="sr-house" data-srm="${i}">${ICON.pin}<span>${t('srShowMap')}</span></button>` : '';
   const ic = r.hist ? ICON.clock : r.fav ? ICON.heart : ico;
   return `<div class="sr-item${isCity ? ' sr-city' : ''}${r.hist ? ' sr-hist' : ''}${r.fav ? ' sr-fav' : ''}${r.off ? ' sr-off' : ''}"><button class="sr-row" data-sri="${i}"><span class="sr-ico">${ic}</span><span class="sr-tx"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>${d ? `<span class="sr-d">${d}</span>` : ''}</button>

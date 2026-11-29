@@ -41,6 +41,7 @@ import * as safe from './safe.js';
 import * as backup from './backup.js';
 import * as sec from './sec.js';
 import { initSecUi } from './ui_sec.js';
+import * as review from './review.js';
 
 async function boot() {
   log('info', `Рейс ${VERSION.name}, web ${VERSION.web}, ${P.isNative ? 'застосунок' : 'браузер'}`);
@@ -63,5 +64,5 @@ async function boot() {
   setTimeout(() => b.classList.add('gone'), 500); setTimeout(() => b.remove(), 1200);
   if ('serviceWorker' in navigator && !P.isNative && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, safe, backup, sec, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
+window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, safe, backup, sec, review, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
 boot().catch(e => log('err', 'запуск: ' + (e && e.stack || e)));

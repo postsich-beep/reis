@@ -83,6 +83,8 @@ const KEYFILE = /\.(jks|keystore|p12|pfx|pem|key)$/i;
 const textOf = f => { const p = join(ROOT, f); let st; try { st = statSync(p); } catch (_) { return null; } if (!st.isFile() || st.size > 8e6) return null; const b = readFileSync(p); if (b.subarray(0, 8000).includes(0)) return null; return b.toString('utf8'); };
 let scanned = 0;
 for (const f of files) {
+  // відкритий ключ (лише «BEGIN PUBLIC KEY», без закритого) — можна: ним телефон і модуль перевіряють підпис
+  if (/\.pem$/i.test(f)) { const t = textOf(f) || ''; if (/-----BEGIN PUBLIC KEY-----/.test(t) && !/PRIVATE KEY/.test(t)) continue; }
   if (KEYFILE.test(f)) { (KNOWN.has(f) ? warn : err)(`${f}: файл ключа в репозиторії${KNOWN.has(f) ? ' (відомий старий, вважати розкритим)' : ''}`); continue; }
   const s = textOf(f); if (s == null) continue; scanned++;
   for (const [rx, what] of SECRET_RX) { const m = s.match(rx); if (m) err(`${f}: схоже на секрет — ${what}`); }
