@@ -1755,3 +1755,127 @@ button.fv-main:active{opacity:.65}
 .fv-card .btn.fv-wide{width:100%;min-height:46px;gap:6px;background:var(--panel);margin:2px 0}
 .fv-wide svg{width:19px;height:19px}
 @media (max-width:340px){ .fv-acts .btn.sm{font-size:13.5px} .fv-tx b{font-size:15.5px} .fv-card .btn.fv-add{padding:0 9px 0 7px} }
+
+/* ==================== (п. 58) «Огляд рейсу»: розібрати рейс спокійно, без поїздки (review.js) ====================
+   Планшет і будь-який екран набік — список колонкою праворуч (≈38 % ширини), карта ліворуч; телефон — шторка знизу, карта згори.
+   Решту з екрана прибрано (як у перегляді поїздки); вихід — та сама жовта галочка «Готово» праворуч унизу (рішення 25.11). */
+body.rv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#nudge,#pick,#pts,#quick,#routePick,#jrAsk,#toasts .toast:not(.green):not(.yellow)){visibility:hidden}
+body.rv-on #attr{left:8px;right:auto;top:calc(var(--st) + 8px);bottom:auto}
+body[data-theme="night"].rv-sat .maplibregl-canvas{filter:brightness(.8) saturate(.9)}   /* знімок супутника вночі не «перевертаємо» */
+#rv{position:absolute;z-index:9;display:flex;flex-direction:column;padding:8px 10px 10px;border-radius:22px;
+  background:rgba(var(--glass-rgb),.96);border:1px solid var(--edge);box-shadow:var(--shadow);animation:qdown .18s ease-out}
+#rv.sheet{left:8px;right:8px;bottom:calc(var(--sb) + 8px);height:min(58%,600px)}
+#rv.sheet.tall{height:calc(100% - var(--st) - 92px)}
+#rv.side{top:calc(var(--st) + 8px);bottom:calc(var(--sb) + 8px);right:8px;width:clamp(300px,38%,470px)}
+@media (min-width:700px) and (orientation:portrait){ #rv.sheet{left:0;right:0;margin-inline:auto;width:min(680px,calc(100% - 16px));height:min(50%,620px)} }
+.rv-zoom{position:absolute;right:4px;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:8px}
+#rv.side .rv-zoom{right:calc(100% + 10px);bottom:0}
+.rv-zoom button{width:48px;height:48px;border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font:700 26px/1 var(--f-num);display:grid;place-items:center}
+.rv-zoom button svg{width:24px;height:24px}
+.rv-head{flex:none;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 2px 0 4px}
+.rv-h{flex:1;min-width:0}
+.rv-h b{display:block;font:700 17px/1.2 var(--f-ui)}
+.rv-h small{display:block;color:var(--ink-2);font-size:13px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-tall{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--panel-2);transform:rotate(180deg);transition:transform .2s}
+#rv.tall .rv-tall{transform:none}
+.rv-tall svg{width:20px;height:20px}
+#rv.side .rv-tall{display:none}
+.rv-kv{flex:none;display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:5px;margin-top:4px}
+.rv-kv:not(:has(> :nth-child(3))){grid-template-columns:1.25fr 2fr}
+.rv-kv-c{background:var(--panel-2);border-radius:12px;padding:5px 4px 4px;text-align:center;min-width:0}
+.rv-kv-c b{display:block;font:800 17px/1.15 var(--f-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-kv-c small{display:block;color:var(--ink-2);font-size:12px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-kv-c.bad b{color:#b4161b}
+body[data-theme="night"] .rv-kv-c.bad b{color:#ff7a7f}
+.rv-toolw{flex:none}
+.rv-tools{display:flex;gap:8px;margin-top:6px}
+.rv-tools .btn{flex:1 1 0;min-width:0;min-height:44px;gap:7px;padding:0 10px;white-space:nowrap}
+.rv-tools .btn span{overflow:hidden;text-overflow:ellipsis}
+.rv-tools .btn svg{flex:none;width:18px;height:18px}
+.rv-runb{background:var(--ink);color:var(--panel)}
+.rv-fin.on{box-shadow:inset 0 0 0 2px var(--amber)}
+.rv-fin-t{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;background:var(--red)}
+.rv-fin-t svg{width:15px!important;height:15px!important}
+.rv-satattr{margin:4px 4px 0;font-size:12px;color:var(--ink-2)}
+.rv-runbar{display:flex;align-items:center;gap:6px;margin-top:6px}
+.rv-runbar .btn{flex:none;width:46px;min-height:44px;padding:0}
+.rv-runbar .btn svg{width:22px;height:22px}
+.rv-runbar .rv-spd{width:auto;min-width:58px;padding:0 8px;font:800 19px/1 var(--f-num);background:var(--amber);color:var(--amber-ink)}
+.rv-prog{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:0 2px}
+.rv-prog b{font:800 18px/1.1 var(--f-num);white-space:nowrap;font-variant-numeric:tabular-nums}
+.rv-prog small{font:700 13px/1.1 var(--f-num);color:var(--ink-2);white-space:nowrap}
+.rv-prog i{display:block;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.rv-prog u{display:block;height:100%;background:var(--amber);text-decoration:none}
+.rv-chips{flex:none;display:flex;gap:4px;margin-top:7px}
+.rv-chip{flex:1 1 auto;min-width:0;min-height:44px;padding:4px 5px 3px;border-radius:12px;background:var(--panel-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.rv-chip b{font:800 16px/1 var(--f-num)}
+.rv-chip small{max-width:100%;font:600 12px/1.15 var(--f-ui);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-chip.on{background:var(--ink);color:var(--panel)}
+.rv-list{flex:1;min-height:0;overflow-y:auto;margin:8px -4px 0;padding:0 4px 4px;overscroll-behavior:contain}
+.rv-row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:7px 8px;border-radius:12px;text-align:left;color:var(--ink)}
+.rv-row+.rv-row{margin-top:2px}
+.rv-row.on{background:var(--panel-2);box-shadow:inset 4px 0 0 var(--amber)}
+.rv-row.run{background:color-mix(in srgb,var(--amber) 24%,var(--panel));box-shadow:inset 4px 0 0 var(--amber)}
+.rv-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.rv-tx b{font:600 15px/1.25 var(--f-ui);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rv-tx small{font-size:13px;line-height:1.3;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rv-d{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.rv-d b{font:800 17px/1.1 var(--f-num);white-space:nowrap}
+.rv-d small{font:700 13px/1.2 var(--f-num);color:var(--ink-2)}
+.rv-ic{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font:800 13px/1 var(--f-num);font-style:normal;color:#fff;background:#5a6470}
+.rv-ic svg{width:20px;height:20px}
+.rv-ic.pt.a{background:#2f9e62} .rv-ic.pt.b{background:var(--red)}
+.rv-ic.turn.red{background:#a3162a} .rv-ic.turn.yellow{background:#f6bd16} .rv-ic.turn.yellow svg{stroke:#231a00}
+.rv-ic.hz{background:#fff;color:#13171c;border:3px solid var(--yellow);font-size:12.5px;letter-spacing:-.02em}
+.rv-ic.hz.limit{border-color:var(--red);color:#b4161b}
+.rv-ic.hz.tight{border-color:var(--amber)}
+.rv-ic.road{width:auto;min-width:34px;padding:0 4px;background:var(--route);font-size:13px}
+.rv-ic.gate{background:var(--green)}
+.rv-ic.vp{background:var(--amber);color:var(--amber-ink);font-size:19px}
+.rv-ic.stop.f{background:#2f6bff} .rv-ic.stop.p{background:#7c3aed}
+.rv-ic.brk{background:#e07b00}
+.rv-ic.wx{background:#0891b2}
+.rv-ic.air{background:var(--yellow)}
+.rv-near{display:flex;flex-direction:column;gap:1px;margin-top:3px}
+.rv-near em{font-style:normal;font-size:13px;font-weight:600;line-height:1.3;color:var(--ink)}
+.rv-near em.none{font-weight:400;color:var(--ink-2)}
+.rv-row.k-brk{background:color-mix(in srgb,#e07b00 10%,transparent)}
+.rv-row.k-brk.on{background:var(--panel-2)}
+.rv-empty{padding:14px 8px;color:var(--ink-2);font-size:14px;text-align:center}
+.rv-foot{flex:none;display:flex;align-items:center;gap:8px;margin-top:8px;padding-right:64px}
+.rv-foot .btn{min-height:50px}
+.rv-nav{flex:none;width:50px;padding:0}
+.rv-nav svg{width:22px;height:22px}
+.rv-next svg{transform:scaleX(-1)}
+.rv-pos{flex:none;min-width:50px;text-align:center;font:800 17px/1 var(--f-num);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.rv-go{flex:1;min-width:0;gap:6px;white-space:nowrap}
+.rv-go svg{flex:none;width:20px;height:20px}
+.rv-foot .grow{flex:1}
+#rv .pl-ok{position:absolute;right:10px;bottom:10px}
+/* на карті: вибране місце — жовте кільце, «Прогнати» — жовта стрілка */
+.rvm-sel{pointer-events:none}
+.rvm-sel i{display:block;width:34px;height:34px;border-radius:50%;border:4px solid var(--amber);box-shadow:0 0 0 2px #fff,0 2px 8px rgba(0,0,0,.45);animation:rvPulse 1.6s ease-in-out infinite}
+@keyframes rvPulse{0%,100%{transform:scale(.85)}50%{transform:scale(1.1)}}
+.rvm-run{width:40px;height:40px;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+.rvm-run svg{width:40px;height:40px}
+/* вхід: «Огляд» поруч із «Поїхали» на шторці вибору маршруту, кнопка в «Деталях», значок-око в «Архіві рейсів» */
+.rp-btns .rp-r1{flex:1 1 100%;display:flex;gap:8px;min-width:0}
+.rp-btns .rp-r1 .btn.pri{flex:1.7 1 0}
+.rp-btns .rp-r1 .rp-rv{flex:1 1 0;gap:6px}
+.rp-rv svg,.rv-open svg{flex:none;width:20px;height:20px}
+.btn.rv-open{gap:8px}
+.arch .item .arch-rv{width:46px;padding:0}
+.arch-rv svg{width:22px;height:22px}
+/* невисокий телефон: шторка вища, зведення дрібніше */
+@media (orientation:portrait) and (max-height:700px){
+  #rv.sheet{height:64%}
+  .rv-kv-c b{font-size:15px} .rv-kv-c{padding:4px 3px 3px} .rv-head{min-height:38px}
+  .rv-chip{min-height:40px} .rv-tools .btn{min-height:42px} .rv-row{min-height:48px;padding:6px 7px}
+}
+/* телефон набік (невисокий): колонка праворуч, усе щільніше */
+@media (orientation:landscape) and (max-height:520px){
+  #rv.side{width:clamp(300px,46%,420px);padding:6px 8px 8px}
+  .rv-head{min-height:34px} .rv-h small{display:none} .rv-kv{margin-top:2px} .rv-kv-c b{font-size:15px} .rv-kv-c small{display:none}
+  .rv-tools{margin-top:4px} .rv-tools .btn,.rv-runbar .btn{min-height:40px} .rv-chips{margin-top:5px} .rv-chip{min-height:38px}
+  .rv-row{min-height:46px;padding:5px 7px} .rv-foot{margin-top:6px} .rv-foot .btn{min-height:46px}
+}
