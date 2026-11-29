@@ -29,6 +29,8 @@ window.__reis = (type, d) => {
 /* ---------- геолокація ---------- */
 let watchId = null;
 export function startLocation() {
+  // (п. 17) Місце питаємо лише після згоди водія на екрані першого запуску («Дозволити»); «Не зараз» — не питаємо, доки не торкнеться плашки
+  if (!S.onboarded || S.locLater) { log('info', 'місце не питаємо: водій ще не дозволив'); return; }
   if (N) { try { N.startTracking(); } catch (e) { log('err', 'startTracking ' + e); } return; }
   if (!navigator.geolocation || watchId != null) return;
   watchId = navigator.geolocation.watchPosition(p => {
@@ -196,21 +198,24 @@ export function saveText(name, mime, text) {
     return true;
   } catch (e) { return false; }
 }
-/** (1.1.40) Що можна відкрити з програми: лише https-сторінки (без логіна й пароля в адресі) і телефон місця «tel:+380…».
- *  javascript:, data:, http:, intent: та інше — ні (адреси «Сайт» беруться з OpenStreetMap, тобто з чужих рук). */
-export function safeUrl(url) {
+/** (1.1.40) Що можна відкрити з програми: https-сторінки (без логіна й пароля в адресі) і телефон місця «tel:+380…»; (п. 20.1)
+ *  http-сторінки — лише коли посилання йде в зовнішній браузер (opts.http): оболонка №11+ відкриває його тільки ACTION_VIEW
+ *  з BROWSABLE назовні, браузерна версія — новою вкладкою. javascript:, data:, file:, intent: та інше — ні (адреси «Сайт» беруться
+ *  з OpenStreetMap, тобто з чужих рук). */
+export function safeUrl(url, opts = {}) {
   const s = String(url == null ? '' : url).trim();
   if (/^tel:\+?\d{3,15}$/.test(s)) return s;
-  try { const u = new URL(s); if (u.protocol === 'https:' && u.hostname && !u.username && !u.password) return u.href; } catch (_) {}
+  try { const u = new URL(s); if ((u.protocol === 'https:' || (opts.http && u.protocol === 'http:')) && u.hostname && !u.username && !u.password) return u.href; } catch (_) {}
   return null;
 }
-/** Оболонка вміє відкривати «tel:» (№11+; у №10 місток пропускає лише https). */
-export const telCapable = () => { const i = appInfo(); return !!N && (i.tel === true || (+i.nativeRev || 0) >= 11); };
+/** Чи відкриє оболонка «tel:» і «http://» (№11+; у №10 місток пропускає лише https). Браузерна версія — так. Оболонка №11 каже
+ *  про себе в info(): nativeRev ≥ 11, share, files, alertVol. Одна перевірка для дзвінка й сайту (links.js, openUrl). */
+export const linksCapable = () => { if (!N) return true; const i = appInfo(); return i.tel === true || i.share === true || (+i.nativeRev || 0) >= 11; };
 export function openUrl(url) {
-  const u = safeUrl(url);
-  if (!u) { log('warn', 'посилання не відкрито: дозволено лише https і номер телефона'); return false; }
+  const u = safeUrl(url, { http: linksCapable() });
+  if (!u) { log('warn', 'посилання не відкрито: дозволено лише https, http у зовнішній браузер (оболонка №11) і номер телефона'); return false; }
   if (u.startsWith('tel:')) {
-    if (N && !telCapable()) return false;              // стара оболонка дзвінок не відкриє — екран покаже номер текстом
+    if (!linksCapable()) return false;                 // стара оболонка дзвінок не відкриє — екран покаже номер текстом
     if (!N) { location.href = u; return true; }
   }
   if (N) { try { N.openUrl(u); return true; } catch (_) { return false; } }

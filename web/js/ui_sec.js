@@ -52,7 +52,7 @@ export async function trailAct(a) {
 
 /* ---------- екран згоди «Безпечний шлях» ---------- */
 definePanel('safeAsk', {
-  title: () => t('spAskTitle'), back: 'settings',
+  title: () => t('spAskTitle'), back: 'setMore',          // (п. 18) вхід сюди — у «Налаштування → Додатково»
   render(body) {
     body.innerHTML = `<div class="card sp-ask"><p>${t('spAsk1')}</p><p>${t('spAsk2')}</p><p>${t('spAsk3')}</p><p>${t('spAsk4')}</p><p class="sp-warn"><b>${t('spAsk5')}</b></p></div>
       <div class="btns sp-ask-b"><button class="btn pri" data-sp="yes">${t('spYes')}</button><button class="btn" data-sp="no">${t('spNo')}</button></div>`;
@@ -99,7 +99,7 @@ async function fillRaw(body) {
   }
 }
 definePanel('myPasses', {
-  title: () => t('spMy'), back: 'settings',
+  title: () => t('spMy'), back: 'setMore',          // (п. 18) вхід сюди — у «Налаштування → Додатково»
   render(body) {
     body.innerHTML = passesHtml(); fillRaw(body);
     body.onclick = async e => {
@@ -152,7 +152,7 @@ function check(text) {
   const r = $('bkRes'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
 }
 definePanel('backup', {
-  title: () => t('secData'), back: 'settings',
+  title: () => t('secData'), back: 'setMore',          // (п. 18) вхід сюди — у «Налаштування → Додатково»
   render(body) {
     parsed = null; body.innerHTML = backupHtml();
     body.onclick = async e => {

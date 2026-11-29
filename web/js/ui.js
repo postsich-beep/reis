@@ -23,9 +23,9 @@ import { sdb, TYPES, F, nearbyRows, alongRoute, brandOf } from './stopsdb.js';
 import * as places from './places.js';
 import * as searchCtx from './searchctx.js';
 import { exportGpx, track, trackKm } from './track.js';
-import { jvIsOpen, jvClose } from './ui_journey.js';
+import { jvIsOpen, jvClose, journeysBtnHtml } from './ui_journey.js';
 import { openReview, closeReview, rvIsOpen, RV_ICON, init as initReview } from './review.js';     // (п. 58) «Огляд рейсу»
-import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation } from './vplaces.js';
+import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
 import { PT_SVG, ptTag } from './pticons.js';
@@ -35,6 +35,8 @@ import { hzInfo as safeHz } from './safe.js';
 import { calibOpen, calibClose } from './ui_calib.js';
 import { bindPhotoZoom } from './photozoom.js';
 import { calFresh, calGet } from './calib.js';
+import { noLoc } from './ui_onboard.js';
+import { openLink, copyText } from './links.js';
 import { limitNow, overLimit } from './limits.js';
 
 /* =====================  ГОЛОВНИЙ ЕКРАН  ===================== */
@@ -47,7 +49,7 @@ function layoutVars() {
   // ширину («Нова версія», «прийняти GPS») — круг стає над ним. Кнопки «без GPS» (±100) з 1.1.28 стоять праворуч, над повзунком
   // нахилу, тож круг через них більше не підстрибує.
   { let top = $('tabbar').querySelector('.tb-main').getBoundingClientRect().top;
-    for (const id of ['updBar', 'bAcceptGps']) { const e = $(id), q = e && !e.hidden ? e.getBoundingClientRect() : null; if (q && q.height > 0) top = Math.min(top, q.top); }
+    for (const id of ['updBar', 'bAcceptGps', 'noLoc']) { const e = $(id), q = e && !e.hidden ? e.getBoundingClientRect() : null; if (q && q.height > 0) top = Math.min(top, q.top); }
     r.setProperty('--bl', Math.max(0, Math.round($('bottom').getBoundingClientRect().bottom - top)) + 'px'); }
   // --ex — відстань від правого краю екрана до осі повзунка нахилу: на цій осі стоять «Моє місце», кнопки справа вгорі й (правим краєм) ±100
   { const T = $('tilt').getBoundingClientRect(); if (T.width > 0) r.setProperty('--ex', (Math.round((window.innerWidth - (T.left + T.right) / 2) * 2) / 2) + 'px'); }
@@ -322,8 +324,10 @@ function hud() {
   // стан GPS
   const chip = $('gpsChip');
   const off = locState.enabled === false && !pos.sim;
+  const nl = !off && !!noLoc() && pos.mode !== 'gps' && !pos.sim;          // (п. 17) у доступі до місця відмовлено — так і пишемо, а не «Шукаю GPS…»
   const spoofNow = Date.now() - pos.spoofAt < 30000 && pos.mode !== 'gps' && pos.mode !== 'dr';
   if (off) { chip.className = 'chip lost'; $('gpsText').textContent = t('locOffChip'); }
+  else if (nl) { chip.className = 'chip lost'; $('gpsText').textContent = t('noLocChip'); }
   else if (spoofNow) { chip.className = 'chip lost'; $('gpsText').textContent = t('spoofChip'); }
   else if (pos.mode === 'dr') { chip.className = 'chip lost'; $('gpsText').textContent = 'GPS ✕'; }
   else if (pos.mode === 'gps') { const weak = pos.acc != null && pos.acc > 30; chip.className = 'chip' + (weak ? ' weak' : ''); $('gpsText').textContent = pos.acc != null ? '±' + accText(pos.acc) : 'GPS'; }
@@ -332,13 +336,13 @@ function hud() {
   // кружечок GPS біля круга швидкості, праворуч унизу (1.1.22; до того — у нижній стрічці): є справжній GPS — зелений, немає — червоний
   const gOk = pos.mode === 'gps' && !off && !spoofNow, tg = $('spdGps');
   tg.classList.toggle('g-ok', gOk); tg.classList.toggle('g-bad', !gOk);
-  const gShort = gOk ? (pos.acc != null ? '±' + accText(pos.acc) : 'GPS') : pos.mode === 'dr' ? 'GPS ✕' : off ? t('locOffChip') : t('tabNoGps');
+  const gShort = gOk ? (pos.acc != null ? '±' + accText(pos.acc) : 'GPS') : pos.mode === 'dr' ? 'GPS ✕' : off ? t('locOffChip') : nl ? t('noLocShort') : t('tabNoGps');
   if (tg.dataset.s !== gShort) tg.dataset.s = gShort;
   if (Date.now() - repTabT > 4000) repTabSync();
   let gLbl = gOk ? 'GPS' + (pos.acc != null ? ' ±' + accText(pos.acc) : '') : gShort;
   // GPS шукає вже хвилину, а геолокація ввімкнена — швидше за все, телефон у приміщенні
   if (pos.mode === 'gps' || pos.mode === 'dr' || pos.sim) searchSince = Date.now();
-  else if (!indoorHinted && !off && Date.now() - searchSince > 60000) { indoorHinted = true; toast(t('gpsIndoor'), 'yellow', 12000, () => openPanel('gps')); }
+  else if (!indoorHinted && !off && !nl && Date.now() - searchSince > 60000) { indoorHinted = true; toast(t('gpsIndoor'), 'yellow', 12000, () => openPanel('gps')); }
 
   // режим втрати сигналу
   const lost = pos.mode === 'dr';
@@ -634,8 +638,9 @@ function saveTripTap() {
 const archDate = x => { try { return x.created ? new Date(x.created).toLocaleDateString(S.lang === 'ru' ? 'ru-RU' : 'uk-UA', { day: 'numeric', month: 'short' }) : ''; } catch (_) { return ''; } };
 function archiveHtml() {
   const list = archList();
-  if (!list.length) return `<div class="arch-empty">${ICON.archive}<div>${t('archEmpty')}</div></div>`;
-  return `<div class="muted arch-hint">${t('archHint')}</div><div class="list arch">` + list.map(x => `<div class="item"><div class="grow"><div class="t">${esc(tripTitle(x))}</div>
+  // (п. 20.7) «Архів рейсів» і «Архів поїздок» (пройдений шлях; раніше — у «Налаштуваннях») — в одному місці: вхід у поїздки згори
+  if (!list.length) return journeysBtnHtml() + `<div class="arch-empty">${ICON.archive}<div>${t('archEmpty')}</div></div>`;
+  return journeysBtnHtml() + `<div class="muted arch-hint">${t('archHint')}</div><div class="list arch">` + list.map(x => `<div class="item"><div class="grow"><div class="t">${esc(tripTitle(x))}</div>
       <div class="muted">${[x.route ? fmtDist(x.route.dist) + ' · ' + fmtDur(x.route.time) : '', archDate(x)].filter(Boolean).join(' · ')}</div></div>
     ${g.active || !x.route ? '' : `<button class="btn sm arch-rv" data-review="${x.id}" aria-label="${t('rvBtnFull')}">${RV_ICON}</button>`}<button class="btn sm pri" data-open="${x.id}">${t('open')}</button><button class="btn sm arch-del" data-del="${x.id}" aria-label="${t('delete')}">${ICON.trash}</button></div>`).join('') + '</div>';
 }
@@ -646,6 +651,7 @@ function openSavedTrip(id) {
 }
 function archClicks(e) {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'journeys') { openPanel('journeys'); return; }
   if (b.dataset.open) openSavedTrip(b.dataset.open);
   else if (b.dataset.review) reviewSaved(b.dataset.review);
   else if (b.dataset.del) {
@@ -1491,6 +1497,18 @@ function vpWhereText(p) {
   return t('vpAway', fmtDist(w.dist));
 }
 function vpMonth(s) { const [y, m] = String(s || '').split('-').map(Number); if (!y || !m) return ''; try { return new Date(y, m - 1, 1).toLocaleDateString(S.lang === 'ru' ? 'ru-RU' : 'uk-UA', { month: 'long', year: 'numeric' }); } catch (_) { return s; } }
+// (п. 59) дата перевірки: «2026-11-29» — день, місяць і рік; «2026-11» — місяць і рік (як було)
+function vpDate(s) { const [y, m, d] = String(s || '').split('-').map(Number); if (!y || !m) return ''; if (!d) return vpMonth(s); try { return new Date(y, m - 1, d).toLocaleDateString(S.lang === 'ru' ? 'ru-RU' : 'uk-UA', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (_) { return s; } }
+const vpDay = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(s || ''); };
+/** Рівень перевірки й реклама — однаково в списку, на картці й на карті (п. 24, 59). */
+function vpBadges(p, big) {
+  const lv = vpLevel(p), ad = vpAdOn(p);
+  let h = '';
+  if (lv === 'visit') h += `<div class="vp-badge">${ICON.check}<span>${t('vpChecked', vpDate(p.checked))}</span></div>`;
+  else if (lv === 'remote') h += `<div class="vp-badge vp-remote">${ICON.check}<span>${t('vpRemote', vpDate(p.checked))}</span></div>${big ? `<div class="muted vp-remote-sub">${t('vpRemoteSub')}</div>` : ''}`;
+  if (ad) h += `<div class="vp-ad">${t('vpAdBadge')}${p.ad.until ? ' · ' + t('vpAdUntil', vpDay(p.ad.until)) : ''}</div>`;
+  return h;
+}
 /* Місця: квадратики «що шукаю» — АЗС, їжа, стоянки, мотелі, душ, перевірені. Ті самі галочки, що й «Що показувати на карті»:
    поставив — бачиш на карті й списком найближчих попереду по рейсу (або поруч, якщо рейсу немає); зняв — зникло. */
 const PL = [['fuel', 'f', 'plFuel'], ['food', 'e', 'plFood'], ['park', 'p', 'plPark'], ['motel', 'm', 'plMotel'], ['shower', 'h', 'plShower'], ['@mapVerified', '', 'plVerified']];
@@ -1560,9 +1578,10 @@ function vpListHtml() {
     return t('vpAway', fmtDist(w.dist)); };
   const head = `<div class="vp-scope">${t('plVerified')} · ${t(trip ? 'vpScopeRoute' : pos.lat != null ? 'vpScopeNear' : 'vpScopeAll')}</div>`;
   if (!list.length) return head + `<div class="card vp-empty">${t(trip ? 'vpNoneRoute' : 'vpNoneNear')}</div>`;
-  return head + `<div class="list">` + list.map(p => `<button class="vp-row" data-vpid="${esc(p.id)}">
-      <img src="data/${esc((p.thumbs || p.photos || [])[0] || '')}" alt="" loading="lazy"><span class="grow"><b>${esc(p.name)}</b><span class="vp-stars">${stars(p.rating)}</span>
-      <small>${esc([t('vpKind_' + (p.kind || 'food')), p.road, vpTxt(p.town)].filter(Boolean).join(' · '))}</small><small class="vp-w">${esc(where(p))}</small></span></button>`).join('') + `</div>`;
+  return head + `<div class="list">` + list.map(p => { const lv = vpLevel(p), th = (p.thumbs || p.photos || [])[0];
+    return `<button class="vp-row vp-${lv || 'none'}" data-vpid="${esc(p.id)}">
+      ${th ? `<img src="data/${esc(th)}" alt="" loading="lazy">` : `<span class="vp-noph" aria-hidden="true">${ICON.places}</span>`}<span class="grow"><b>${esc(p.name)}</b>${lv === 'visit' && vpStars(p) ? `<span class="vp-stars">${stars(vpStars(p))}</span>` : lv === 'remote' ? `<span class="vp-lv">${t('vpRemoteShort')}</span>` : ''}${vpAdOn(p) ? `<span class="vp-adtag">${t('vpAdShort')}</span>` : ''}
+      <small>${esc([t('vpKind_' + (p.kind || 'food')), p.road, vpTxt(p.town)].filter(Boolean).join(' · '))}</small><small class="vp-w">${esc(where(p))}</small></span></button>`; }).join('') + `</div>`;
 }
 function placesHtml() {
   const keys = PL.filter(([k]) => k[0] !== '@' && layerOn(k)).map(([k]) => k), trip = g.active && g.idx && pos.rd != null && pos.onRoute;
@@ -1582,25 +1601,32 @@ function plClick(k) {
   else setLayer(k, !layerOn(k));
 }
 function placeHtml(p) {
-  const ph = p.photos || [];
-  return `<div class="vp-photos">${ph.map((src, i) => `<img src="data/${esc(src)}" alt="" ${i > 1 ? 'loading="lazy"' : ''} data-ph="${i}">`).join('')}</div>
+  const ph = p.photos || [], lv = vpLevel(p), st = vpStars(p), src = (p.sources || []).filter(x => x && /^https?:\/\//.test(x.url || ''));
+  return `${ph.length ? `<div class="vp-photos">${ph.map((src, i) => `<img src="data/${esc(src)}" alt="" ${i > 1 ? 'loading="lazy"' : ''} data-ph="${i}">`).join('')}</div>` : ''}
     ${ph.length > 1 ? `<div class="muted vp-hint">${t('vpSwipe', ph.length)}</div>` : ''}
-    <div class="vp-head"><b>${esc(p.name)}</b><span class="vp-stars big">${stars(p.rating)}</span></div>
-    <div class="vp-badge">${ICON.check}<span>${t('vpChecked', vpMonth(p.checked))}</span></div>
+    <div class="vp-head"><b>${esc(p.name)}</b>${lv === 'visit' && st ? `<span class="vp-stars big">${stars(st)}</span>` : ''}</div>
+    ${vpBadges(p, true)}
     <div class="muted">${esc([t('vpKind_' + (p.kind || 'food')), p.road, vpTxt(p.town)].filter(Boolean).join(' · '))}${p.side ? '<br>' + esc(vpTxt(p.side)) : ''}</div>
     ${vpWhereText(p) ? `<div class="vp-where">${esc(vpWhereText(p))}</div>` : ''}
-    <p class="vp-say">${esc(vpTxt(p.say))}</p>
+    ${p.say ? `<p class="vp-say">${esc(vpTxt(p.say))}</p>` : ''}
     <div class="vp-tags">${(vpTxt(p.tags) || []).map(x => `<span class="pill">${esc(x)}</span>`).join('')}</div>
     ${p.services && p.services.length ? `<div class="sec">${t('vpServices')}</div><div class="vp-menu vp-serv">${p.services.map(([n, pr]) => `<div><span>${esc(vpTxt(n))}</span><b>${esc(pr)}</b></div>`).join('')}</div>` : ''}
-    ${p.menu && p.menu.length ? `<div class="sec">${t(p.services && p.services.length ? 'vpMenuCafe' : 'vpMenu')}</div><div class="vp-menu">${p.menu.map(([n, pr]) => `<div><span>${esc(n)}</span><b>${esc(pr)}</b></div>`).join('')}</div><div class="muted" style="margin-top:6px">${esc(vpTxt(p.note))}</div>` : ''}
+    ${p.menu && p.menu.length ? `<div class="sec">${t(p.services && p.services.length ? 'vpMenuCafe' : 'vpMenu')}</div><div class="vp-menu">${p.menu.map(([n, pr]) => `<div><span>${esc(n)}</span><b>${esc(pr)}</b></div>`).join('')}</div>` : ''}
+    ${p.priced || p.note ? `<div class="muted" style="margin-top:6px">${esc([p.priced ? t('vpPriced', vpDay(p.priced)) : '', vpTxt(p.note)].filter(Boolean).join(' · '))}</div>` : ''}
+    ${src.length ? `<div class="sec">${t('vpSources')}</div><div class="btns vp-src">${src.map(x => `<button class="btn sm" data-vpu="${esc(x.url)}">${esc(vpTxt(x.name) || x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</button>`).join('')}</div>` : ''}
     <div class="btns">${vpOnMap(p) ? `<button class="btn pri" data-vp="go">${g.active ? t('vpVia') : t('vpRoute')}</button><button class="btn" data-vp="map">${t('vpOnMap')}</button>` : ''}</div>
-    ${!vpOnMap(p) || p.own ? `<div class="btns"><button class="btn" data-vp="setloc">${t('vpSetLoc')}</button></div>` : ''}`;
+    ${!vpOnMap(p) || p.own ? `<div class="btns"><button class="btn" data-vp="setloc">${t('vpSetLoc')}</button></div>` : ''}
+    <div class="btns vp-cx"><button class="btn sm" data-vp="cx">${t('vpComplain')}</button></div>
+    ${vpAdOn(p) ? `<div class="muted vp-adnote">${t('vpAdNote')}</div>` : ''}`;
 }
+const VP_CX = ['lie', 'price', 'closed', 'ads', 'other'];
+function vpCxHtml(p) { return `<div class="vp-cxbox"><b>${esc(t('vpCxTitle', p.name))}</b><div class="btns">${VP_CX.filter(k => k !== 'ads' || vpAdOn(p)).map(k => `<button class="btn sm" data-vpcx="${k}">${t('vpCx_' + k)}</button>`).join('')}</div></div>`; }
 function plDraw(body) { body.innerHTML = placesHtml(); panelDodge(); panelDodgeSoon(); }
 definePanel('places', {
   title: () => t('tabPlaces'),
   render(body) {
     plDraw(body);
+    if (layerOn('@mapVerified') && vp.ready) for (const p of vp.list) if (vpAdOn(p)) vpAdCount(p, 'list');      // (п. 24) показ у списку — раз на відкриття «Місць»
     body.onclick = e => {
       const c = e.target.closest('[data-plc]');
       if (c) { plClick(c.dataset.plc); const st = body.scrollTop; plDraw(body); body.scrollTop = st; panelDodge(); return; }
@@ -1616,14 +1642,24 @@ definePanel('place', {
   render(body) {
     if (!vpCur) return;
     body.innerHTML = placeHtml(vpCur);
+    vpAdCount(vpCur, 'card');                                        // (п. 24) лічильник показів реклами — лише в телефоні
     body.onclick = e => {
       const im = e.target.closest('[data-ph]');
       if (im) {      // фото на весь екран: гортаємо пальцем; (1.1.24) двома пальцями — збільшити, одним — зсунути, подвійний дотик — збільшити / повернути
         const pv = $('photoView'), n = (vpCur.photos || []).length;
         pv.innerHTML = `<button class="pv-x" data-pv="x" aria-label="${t('close')}">${ICON.x}</button><div class="pv-strip">${(vpCur.photos || []).map(src => `<div class="pv-slide"><img src="data/${esc(src)}" alt="" draggable="false"></div>`).join('')}</div><div class="pv-hint">${t('pvHint')}${n > 1 ? ' · ' + t('pvSwipe') : ''}</div>`;
         pv.classList.remove('zoomed'); pv.hidden = false; const st = pv.querySelector('.pv-strip'); st.scrollLeft = st.clientWidth * +im.dataset.ph; bindPhotoZoom(pv); return; }
+      const u = e.target.closest('[data-vpu]'); if (u) { openLink(u.dataset.vpu, u); return; }       // (п. 59) джерела: форум, сайт
+      const cx = e.target.closest('[data-vpcx]');
+      if (cx) {                                                       // (п. 24) скарга: записуємо в телефоні й копіюємо текст — надіслати нам
+        const p = vpCur, why = t('vpCx_' + cx.dataset.vpcx), rec = vpComplain(p, cx.dataset.vpcx), box = body.querySelector('.vp-cxbox');
+        copyText(t('vpCxText', p.name, p.id, why, new Date(rec.t).toLocaleDateString('uk-UA'))); if (box) box.remove();
+        toast(t('vpCxDone'), 'green', 9000); return;
+      }
       const b = e.target.closest('[data-vp]'); if (!b) return;
       const p = vpCur, k = b.dataset.vp;
+      if (k === 'cx') { const ex = body.querySelector('.vp-cxbox'); if (ex) ex.remove(); else b.closest('.btns').insertAdjacentHTML('afterend', vpCxHtml(p)); return; }
+      if (k === 'go') vpAdCount(p, 'route');
       if (k === 'map') { closePanel(); flyTo(p, 16); }
       else if (k === 'go') {
         const pt = { lat: p.lat, lon: p.lon, label: p.name, sub: [p.road, vpTxt(p.town)].filter(Boolean).join(' · ') };
@@ -1656,6 +1692,11 @@ function onMapPick(p) {
   const box = $('pick'); box.hidden = false; box.className = 'pick-pt';
   box.innerHTML = `<div class="pk-cap">${t('pickTitle')} ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div><div class="row pk-row">
     ${g.active ? `<button class="btn pri pt-b pt-cp" data-k="cp" aria-label="${t('cpHereFull')}">${ptTag('v', 'rp-t')}<span>${t('cpHere')}</span></button>` : ptBtnsHtml(true)}<button class="btn pt-b pt-me" data-k="here" aria-label="${t('iAmHereFull')}">${ptTag('me', 'rp-t')}<span>${t('iAmHere')}</span></button><button class="btn pk-x" data-k="x" aria-label="${t('clear')}">${ICON.x}</button></div>`;
+  // (п. 20.9) замість координат — адреса, щойно сервер пошуку її скаже (без мережі лишаються координати)
+  if (P.online()) { const tok = box.dataset.tok = String(Math.random()); reverse(p.lat, p.lon).then(r => {
+    const a = r && [r.name, r.city && r.city !== r.name ? r.city : ''].filter(Boolean).join(', '), c = box.querySelector('.pk-cap');
+    if (a && c && !box.hidden && box.dataset.tok === tok) { c.textContent = t('pickTitle') + ' ' + a; c.title = p.lat.toFixed(5) + ', ' + p.lon.toFixed(5); }
+  }).catch(() => {}); }
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     box.hidden = true;
@@ -1751,7 +1792,7 @@ function onStopTap(x) {
     <div class="row">${btns}<button class="btn" data-k="x" aria-label="${t('clear')}">${ICON.x}</button></div>${shBtn}`;
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.u) { if (!P.openUrl(b.dataset.u) && /^tel:/.test(b.dataset.u)) toast(t('telText', b.dataset.u.slice(4)), '', 12000); return; }     // посилання не закривають картку; (1.1.40) дзвінок у старій оболонці — номер текстом
+    if (b.dataset.u) { openLink(b.dataset.u, b); return; }     // посилання не закривають картку; (п. 20.1) стара оболонка — номер чи адреса текстом і «Скопіювати»
     box.hidden = true;
     const k = b.dataset.k;
     if (k === 'x') return;
@@ -1759,6 +1800,17 @@ function onStopTap(x) {
     if (k === 'via') { setVia(p); toast(t('stopViaOk', p.label), 'green', 5000); return; }
     ptsSet(k, p);
   };
+}
+
+/* (п. 20.2) Шторка «Через 5,3 км: … — АЗС» і такі самі повідомлення ведуть до самого місця (картка стоянки чи перевіреного місця),
+   а не в «Події», де стоянок немає («Попереду спокійно»). Решта — як і раніше, у «Події». */
+function feedItemOpen(it) {
+  if (!it || it.src !== 'stop') { openPanel('feed'); return; }
+  if (it.vpId) { const p = byIdVp(it.vpId); if (p) { vpCur = p; openPanel('place'); return; } }
+  if (it.lat == null) { openPanel('feed'); return; }
+  closePanel(); flyTo({ lat: it.lat, lon: it.lon }, 15);
+  const i = sdb.ready ? sdb.rows.findIndex(r => Math.abs(r[0] - it.lat) < 1e-6 && Math.abs(r[1] - it.lon) < 1e-6) : -1;
+  if (i >= 0) onStopTap({ i, lat: it.lat, lon: it.lon });
 }
 
 /* =====================  ПАНЕЛЬ «ПОДІЇ»  ===================== */
@@ -1857,7 +1909,7 @@ definePanel('chat', {
       const b = e.target.closest('button'); if (!b) return;
       const a = b.dataset.act;
       if (a === 'send') submit(); else if (a === 'voice') voiceOnce(); else if (a === 'live') toggleLive();
-      else if (a === 'clear') clearChat(); else if (a === 'key') openPanel('settings');
+      else if (a === 'clear') clearChat(); else if (a === 'key') openPanel('setSvc');      // (п. 18) ключ Claude — у «Службових»
     };
     body.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'chatIn') submit(); };
   },
@@ -1890,7 +1942,7 @@ export function initUI() {
   bus.on('hazards', () => refresh('trip'));
   bus.on('view', railState);
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
-  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => openPanel('feed')); });
+  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id))); });
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним
@@ -1973,7 +2025,8 @@ export function initUI() {
   bus.on('arrived', () => { toast(t('arrived'), 'green', 8000); });
   bus.on('mapBlank', () => toast(t('mapBlank'), 'yellow', 9000));
   bus.on('native:ttsLang', d => { if (d && !d.ok) toast(t('ttsNoVoice'), 'yellow', 12000); });
-  bus.on('native:perm', d => { if (d && d.loc === false) toast(t('permLoc'), 'red', 15000, () => P.openAppSettings()); });
+  // (п. 17) відмову в доступі до місця показує постійна плашка «Немає доступу до місця · Дозволити» (ui_onboard.js), а не червоне повідомлення на 15 с
+  bus.on('noLoc', () => { hud(); refresh('gps'); requestAnimationFrame(layoutVars); });
   let spoofWarnT = 0;
   bus.on('spoof', () => {
     hud();
@@ -2012,7 +2065,7 @@ export function initUI() {
     return false;
   };
 
-  $('strip').onclick = () => openPanel('feed');
+  $('strip').onclick = () => { const s = strip(); feedItemOpen(s.top && S.lookahead ? s.top : null); };      // (п. 20.2) стоянка чи АЗС — до самого місця
   $('panelClose').onclick = closePanel;
   $('panelOk').onclick = closePanel;                                   // (1.1.24) одна галочка на всіх панелях: «Готово» — назад на карту
   $('panelBody').addEventListener('scroll', panelDodgeSoon, { passive: true });
