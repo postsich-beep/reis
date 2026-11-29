@@ -10,7 +10,7 @@ export function applyGlass() {
   const a = GLASS[S.glass] ?? GLASS.high, r = document.documentElement.style, cl = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   r.setProperty('--ga', a.toFixed(2));
   r.setProperty('--gs', cl(a + 0.36, 0.6, 0.95).toFixed(2));
-  r.setProperty('--gm', cl(a + 0.5, 0.92, 0.96).toFixed(2));        // (п. 14) плашка маневру щільна за будь-якої прозорості: розстояння й вулицю не перебиває підпис карти
+  r.setProperty('--gm', cl(a + 0.5, 0.92, 0.96).toFixed(2));        // (п. 14) плашка маневру щільна за будь-якої прозорості: відстань і вулицю не перебиває підпис карти
   r.setProperty('--gc', cl(a + 0.3, 0.62, 0.92).toFixed(2));
 }
 const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
