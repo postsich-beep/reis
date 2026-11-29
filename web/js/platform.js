@@ -231,15 +231,4 @@ export function nativeReady() { if (N) { try { N.ready(); } catch (_) {} } }
    тут), modStop(), modConnect(id) (без запиту дозволу), modForget(), modWrite(hex), modOta(hex), modRecord(on); події
    mod { c, h: hex }, modScan { state, list, msg }, obdLink { state, dev, msg } — їх веде obd.js. */
 export const modCapable = () => !!(N && typeof N.modScan === 'function');
-
-/* ---------- (оболонка №11, просьба Діми) гучне попередження ----------
-   Звучить і тоді, коли звук програми вимкнено, а звук мультимедіа на нулі (потік будильника), з вібрацією.
-   level — ступінь, відстань у метрах: 5000 · 1000 · 100 (на 100 м оболонка ще й піднімає гучність будильника до 80 % на час фрази).
-   Повертає true, якщо сказала оболонка; false — оболонка старіша за №11 (тоді попередження — звичайним голосом). */
-export const urgentCapable = () => !!(N && typeof N.urgentAlert === 'function');
-export function urgentAlert(level, text) {
-  if (!urgentCapable()) return false;
-  const say = neuralOn() ? ukSpeech(String(text || '')) : String(text || '');
-  try { N.urgentAlert(Math.max(0, Math.round(+level || 0)), say); return true; } catch (e) { log('warn', 'urgentAlert ' + e); return false; }
-}
 export const online = () => navigator.onLine !== false;

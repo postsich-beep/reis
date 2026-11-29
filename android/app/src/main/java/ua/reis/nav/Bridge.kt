@@ -7,14 +7,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.MediaStore
@@ -61,11 +60,7 @@ open class Bridge(protected val act: MainActivity) {
     /** Новішого APK немає — прибрати завантажений раніше файл (лише github). */
     protected open fun dropApk() {}
 
-    protected fun emit(type: String, o: JSONObject) {
-        // гучне попередження договорене — гучність будильника повертаємо, щойно фраза скінчилась
-        if (type == "tts" && urgentId.isNotEmpty() && o.optString("id") == urgentId && o.optString("state") != "") main.postDelayed({ restoreVolume() }, 700)
-        act.emit(type, o.toString())
-    }
+    protected fun emit(type: String, o: JSONObject) = act.emit(type, o.toString())
 
     // Якісний голос із завантажуваного пакета (sherpa-onnx, Piper). Не вибрано чи не вдалося — системний голос телефону.
     private val neural = NeuralTts(act.applicationContext) { t, o -> emit(t, o) }
@@ -74,7 +69,7 @@ open class Bridge(protected val act: MainActivity) {
 
     /* ---------- загальне ---------- */
     // (оболонка №11) store — варіант збірки; inst — сама ставить APK (лише github); bt — є Bluetooth LE для модуля;
-    // share — приймає «Поділитись»; urgent — гучні попередження; sig — перевірка підпису оновлень: on · off (ключів немає) · broken
+    // share — приймає «Поділитись»; alertVol — гучність на час попередження; sig — перевірка підпису оновлень: on · off (ключів немає) · broken
     @JavascriptInterface
     fun info(): String = JSONObject()
         .put("native", true).put("app", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE)
@@ -82,7 +77,7 @@ open class Bridge(protected val act: MainActivity) {
         .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MANUFACTURER + " " + Build.MODEL)
         .put("repo", BuildConfig.UPDATE_REPO).put("nativeRev", BuildConfig.NATIVE_REV).put("inst", canInstall).put("voices", 1)
         .put("store", if (BuildConfig.SELF_UPDATE) "github" else "play").put("bt", ModLink.supported(act)).put("share", true)
-        .put("urgent", true).put("alertVol", true).put("sig", WebSig.state(act)).put("files", true).toString()
+        .put("alertVol", true).put("sig", WebSig.state(act)).put("files", true).toString()
 
     @JavascriptInterface
     fun ready() { act.onJsReady() }
@@ -168,6 +163,12 @@ open class Bridge(protected val act: MainActivity) {
                 if (status == TextToSpeech.SUCCESS) {
                     ttsReady = true
                     tts?.setOnUtteranceProgressListener(ttsListener)
+                    // (оболонка №11) голос телефону — як навігаційна підказка (той самий потік, що й у якісного голосу, NeuralTts):
+                    // музика й радіо приглушуються, а не обриваються
+                    try {
+                        tts?.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    } catch (_: Exception) {}
                     val q = ttsQueued
                     ttsQueued = null
                     q?.invoke()
@@ -199,7 +200,7 @@ open class Bridge(protected val act: MainActivity) {
         systemSpeak(text, lang, rate, id)
     }
 
-    private fun systemSpeak(text: String, lang: String, rate: Float, id: String, alarm: Boolean = false) {
+    private fun systemSpeak(text: String, lang: String, rate: Float, id: String) {
         main.post {
             if (ttsFailed) { emit("tts", JSONObject().put("id", id).put("state", "error")); return@post }
             withTts {
@@ -212,10 +213,7 @@ open class Bridge(protected val act: MainActivity) {
                         emit("ttsLang", JSONObject().put("ok", false).put("lang", lang).put("reason", "voice"))
                 }
                 t.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
-                // гучне попередження — потоком будильника: звучить і тоді, коли звук мультимедіа на нулі
-                val p = Bundle()
-                if (alarm) p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
-                val res = t.speak(text, TextToSpeech.QUEUE_FLUSH, p, id)
+                val res = t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
                 if (res != TextToSpeech.SUCCESS) emit("tts", JSONObject().put("id", id).put("state", "error"))
             }
         }
@@ -224,86 +222,15 @@ open class Bridge(protected val act: MainActivity) {
     @JavascriptInterface
     fun stopSpeak() { neural.stop(); main.post { try { tts?.stop() } catch (_: Exception) {} } }
 
-    /* ---------- (оболонка №11, просьба Діми) гучне попередження ----------
-       Обмеження висоти попереду: звучить завжди — навіть коли звук програми вимкнено кнопкою, а звук мультимедіа на нулі.
-       Звук іде потоком будильника (USAGE_ALARM): тон, потім фраза (якісним голосом, якщо вибрано, інакше голосом телефону),
-       вібрація з тими ж правами. level — ступінь, відстань у метрах: 5000, 1000, 100. На ступені 100 м і ближче гучність
-       будильника на час фрази піднімаємо до 80 % (якщо була тихіша) і потім повертаємо, як була. */
-    @Volatile private var urgentId = ""
-    private var volSaved = -1
-    private val volBack = Runnable { restoreVolume() }
-
-    @JavascriptInterface
-    fun urgentAlert(level: Int, text: String) {
-        val say = text.take(300)
-        main.post {
-            val am = act.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val near = level in 0..150
-            if (near) {
-                try {
-                    val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-                    val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                    val want = Math.ceil(max * 0.8).toInt()
-                    if (cur < want) { if (volSaved < 0) volSaved = cur; am.setStreamVolume(AudioManager.STREAM_ALARM, want, 0) }
-                } catch (e: Exception) { Log.w("Reis", "alarm volume", e) }
-                main.removeCallbacks(volBack); main.postDelayed(volBack, 25_000)      // запасне повернення, якщо фраза «загубилась»
-            }
-            urgentBuzz(level)
-            val ms = urgentTone(level)
-            if (say.isBlank()) { if (near) { main.removeCallbacks(volBack); main.postDelayed(volBack, ms + 800L) }; return@post }
-            val id = "urgent-" + SystemClock.uptimeMillis()
-            urgentId = id
-            main.postDelayed({ urgentSpeak(say, id) }, ms + 150L)
-        }
-    }
-
-    private fun urgentSpeak(text: String, id: String) {
-        val lang = if (ttsLang.isNotEmpty()) ttsLang else "uk-UA"
-        val v = voiceSel
-        if (v != null && lang.lowercase().startsWith(v.lang) && neural.installed(v.pack)) {
-            main.post { try { tts?.stop() } catch (_: Exception) {} }
-            neural.speak(v.pack, v.sid, text, 1.0f, id, AudioAttributes.USAGE_ALARM) { systemSpeak(text, lang, 1.0f, id, alarm = true) }
-            return
-        }
-        neural.stop()
-        systemSpeak(text, lang, 1.0f, id, alarm = true)
-    }
-
-    /** Тон потоком будильника; повертає, скільки він триває, мс. */
-    private fun urgentTone(level: Int): Int {
-        val (tone, ms) = when {
-            level in 0..150 -> ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD to 700
-            level in 151..1500 -> ToneGenerator.TONE_PROP_BEEP2 to 400
-            else -> ToneGenerator.TONE_PROP_BEEP to 250
-        }
-        try {
-            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-            tg.startTone(tone, ms)
-            main.postDelayed({ try { tg.release() } catch (_: Exception) {} }, ms + 300L)
-        } catch (e: Exception) { Log.w("Reis", "tone", e) }
-        return ms
-    }
-
-    @Suppress("DEPRECATION")          // вібрація з правами будильника (і в беззвучному режимі): з Android 13 є новіший виклик, старий працює
-    private fun urgentBuzz(level: Int) {
-        val pat = when {
-            level in 0..150 -> longArrayOf(0, 600, 200, 600, 200, 600)
-            level in 151..1500 -> longArrayOf(0, 300, 150, 300)
-            else -> longArrayOf(0, 250)
-        }
-        try {
-            val vb = act.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-            vb.vibrate(VibrationEffect.createWaveform(pat, -1), attrs)
-        } catch (_: Exception) {}
-    }
-
-    /* ---------- (оболонка №11, п. 56) гучність телефона на час важливого попередження — так її кличе веб-частина (hzwarn.js):
+    /* ---------- (оболонка №11, п. 56 — просьба Діми) гучність на час попередження про низький проїзд ----------
+       Голос і сигнал робить веб-частина (hzwarn.js) — і з вимкненим звуком програми; оболонка лише підтягує гучність телефона:
        ReisNative.alertVolume(1…3) — ступінь (5 км, 1 км, 100 м): звук мультимедіа (ним ідуть і сигнал WebView, і голос підказок)
-       не нижче 50 % · 65 % · 80 %; голосніше, ніж уже стоїть, не робимо тихіше. alertVolume(0) — повернути, як було (якщо водій
-       сам за цей час не міняв гучність). Забули повернути — повертаємо самі за 3 хв. */
+       до 60 · 80 · 100 %, лише якщо зараз тихіше; попередню гучність запам'ятовуємо. alertVolume(0) — повернути, як було (якщо водій
+       сам за цей час не міняв гучність). Не повернула веб-частина — повертаємо самі за 60 с. На час попередження — аудіофокус
+       AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK: музика й радіо інших програм приглушуються. */
     private var musicSaved = -1
     private var musicSet = -1
+    private var alertFocus: AudioFocusRequest? = null
     private val musicBack = Runnable { setAlertVolume(0) }
 
     @JavascriptInterface
@@ -317,26 +244,26 @@ open class Bridge(protected val act: MainActivity) {
                 main.removeCallbacks(musicBack)
                 if (musicSaved >= 0 && am.getStreamVolume(s) == musicSet) am.setStreamVolume(s, musicSaved, 0)
                 musicSaved = -1; musicSet = -1
+                alertFocus?.let { try { am.abandonAudioFocusRequest(it) } catch (_: Exception) {} }
+                alertFocus = null
                 return
             }
+            if (alertFocus == null) {
+                val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
+                try { am.requestAudioFocus(f); alertFocus = f } catch (_: Exception) {}
+            }
             val max = am.getStreamMaxVolume(s)
-            val want = Math.ceil(max * when (level) { 1 -> 0.5; 2 -> 0.65; else -> 0.8 }).toInt().coerceIn(1, max)
+            val want = Math.ceil(max * when (level) { 1 -> 0.6; 2 -> 0.8; else -> 1.0 }).toInt().coerceIn(1, max)
             val cur = am.getStreamVolume(s)
             if (cur < want) {
                 if (musicSaved < 0) musicSaved = cur
                 am.setStreamVolume(s, want, 0)
                 musicSet = want
             }
-            main.removeCallbacks(musicBack); main.postDelayed(musicBack, 180_000)
+            main.removeCallbacks(musicBack); main.postDelayed(musicBack, 60_000)
         } catch (e: Exception) { Log.w("Reis", "alertVolume", e) }
-    }
-
-    private fun restoreVolume() {
-        main.removeCallbacks(volBack)
-        urgentId = ""
-        if (volSaved < 0) return
-        try { (act.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_ALARM, volSaved, 0) } catch (_: Exception) {}
-        volSaved = -1
     }
 
     /* ---------- голоси: системний або якісний із пакета ---------- */

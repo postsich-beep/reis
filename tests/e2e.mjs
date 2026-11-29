@@ -5885,7 +5885,7 @@ if (run('49')) try {
 /* ============ прохід 55: (оболонка №11) підставна оболонка шле share, obdDevs, obdLink, mod, webUpdated — реакція веб-частини ============
    «Поділитись» → «Рейс»: з координатами — точка й картка; лише текст — пошук із цим текстом; Bluetooth-модуль (назви —
    firmware/PROTOCOL.md): при запуску пошуку немає; події modScan / obdLink / mod доходять до шини як є (hex);
-   гучне попередження йде в оболонку; неправильний підпис оновлення — одне повідомлення. Сама оболонка (Kotlin) тут не перевіряється. */
+   неправильний підпис оновлення — одне повідомлення. Сама оболонка (Kotlin) тут не перевіряється. */
 if (run('55')) try {
   const { page, ctx, errors } = await newPage(true, { before: p => p.addInitScript(() => {
     const N = window.ReisNative, C = window.__nativeCalls;
@@ -5893,7 +5893,6 @@ if (run('55')) try {
     N.modScan = () => { C.push('modScan'); }; N.modStop = () => { C.push('modStop'); };
     N.modConnect = a => { C.push('modConnect:' + a); }; N.modForget = () => { C.push('modForget'); };
     N.modStatus = () => JSON.stringify({ state: 'none', dev: '', addr: '', msg: '' }); N.modWrite = h => { C.push('modWrite:' + h); return true; };
-    N.urgentAlert = (l, t) => { C.push('urgent:' + l + ':' + t); };
   }) });
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   const calls = () => app(page, () => window.__nativeCalls.slice());
@@ -5963,10 +5962,6 @@ if (run('55')) try {
   ok('пакети модуля доходять на шину як є (31 = 30 can + 1 stat, той самий hex)', ms.n === 31 && ms.c === 'can' && ms.same && ms.last === 'stat', JSON.stringify(ms));
   await emitN('obdLink', { state: 'none', dev: '', addr: '', msg: '' }); await sleep(100);
   ok('забули модуль (obdLink «none») — «пристрою немає»', await app(page, () => !window.__app.obd.st.conn));
-  // 7) гучне попередження (просьба Діми): у оболонку — ступінь і текст, навіть коли звук програми вимкнено
-  const ua = await app(page, async () => { const P = await import('./js/platform.js'); window.__app.S.mute = true; const r = [P.urgentCapable(), P.urgentAlert(100, 'Обмеження висоти 3,8 метра через 100 метрів')]; window.__app.S.mute = false; return r; });
-  c = await calls();
-  ok('urgentAlert(100, текст) — оболонці (ступінь 100 м і фраза)', ua[0] && ua[1] && c.some(x => /^urgent:100:.*3,8 метра/.test(x)), c.filter(x => /^urgent/.test(x)).join());
   // 8) підпис оновлення не зійшовся — одне повідомлення на версію, працюємо далі
   await emitN('webUpdated', { ok: false, error: 'sig:bad', sig: 'bad', ver: 70 }); await sleep(300);
   await emitN('webUpdated', { ok: false, error: 'sig:bad', sig: 'bad', ver: 70 }); await sleep(300);
@@ -5974,8 +5969,8 @@ if (run('55')) try {
   ok('неправильний підпис оновлення — одне повідомлення «підпис не збігся», інтерфейс не перезавантажується', sg.n === 1 && sg.rl === 0, JSON.stringify(sg).slice(0, 200));
   await shot(page, '55-sig-bad');
   // 9) стара оболонка (№10): ні модуля, ні гучних попереджень — веб-частина не падає
-  const old = await app(page, async () => { const N = window.ReisNative; delete N.modScan; delete N.urgentAlert; const P = await import('./js/platform.js'); return [P.modCapable(), P.urgentAlert(100, 'x')]; });
-  ok('стара оболонка: модуля й гучних попереджень немає — функції чесно кажуть «ні»', old.join() === 'false,false', old.join());
+  const old = await app(page, async () => { const N = window.ReisNative; delete N.modScan; const P = await import('./js/platform.js'); return P.modCapable(); });
+  ok('стара оболонка: модуля немає — modCapable чесно каже «ні»', old === false, String(old));
   ok('прохід 55 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 55 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
