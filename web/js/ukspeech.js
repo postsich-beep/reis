@@ -94,3 +94,47 @@ export function ukSpeech(input) {
   s = s.replace(/[^\p{L}\p{M}'\s,.!?:;—-]/gu, ' ').replace(/\s+/g, ' ').replace(/\s+([,.!?:;])/g, '$1');   // зірочки, значки — геть
   return s.trim().toLowerCase().normalize('NFD');
 }
+
+/* ---------- (1.1.40) навпаки: сказаний адрес → цифри (голосовий пошук) ----------
+   Розпізнавач часто віддає числа словами: «Львів Довженка шість» → «Львів Довженка 6», «двадцять шість а» → «26а»,
+   «шість дріб два» → «6/2». Слова «будинок», «номер», «дом» прибираємо. Українською й російською. */
+const RU_NUM = { 'ноль': 0, 'один': 1, 'одна': 1, 'одно': 1, 'два': 2, 'две': 2, 'три': 3, 'четыре': 4, 'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9,
+  'десять': 10, 'одиннадцать': 11, 'двенадцать': 12, 'тринадцать': 13, 'четырнадцать': 14, 'пятнадцать': 15, 'шестнадцать': 16, 'семнадцать': 17, 'восемнадцать': 18, 'девятнадцать': 19,
+  'двадцать': 20, 'тридцать': 30, 'сорок': 40, 'пятьдесят': 50, 'шестьдесят': 60, 'семьдесят': 70, 'восемьдесят': 80, 'девяносто': 90,
+  'сто': 100, 'двести': 200, 'триста': 300, 'четыреста': 400, 'пятьсот': 500, 'шестьсот': 600, 'семьсот': 700, 'восемьсот': 800, 'девятьсот': 900 };
+const SAY_NUM = (() => {
+  const m = { ...RU_NUM, 'одне': 1, 'одну': 1 };
+  ONES_M.forEach((w, i) => { m[w] = i; }); ONES_F.forEach((w, i) => { m[w] = i; });
+  TEENS.forEach((w, i) => { m[w] = 10 + i; }); TENS.forEach((w, i) => { if (w) m[w] = i * 10; }); HUNDREDS.forEach((w, i) => { if (w) m[w] = i * 100; });
+  return m;
+})();
+const SAY_DROP = /^(будинок|будинку|буд|номер|дом|дома|д|№)$/i, SAY_SLASH = /^(дріб|дроб|дробь|слеш|слэш|через)$/i;
+export function sayToQuery(input) {
+  const toks = String(input || '').replace(/[’ʼ`´]/g, "'").replace(/[.?!]+$/, '').split(/\s+/).filter(Boolean);
+  const out = [];
+  const num = w => { const k = w.toLowerCase().replace(/[,;]$/, ''); return Object.prototype.hasOwnProperty.call(SAY_NUM, k) ? SAY_NUM[k] : null; };
+  for (let i = 0; i < toks.length; i++) {
+    const raw = toks[i], comma = /,$/.test(raw), w = raw.replace(/,$/, '');
+    if (SAY_DROP.test(w.replace(/\.$/, ''))) { if (comma && out.length) out[out.length - 1] += ','; continue; }
+    let v = num(w);
+    if (v == null) { out.push(raw); continue; }
+    // група: [сотні] [десятки] [одиниці] або [сотні] [десять…дев'ятнадцять]
+    let n = v, slot = v >= 100 ? 2 : v >= 20 && v % 10 === 0 ? 1 : 0, j = i, endComma = comma;
+    while (!endComma && j + 1 < toks.length) {
+      const nx = num(toks[j + 1].replace(/,$/, '')); if (nx == null) break;
+      if (slot === 2 && nx < 100 && n % 100 === 0) { n += nx; slot = nx >= 20 && nx % 10 === 0 ? 1 : 0; }
+      else if (slot === 1 && nx > 0 && nx < 10 && n % 10 === 0) { n += nx; slot = 0; }
+      else break;
+      j++; endComma = /,$/.test(toks[j]);
+      if (slot === 0 && n % 10 !== 0) break;
+    }
+    let s = String(n); i = j;
+    // «шість дріб два» → «6/2»
+    if (!endComma && i + 2 < toks.length && SAY_SLASH.test(toks[i + 1]) && num(toks[i + 2].replace(/,$/, '')) != null) { s += '/' + num(toks[i + 2].replace(/,$/, '')); endComma = /,$/.test(toks[i + 2]); i += 2; }
+    // «шість а» → «6а» (одна літера одразу після номера — кінець фрази або далі слово з великої літери)
+    const nx = toks[i + 1];
+    if (!endComma && nx && /^[абвгдежзикАБВГДЕЖЗИК],?$/.test(nx) && (i + 2 >= toks.length || /^[\p{Lu}]/u.test(toks[i + 2]) || /,$/.test(nx))) { s += nx[0].toLowerCase(); endComma = /,$/.test(nx); i++; }
+    out.push(s + (endComma ? ',' : ''));
+  }
+  return out.join(' ').replace(/\s+,/g, ',').trim();
+}

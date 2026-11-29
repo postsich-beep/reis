@@ -247,7 +247,10 @@ async function newPage(native, opts = {}) {
   // (1.1.39) Вид рейсу за замовчуванням тепер «як Google». Старі перевірки написані під «Фура: суворо» — для них водій «уже вибрав суворо»
   // (routeModeV 2 — вибір зроблено, застосунок його не чіпає). opts.googleDefault — як на телефоні, де вид рейсу ще не вибирали.
   if (!opts.baseLayers) await page.addInitScript(g => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify({ layersDefV: 1, mapStops: true,
-    mapStopTypes: { food: true, fuel: true, park: true, motel: true, cam: true, shower: true }, mapVerified: true, mapEvents: true, mapHazards: true, ...(g ? {} : { routeMode: 'strict', routeModeV: 2 }) })); } catch (_) {} }, !!opts.googleDefault);
+    mapStopTypes: { food: true, fuel: true, park: true, motel: true, cam: true, shower: true }, mapVerified: true, mapEvents: true, mapHazards: true, ...(g ? {} : { routeMode: 'strict', routeModeV: 2 }),
+    // (1.1.40) кнопки «Мабуть, сюди» під плашкою пошуку з'являються після трьох рейсів в одне місце — старі проходи будують їх десятками
+    // до тієї самої «Полтави», тож для них кнопки сховано (S.sugHide); проходи 50 і 51 їх вмикають
+    sugHide: true })); } catch (_) {} }, !!opts.googleDefault);
   if (opts.oldSettings) await page.addInitScript(o => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify(o)); } catch (_) {} }, opts.oldSettings);
   if (opts.motion) await page.addInitScript(m => { try { localStorage.setItem('reis.motion', JSON.stringify(m)); } catch (_) {} }, opts.motion);
   if (native) await page.addInitScript(({ tg, air, offline }) => {
@@ -4617,13 +4620,15 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   // г) дотик до результату — пошук закрився, місце на карті й картка; маршрут НЕ прокладається
   const n0 = routeReqs.length;
   await page.click('#srBody [data-sri="0"]'); await sleep(900);
-  const c0 = await app(page, () => { const c = document.getElementById('srCard'), r = c.getBoundingClientRect(), bar = document.getElementById('tabbar').getBoundingClientRect(); return { open: !c.hidden, srch: !document.getElementById('search').hidden, t: c.querySelector('.src-tx b').textContent, s: c.querySelector('.src-tx small').textContent, btns: [...c.querySelectorAll('.src-b button')].map(b => b.textContent.trim()), box: { l: r.left, r: r.right, t: r.top, b: r.bottom }, barT: bar.top, follow: window.__app.map.view.follow, center: (m => { const c = m.getCenter(); return [c.lat, c.lng]; })(window.__app.map.map), marker: !!document.querySelector('.wp-pick') }; });
-  ok(`[${T}] дотик до результату — пошук закрився; на карті позначка, карта на місці (${c0.center.map(x => x.toFixed(3))}); картка «${c0.t}» · «${c0.s}»; кнопки: ${c0.btns.join(' | ')}; маршрут сам не прокладається`, c0.open && !c0.srch && c0.marker && !c0.follow && Math.abs(c0.center[0] - 49.8105) < 0.01 && Math.abs(c0.center[1] - 24.0312) < 0.01 && c0.t === 'вулиця Богдана-Ігоря Antonycha 7'.replace('Antonycha', 'Антонича') && /від вас/.test(c0.s) && c0.btns[0] === 'Їхати сюди' && c0.btns.includes('Дім') && c0.btns.includes('Робота') && c0.box.b <= c0.barT && c0.box.l >= 0 && c0.box.r <= sc.w && routeReqs.length === n0, JSON.stringify(c0));
+  const c0 = await app(page, () => { const c = document.getElementById('srCard'), r = c.getBoundingClientRect(), bar = document.getElementById('tabbar').getBoundingClientRect(); return { open: !c.hidden, srch: !document.getElementById('search').hidden, t: c.querySelector('.src-tx b').textContent, s: c.querySelector('.src-tx small').textContent, btns: [...c.querySelectorAll('.src-b button')].map(b => b.textContent.trim()), save: c.querySelector('[data-src="save"]').getAttribute('aria-label'), box: { l: r.left, r: r.right, t: r.top, b: r.bottom }, barT: bar.top, follow: window.__app.map.view.follow, center: (m => { const c = m.getCenter(); return [c.lat, c.lng]; })(window.__app.map.map), z: +window.__app.map.map.getZoom().toFixed(2), marker: !!document.querySelector('.wp-pick') }; });
+  // (1.1.40) на картці: «Їхати сюди» і «Поділитись»; «Дім» і «Робота» — під сердечком «Зберегти як…»; будинок — крупно (масштаб 17,5)
+  ok(`[${T}] дотик до результату — пошук закрився; на карті позначка, карта на місці (${c0.center.map(x => x.toFixed(3))}, масштаб ${c0.z}); картка «${c0.t}» · «${c0.s}»; кнопки: ${c0.btns.join(' | ')}; маршрут сам не прокладається`, c0.open && !c0.srch && c0.marker && !c0.follow && Math.abs(c0.center[0] - 49.8105) < 0.01 && Math.abs(c0.center[1] - 24.0312) < 0.01 && Math.abs(c0.z - 17.5) < 0.2 && c0.t === 'вулиця Богдана-Ігоря Antonycha 7'.replace('Antonycha', 'Антонича') && /від вас/.test(c0.s) && c0.btns[0] === 'Їхати сюди' && c0.btns.includes('Поділитись') && !c0.btns.includes('Дім') && c0.save === 'Зберегти як…' && c0.box.b <= c0.barT && c0.box.l >= 0 && c0.box.r <= sc.w && routeReqs.length === n0, JSON.stringify(c0));
   await shot(page, `63-search-${sc.n}-3-card`);
-  // ґ) «Дім» — збережено; у пошуку плитка «Дім» з адресою; недавні — це місце
+  // ґ) «Зберегти як…» → «Дім» — збережено; у пошуку плитка «Дім» з адресою; недавні — це місце
+  await page.click('#srCard [data-src="save"]'); await sleep(200);
   await page.click('#srCard [data-src="home"]'); await sleep(300);
   const hm = await app(page, () => ({ S: window.__app.S.home, on: document.querySelector('#srCard [data-src="home"]').classList.contains('on'), toasts: document.getElementById('toasts').textContent }));
-  ok(`[${T}] «Дім» на картці — адресу збережено як дім («${hm.S && hm.S.label}»), кнопка зелена`, !!hm.S && hm.S.label === 'вулиця Богдана-Ігоря Антонича 7' && hm.on && /Дім: вулиця Богдана-Ігоря Антонича 7/.test(hm.toasts), JSON.stringify(hm));
+  ok(`[${T}] «Зберегти як…» → «Дім» — адресу збережено як дім («${hm.S && hm.S.label}»), рядок зелений`, !!hm.S && hm.S.label === 'вулиця Богдана-Ігоря Антонича 7' && hm.on && /Дім: вулиця Богдана-Ігоря Антонича 7/.test(hm.toasts), JSON.stringify(hm));
   await page.click('#srCard [data-src="x"]'); await sleep(400);
   ok(`[${T}] ✕ — картка закрилась, позначки немає, карта знову за машиною`, await app(page, () => document.getElementById('srCard').hidden && !document.querySelector('.wp-pick') && window.__app.map.view.follow));
   await page.click('#srBar'); await sleep(300);
@@ -4651,6 +4656,8 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   const bar2 = await R('#srBar'), lupa2 = await R('#bSearch'), snd = await R('#bSnd');
   ok(`[${T}] у рейсі рядка пошуку згори немає (там плашка маневру), лупа — праворуч${sc.h > 600 && sc.w < sc.h ? ' під кнопкою звуку, того ж розміру' : ''}; нічого не накладається`, !bar2 && !!lupa2 && lupa2.w === 50 && (sc.h <= 600 || sc.w > sc.h || (Math.abs(lupa2.l - snd.l) <= 1 && Math.abs(lupa2.t - snd.b - 10) <= 1)) && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ bar2, lupa2, snd, lay: await page.evaluate(layoutCheck) }));
   await shot(page, `63-search-${sc.n}-4-trip`);
+  // (1.1.40) у рейсі лупа відкриває пошук і одразу слухає (мікрофон); тут водій нічого не каже — підставний розпізнавач мовчить
+  await app(page, () => { window.ReisNative.listen = () => {}; });
   await page.click('#bSearch'); await sleep(300);
   await page.click('#srBody [data-sri="0"]'); await sleep(800);
   const c1 = await app(page, () => [...document.querySelectorAll('#srCard .src-b button')].map(b => b.textContent.trim()));

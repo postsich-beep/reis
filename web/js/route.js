@@ -7,13 +7,31 @@ const PHOTON = 'https://photon.komoot.io';
 const UA_BBOX = '22.0,44.0,40.5,52.7';
 
 /* ---------- пошук місця ---------- */
-export async function geocode(q, near) {
+// (1.1.40) opts.box — спершу шукаємо «біля мене»: рамка ±0,6° навколо якоря (near). Прийшло менше трьох відповідей — другий запит
+// на всю Україну. Раніше був один запит на всю країну, 20 відповідей: вулиць Шевченка тисячі, і своя могла не потрапити в ці 20.
+// opts.addr — запит схожий на адресу: у рамці просимо лише будинки й вулиці (layer=house, layer=street), без магазинів і сіл.
+export const NEAR_BOX = 0.6;
+export async function geocode(q, near, opts = {}) {
   q = q.trim(); if (!q) return [];
   const m = q.match(/^\s*(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)\s*$/);     // «49.99, 36.23»
   if (m) { const lat = +m[1].replace(',', '.'), lon = +m[2].replace(',', '.'); return [{ lat, lon, label: lat.toFixed(5) + ', ' + lon.toFixed(5), sub: '' }]; }
-  let url = PHOTON + '/api/?q=' + encodeURIComponent(q) + '&limit=20&bbox=' + UA_BBOX;
-  if (near) url += '&lat=' + near.lat.toFixed(4) + '&lon=' + near.lon.toFixed(4);
-  const j = await photon(url);
+  const has = near && near.lat != null;
+  const one = async (bbox, layers) => {
+    let url = PHOTON + '/api/?q=' + encodeURIComponent(q) + '&limit=20&bbox=' + bbox;
+    if (has) url += '&lat=' + near.lat.toFixed(4) + '&lon=' + near.lon.toFixed(4);
+    return photonParse(await photon(url, layers), q, near);
+  };
+  let first = [];
+  if (opts.box && has) {
+    const b = [near.lon - NEAR_BOX, near.lat - NEAR_BOX, near.lon + NEAR_BOX, near.lat + NEAR_BOX].map(v => v.toFixed(3)).join(',');
+    first = await one(b, opts.addr ? ['house', 'street'] : null);
+    if (first.length >= 3) return rankPlaces(first.slice(0, 12), q, near);
+  }
+  const all = await one(UA_BBOX, null);
+  const same = (a, b) => Math.abs(a.lat - b.lat) < 2e-4 && Math.abs(a.lon - b.lon) < 3e-4 && a.label === b.label;
+  return rankPlaces(first.concat(all.filter(r => !first.some(f => same(f, r)))).slice(0, 16), q, near);
+}
+function photonParse(j, q, near) {
   const nq = normName(q);
   const out = (j.features || []).map((f, i) => {
     const p = clean(f.properties || {}), c = f.geometry.coordinates;
@@ -24,34 +42,96 @@ export async function geocode(q, near) {
     // великі міста — вище за однойменні села поблизу («Львов» = Львів, а не село під Бєлгородом)
     const kind = p.osm_key === 'place' ? ({ city: 50, town: 38, village: 22, suburb: 16, hamlet: 10 }[p.osm_value] || 12) : 6;
     const nn = normName(name), exact = nn === nq ? 30 : nn.startsWith(nq) ? 10 : 0;
-    const close = near && Math.hypot((c[1] - near.lat) * 111, (c[0] - near.lon) * 71) < 40 ? 6 : 0;
+    const close = near && near.lat != null && Math.hypot((c[1] - near.lat) * 111, (c[0] - near.lon) * 71) < 40 ? 6 : 0;
     // (1.1.29) вулиця без номера — у пошуку під нею кнопка «Вказати номер будинку»; місто — щоб шукати номер саме там
     const street = (p.osm_key === 'highway' || p.type === 'street') && !p.housenumber, city = p.city || p.town || p.village || p.locality || '';
     const place = p.osm_key === 'place' ? p.osm_value || '' : '';
-    return { lat: c[1], lon: c[0], label: name, sub, ua, street, city, place, score: kind + exact + close + (20 - i) * 0.5 };
+    // (1.1.40) номер будинку й назва вулиці окремо — щоб порядок знав, чи збігся саме номер
+    return { lat: c[1], lon: c[0], label: name, sub, ua, street, city, place, house: p.housenumber || '', road: p.street || (street ? name : ''), score: kind + exact + close + (20 - i) * 0.5 };
   }).filter(x => x.label && x.ua);
-  const top = out.sort((a, b) => b.score - a.score).slice(0, 12).map(({ lat, lon, label, sub, street, city, place }) => ({ lat, lon, label, sub, street, city, place }));
-  return rankPlaces(top, q, near);
+  return out.sort((a, b) => b.score - a.score).slice(0, 12).map(({ lat, lon, label, sub, street, city, place, house, road }) => ({ lat, lon, label, sub, street, city, place, house, road }));
 }
-// (1.1.30) Порядок результатів пошуку, як просив Олексій:
-//  1) міста й селища з такою назвою — від більшого до меншого: «Миколаїв, Миколаївська обл.» раніше за «Миколаїв, Львівська обл.»;
-//  2) далі все інше — вулиці, адреси, села, місця — від найближчого до дальшого: «вулиця Рядова» спершу у Львові, де ви є,
-//     потім у Городку, Тернополі, Києві.
-// ref — від чого міряти (моє місце, місто вулиці, середина карти); без нього лишається порядок сервера.
-export function rankPlaces(list, q, ref) {
-  const w = normName(String(q || '').split(',')[0]).split(' ').filter(Boolean)[0] || '';
+/* ---------- (1.1.40) порядок результатів «від людини» ----------
+   Раніше (1.1.30): міста з такою назвою — від більшого; решта — суто від ближнього до «точки відліку», а без GPS точкою була середина
+   карти. Програма сама переносила карту в Довжанськ на перших літерах «Довженка» — і першим ставав адрес у Донецьку.
+   Тепер бал кожного результату:
+     текст: 30 — збіглися вулиця й номер; 0 — лише вулиця (номера не набрано або в результата його немає); −40 — збіг частковий;
+     + 100 × вага якоря × близькість до якоря (якір — де людина: GPS 1; останнє місце 0,8 / 0,5; домашній район 0,6);
+     + 40 × частка дому × близькість до дому;
+     + історія: це місце вже вибирали — +40…60; місто з недавніх — +15.
+   близькість(d) = max(0; 1 − log2(1 + d / 5 км) / 8): 0 км → 1; 5 → 0,88; 35 → 0,63; 155 → 0,38; 635 → 0,13; від 1275 км → 0.
+   Далеке місце першим — коли в запиті назване місто (якір переноситься туди), набрано цілу назву населеного пункту
+   (міста й селища з цією назвою — від більшого до меншого, як у 1.1.30), за першими літерами — міста від 100 тисяч (за розміром),
+   або поблизу нічого немає. Без якоря — порядок сервера. */
+export const nearK = km => Math.max(0, 1 - Math.log2(1 + Math.max(0, km) / 5) / 8);
+export const HOUSE_RE = /^№?\d{1,4}[\p{L}]?(?:[\/-]\d{1,4}[\p{L}]?)?$/u;
+export const STREET_W = /^(вул|вулиця|вулиці|просп|проспект|пров|провулок|пл|площа|бульв|бульвар|шосе|ул|улица|пр|пр-т|майдан|узвіз|тупик|проїзд|набережна|street|st)\.?$/i;
+const houseNorm = s => String(s || '').toLowerCase().replace(/^№/, '').replace(/[\s-]/g, '').replace(/[«»"']/g, '');
+/** Запит → слова вулиці (без «вул.», «просп.») і номер будинку. */
+export function queryParts(q) {
+  const words = String(q || '').split(/[\s,]+/).filter(Boolean);
+  let house = '', hi = -9;
+  const st = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (HOUSE_RE.test(w)) { if (!house) { house = w; hi = i; } continue; }
+    if (i === hi + 1 && /^[\p{L}]$/u.test(w)) { house += w; continue; }   // «6 а» → «6а»
+    if (STREET_W.test(w)) continue;
+    st.push(w);
+  }
+  return { words: st.map(normName).join(' ').split(' ').filter(Boolean), house: houseNorm(house), text: st.join(' ') };
+}
+function textScore(x, qp) {
+  if (!qp.words.length && !qp.house) return 0;
+  if (x.local) return qp.house ? -40 : 0;                     // населений пункт на запит з номером будинку — збігся лише збоку
+  const ws = normName([x.label, x.road].filter(Boolean).join(' ')).split(' ');
+  if (!qp.words.every(t => ws.some(w => w.startsWith(t)))) return -40;
+  if (!qp.house) return 0;
+  if (!x.house) return 0;
+  return houseNorm(x.house) === qp.house ? 30 : -40;
+}
+const kmOf = (a, b) => hav(a, b) / 1000;
+/** Оцінювач: q — запит (без назви міста, якщо місто назване), ref — якір { lat, lon, c } (c — вага, без неї 1);
+    o.home — { lat, lon, s } (s — частка дому); o.hist — [{ lat, lon, n, city }]. Повертає { big, score } для результату. */
+export function scorer(q, ref, o = {}) {
+  const qp = queryParts(q);
+  const nq = normName(qp.text || String(q || '').split(',')[0]);
   const size = x => x.kind === 'c' || x.place === 'city' ? 3 : x.kind === 't' || x.place === 'town' ? 2 : 0;
-  // з довідника в телефоні — це збіг назви (українською чи російською); із сервера — назва має починатися з набраного
-  const big = x => size(x) && (x.local || (w && normName(x.label).startsWith(w))) ? size(x) : 0;
-  const has = ref && ref.lat != null;
-  return list.map((x, i) => ({ x, i, b: big(x), d: has ? hav(ref, x) : 0 }))
-    .sort((a, b) => (b.b - a.b) || (a.b ? (b.x.pop || 0) - (a.x.pop || 0) : 0) || (a.d - b.d) || (a.i - b.i)).map(o => o.x);
+  // група «великих»: ціла назва міста чи селища — усі однойменні від більшого до меншого; за першими літерами — міста від 100 тисяч
+  const big = x => {
+    if (!size(x) || qp.house) return 0;
+    if (x.local ? x.m === 3 || normName(x.label) === nq : normName(x.label) === nq) return 1;
+    return x.local && x.m === 2 && (x.pop || 0) >= 100000 ? 1 : 0;
+  };
+  const has = ref && ref.lat != null, c = has ? (ref.c == null ? 1 : ref.c) : 0, home = o.home && o.home.lat != null ? o.home : null, hist = o.hist || [];
+  const score = x => {
+    let s = textScore(x, qp);
+    if (has) s += 100 * c * nearK(kmOf(ref, x));
+    if (home) s += 40 * (home.s == null ? 1 : home.s) * nearK(kmOf(home, x));
+    const h = hist.find(y => hav(y, x) < 150);
+    if (h) s += 30 + 10 * Math.min(3, h.n || 1);
+    else if (x.city && hist.some(y => y.city && normName(y.city) === normName(x.city))) s += 15;
+    return Math.round(s * 10) / 10;
+  };
+  return { qp, big, score, text: x => textScore(x, qp) };
+}
+export function rankPlaces(list, q, ref, o = {}) {
+  const S1 = scorer(q, ref, o);
+  return list.map((x, i) => ({ x, i, b: S1.big(x), s: S1.score(x) }))
+    .sort((a, b) => (b.b - a.b) || (a.b ? (b.x.pop || 0) - (a.x.pop || 0) : 0) || (b.s - a.s) || (a.i - b.i)).map(o => o.x);
 }
 // (1.1.29) Назви — мовою місцевості (в Україні — українською), а не мовою телефона: без lang сервер брав мову з налаштувань телефона й
 // віддавав «Lviv», «Chukarina». Якщо сервер колись не прийме lang=default — питаємо без нього.
-async function photon(url) {
-  try { return await getJson(url + '&lang=default', { timeout: 12000 }); }
-  catch (e) { if (e.status === 400) return getJson(url, { timeout: 12000 }); throw e; }
+// (1.1.40) layer (лише будинки й вулиці) — так само: сервер не прийняв (400) — питаємо без layer і більше його не шлемо.
+let layerOk = true;
+async function photon(url, layers) {
+  const L = layers && layers.length && layerOk ? layers.map(l => '&layer=' + l).join('') : '';
+  try { return await getJson(url + L + '&lang=default', { timeout: 12000 }); }
+  catch (e) {
+    if (e.status !== 400) throw e;
+    if (L) { try { const j = await getJson(url + '&lang=default', { timeout: 12000 }); layerOk = false; log('warn', 'пошук: сервер не приймає layer — питаю без нього'); return j; } catch (e2) { if (e2.status !== 400) throw e2; } }
+    return getJson(url, { timeout: 12000 });
+  }
 }
 // У даних OSM буває кілька значень через «;» («Chukarina;School») — беремо перше
 const CLEAN = ['name', 'street', 'city', 'town', 'village', 'locality', 'county', 'state', 'district'];
