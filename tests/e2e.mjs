@@ -1958,7 +1958,7 @@ if (run('12')) try {
   await A.page.click('#tabRep'); await A.page.click('#repSheet [data-rep="transport"]'); await sleep(200);
   await A.page.click('#aim [data-aim="here"]'); await sleep(300);
   const often = await A.page.textContent('#toasts');
-  ok('ліміт: друга позначка за 15 с — «Зачекайте трохи», зайвої позначки немає', /Зачекайте трохи/.test(often) && await app(A.page, () => window.__app.reports.reps.list.length === 1), often.slice(0, 160));
+  ok('ліміт: друга позначка за 15 с — «Зачекайте трохи», зайвої позначки немає', /Зачекайте трохи/.test(often) && await app(A.page, () => window.__app.reports.reps.list.length === 1), often.slice(0, 160) + ' ' + await app(A.page, () => JSON.stringify(window.__app.reports.reps.list.map(r => [r.t, r.at % 1e6]))));
   await sleep(8800);
   ok('позначка «Поліція» з’явилась там, де машина, і через 8 с пішла іншим водіям', await app(A.page, () => document.querySelectorAll('.rpm-police').length === 1 && document.getElementById('repSheet').hidden) && NTFY.posts === 1, 'POST ' + NTFY.posts);
   const sent = await ntfyOpen(K12, NTFY.msgs[0].message);
