@@ -1647,7 +1647,7 @@ body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
 /* (1.1.28) кнопка звуку — під кнопкою типу карти, на тій самій осі й з тим самим проміжком */
 #bSnd{margin-top:9px;padding:0;width:50px;height:50px;border-radius:50%;display:grid;place-items:center}
 #bSnd svg{width:28px;height:28px}
-#bSnd.off{color:var(--amber-ink);background:var(--amber);border-color:var(--amber)}      /* (Олексій: червона дуже відволікає) — помаранчева */
+#bSnd.off{color:var(--amber-ink);background:var(--amber);border-color:var(--amber)}      /* (власник: червона дуже відволікає) — помаранчева */
 #bSnd:active{transform:scale(.94)}
 @media (orientation:landscape) and (max-height:520px){ #bSnd{margin-top:0;margin-right:9px} }
 @media (max-width:1009px) and (orientation:portrait), (max-width:1009px) and (min-height:521px){ #bSnd{margin-top:10px} }
@@ -1656,7 +1656,7 @@ body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
 body.rail-tight #rail{display:grid;grid-template-columns:50px 50px;column-gap:10px;justify-items:center;align-items:start}
 body.rail-tight #bQuick{grid-column:2;grid-row:1} body.rail-tight #bMap{grid-column:2;grid-row:2} body.rail-tight #bSnd{grid-column:1;grid-row:1;margin-top:0}
 body.rail-tight #bSearch{grid-column:1;grid-row:2}
-/* (1.1.35, Діма) один стовпчик, доки можна: звичайним не вміщаються — кнопки трохи менші й щільніше (рахує layoutVars) */
+/* (1.1.35, водій) один стовпчик, доки можна: звичайним не вміщаються — кнопки трохи менші й щільніше (рахує layoutVars) */
 body.rail-compact #rail{min-width:50px;align-items:center}                 /* менші кнопки лишаються на тій самій осі */
 body.rail-compact #rail > .rb{width:var(--rbs,46px);height:var(--rbs,46px)}
 body.rail-compact #rail > .rb svg{transform:scale(var(--rbk,.92))}
@@ -1676,7 +1676,7 @@ body.rail-compact :is(#bMap,#bSnd,#bSearch){margin-top:var(--rbg,7px)}
 
 /* ---- 1.1.29: пошук адреси чи місця, як у Google Maps ----
    Без рейсу — рядок пошуку згори карти (над смужкою «що на дорозі»); у рейсі — лупа праворуч під кнопкою звуку. */
-/* (Олексій: «плашка, як "Тут і попереду спокійно", посередині, трошки більша») — та сама прозора плашка, по центру згори */
+/* (власник: «плашка, як "Тут і попереду спокійно", посередині, трошки більша») — та сама прозора плашка, по центру згори */
 .sr-bar{display:flex;align-items:center;justify-content:center;gap:10px;align-self:center;width:auto;max-width:100%;min-width:min(250px,100%);min-height:48px;margin-bottom:8px;padding:0 24px 0 18px;border-radius:24px;
   background:rgba(var(--glass-rgb),var(--ga));border:1px solid var(--edge);color:var(--ink);font-size:18px;font-weight:600;text-shadow:0 0 2px var(--halo),0 0 5px var(--halo),0 0 9px var(--halo)}
 .sr-bar svg{flex:none;width:24px;height:24px}
@@ -1821,7 +1821,7 @@ body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,
 #zoomBar.drag .zb-thumb{transform:scale(1.18);background:var(--amber)}
 #zoomBar:not(.drag) .zb-thumb,#zoomBar:not(.drag) .zb-fill{transition:bottom .15s ease-out,height .15s ease-out}
 
-/* (1.1.33, Діма) у дорозі ліворуч у плашці: крупно — кілометри й час у дорозі (їх видно на ходу), під ними дрібніше — час прибуття з прапорцем */
+/* (1.1.33, водій) у дорозі ліворуч у плашці: крупно — кілометри й час у дорозі (їх видно на ходу), під ними дрібніше — час прибуття з прапорцем */
 .tb-main.drive #remain{order:1}
 .tb-main.drive b{order:2;display:inline-flex;align-items:center;justify-content:center;gap:3px;margin-top:3px;font:700 15px/1.1 var(--f-num);color:var(--ink-2)}
 .tb-main.drive b svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
