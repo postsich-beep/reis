@@ -5513,6 +5513,33 @@ if (run('46')) try {
     ok('значок і «очікувач» — той самий малюнок із макета (жовте тло, літера-дорога, пунктир 7/5, біла стрілка); сам значок не анімовано', bt.same && bt.icoStatic && bt.fav === 'icons/icon.svg');
     ok(`значки застосунку ${bt.p192.w} і ${bt.p512.w} px перемальовано: кут жовтий (${bt.p512.corner}), ніжка літери темна (${bt.p512.stem}), стрілка біла (${bt.p512.arrow})`,
       bt.p192.w === 192 && bt.p512.w === 512 && [bt.p192, bt.p512].every(p => p.corner === '255,198,26' && p.stem === '21,26,33' && p.arrow === '255,255,255') && /icon-192\.png,icons\/icon-512\.png,icons\/icon\.svg/.test(bt.man), JSON.stringify([bt.p192, bt.p512, bt.man]));
+    // (п. 12, варіант «а») штрихи біжать до стрілки й ховаються під нею: кадри циклу «заморожуємо» (stroke-dashoffset) і порівнюємо пікселі.
+    // Буква й стрілка між кадрами не міняються (усе, що рухається, — у смузі самого пунктиру); кінець циклу = початок; нижче носа стрілки
+    // (клин кольору дороги) білих точок немає в жодному кадрі; шлях пунктиру починається під стрілкою (y 73 / 77), а не за 6 одиниць над нею.
+    const lf = await pg.evaluate(async () => {
+      const SZ = 240, k = SZ / 120, N = 12, out = {};
+      const inArrow = (X, Y) => { const P = [[38, 67], [46, 86], [38, 81.5], [30, 86]]; let s = false; for (let i = 0, j = 3; i < 4; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > Y) !== (yj > Y) && X < (xj - xi) * (Y - yi) / (yj - yi) + xi) s = !s; } return s; };
+      const nearArrow = (X, Y, m) => inArrow(X, Y) || [[m, 0], [-m, 0], [0, m], [0, -m], [m, m], [-m, m], [m, -m], [-m, -m]].some(([dx, dy]) => inArrow(X + dx, Y + dy));
+      for (const [name, wedge] of [['loader.svg', [62.5, 10.5 / 4.5]], ['loader-s.svg', [61.5, 15.5 / 6.6]]]) {
+        const svg = await (await fetch('icons/' + name)).text(), per = +/stroke-dashoffset:(\d+)/.exec(svg)[1], tag = /<path class="d"[^>]*>/.exec(svg)[0], sw = +/stroke-width="([\d.]+)"/.exec(tag)[1], d = /\sd="([^"]+)"/.exec(tag)[1];
+        const ras = async f => { const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/<style>[^<]*<\/style>/, '').replace('class="d"', `stroke-dashoffset="${(per * f).toFixed(4)}"`).replace('<svg ', `<svg width="${SZ}" height="${SZ}" `)); await im.decode();
+          const c = document.createElement('canvas'); c.width = c.height = SZ; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, SZ, SZ).data; };
+        const F = []; for (let i = 0; i <= N; i++) F.push(await ras(i / N));
+        const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'); s.setAttribute('viewBox', '0 0 120 120'); document.body.appendChild(s);
+        const pe = document.createElementNS(ns, 'path'); pe.setAttribute('d', d); pe.setAttribute('fill', 'none'); pe.setAttribute('stroke', '#000'); pe.setAttribute('stroke-width', String(sw + 1.2)); s.appendChild(pe); const pt = s.createSVGPoint();
+        const dif = (A, B, i) => Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 40;
+        let moved = 0, stray = 0, arrow = 0, below = 0, loop = 0;
+        for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) { const i = (y * SZ + x) * 4, X = (x + 0.5) / k, Y = (y + 0.5) / k;
+          if (dif(F[N], F[0], i)) loop++;
+          if (F.some(f => dif(f, F[0], i))) { moved++; pt.x = X; pt.y = Y; if (!pe.isPointInStroke(pt)) stray++; if ([[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].every(([dx, dy]) => inArrow(X + dx, Y + dy))) arrow++; }
+          if (X >= 27 && X <= 49 && Y <= 95 && Y > wedge[0] + Math.abs(X - 38) * wedge[1] + 0.8 && !nearArrow(X, Y, 0.8) && F.some(f => f[i] > 200 && f[i + 1] > 200 && f[i + 2] > 200)) below++; }
+        s.remove();
+        out[name] = { start: +/M38 (\d+)V34/.exec(d)[1], join: /stroke-linejoin="round"/.test(tag), moved, stray, arrow, below, loop };
+      }
+      return out; });
+    const L1 = lf['loader.svg'], L2 = lf['loader-s.svg'];
+    ok(`«очікувач»: штрихи біжать до стрілки й ховаються під нею (п. 12а) — пунктир починається під стрілкою (y ${L1.start} / ${L2.start}), у 13 кадрах циклу рухаються ${L1.moved} / ${L2.moved} точок і всі — у смузі пунктиру; стрілка й буква нерухомі; нижче носа стрілки — ${L1.below + L2.below} білих точок; кінець циклу = початок`,
+      L1.start === 73 && L2.start === 77 && L1.join && L2.join && L1.moved > 100 && L2.moved > 100 && L1.stray + L2.stray === 0 && L1.arrow + L2.arrow === 0 && L1.below + L2.below === 0 && L1.loop + L2.loop === 0, JSON.stringify(lf));
     await ctx2.close(); }
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
