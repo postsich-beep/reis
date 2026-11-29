@@ -1116,12 +1116,12 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .nudge.has-turn{display:grid;grid-template-columns:auto 88px;grid-template-rows:56px 56px;gap:10px;align-items:center}
 .nudge.has-turn .turn-btn{grid-column:1;grid-row:1/span 2}
 .nudge.has-turn #bFwd100{grid-column:2;grid-row:1}.nudge.has-turn #bBack100{grid-column:2;grid-row:2}
-.nudge .turn-btn{width:68px;height:86px;border-radius:20px;flex-direction:column;border-width:3px;gap:4px;font:800 16px/1 var(--f-num);padding:0 2px}
+.nudge .turn-btn{width:68px;height:86px;border-radius:var(--rad-l);flex-direction:column;border-width:3px;gap:4px;font:800 var(--fs-base)/1 var(--f-num);padding:0 2px}
 .nudge .turn-btn svg{width:30px;height:30px;flex:none}
 .nudge .turn-btn span{white-space:nowrap}
 /* (1.1.39) різкий поворот — бордовий (було червоне #e5484d), затяжний — жовтий */
-.nudge .turn-btn.red{border-color:#a3162a}.nudge .turn-btn.yellow{border-color:#f6bd16}
-.nudge .turn-btn.st-wait{background:#f6bd16;color:#1b1b1b;border-color:#b98a00;text-shadow:none;animation:turnwait 1.6s ease-in-out infinite}
+.nudge .turn-btn.red{border-color:#a3162a}.nudge .turn-btn.yellow{border-color:var(--yellow)}
+.nudge .turn-btn.st-wait{background:var(--yellow);color:#1b1b1b;border-color:#b98a00;text-shadow:none;animation:turnwait 1.6s ease-in-out infinite}
 .nudge .turn-btn.st-wait svg{filter:none}
 /* (1.1.39) чекаю на різкому повороті (перехрестя, 90°) — бордова; на затяжному — жовта, як і була */
 .nudge .turn-btn.red.st-wait{background:#a3162a;color:#fff;border-color:#6d0f1c}
@@ -1140,7 +1140,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 body.kb #bottom{display:none}
 /* З відкритою клавіатурою вікно стає «широким і низьким» — браузер вважає це альбомною орієнтацією.
    Бічну розкладку для цього випадку скасовуємо: панель — на всю ширину (на планшеті — по центру). */
-body.kb #panel{top:calc(var(--st) + 6px);bottom:0;left:0;right:0;margin-inline:auto;width:min(760px,100%);height:auto;max-height:none;border-radius:16px 16px 0 0;z-index:9}
+body.kb #panel{top:calc(var(--st) + 6px);bottom:0;left:0;right:0;margin-inline:auto;width:min(760px,100%);height:auto;max-height:none;border-radius:var(--rad-m) var(--rad-m) 0 0;z-index:9}
 body.kb #speed,body.kb #zoom,body.kb #cam,body.kb #rail,body.kb #attr,body.kb #top{visibility:hidden}
 /* складаємо рейс (форма «Рейс» або плашка точок): нижня плашка непрозора — під вкладками не просвічують підписи карти.
    В інших панелях (зокрема в «Налаштуваннях», де прозорість плашок якраз і вибирають) вона лишається як налаштовано. */
@@ -1182,7 +1182,7 @@ body[data-theme="night"].mapsat .maplibregl-canvas{filter:brightness(.8) saturat
 /* ---- 1.1.22: нахил карти — стрілка вгору-вниз у крайньому правому куті нижньої плашки, без тла (1.1.21: повзунок-капсула над «Моїм місцем») ---- */
 #zoom{align-items:center;pointer-events:none}        /* сам стовпчик дотиків не ловить */
 #zoom > *{pointer-events:auto}
-#tilt{--tv:0;position:relative;align-self:stretch;justify-self:stretch;min-height:calc(57px + var(--up));margin:6px 1px calc(var(--sb) + 4px);color:var(--ink);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:ns-resize;outline:none;border-radius:14px}
+#tilt{--tv:0;position:relative;align-self:stretch;justify-self:stretch;min-height:calc(57px + var(--up));margin:6px 1px calc(var(--sb) + 4px);color:var(--ink);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:ns-resize;outline:none;border-radius:var(--rad-m)}
 #tilt:focus-visible{box-shadow:0 0 0 3px var(--route)}
 .tl-track{position:absolute;inset:0;display:block}
 .tl-track::before{content:"";position:absolute;left:50%;top:12px;bottom:12px;width:2px;margin-left:-1px;border-radius:1px;background:currentColor;opacity:.2}   /* тонка риска: видно, що стрілка — на шкалі */
@@ -1192,59 +1192,59 @@ body[data-theme="night"].mapsat .maplibregl-canvas{filter:brightness(.8) saturat
 #tilt:not(.drag) .tl-thumb{transition:bottom .18s ease-out,transform .12s,color .12s}
 #tilt.flat .tl-dn,#tilt.max .tl-up{opacity:.28}      /* на краю: далі нікуди */
 /* вузький екран і телефон набік (плашка — права колонка): виступи й «Рейс» вужчі, щоб кнопкам лишилось місце */
-@media (max-width:340px){ #tabbar{--s:42px;--r:60px} #tripbar{--s2:42px} .tb-main b{font-size:20px} #remain span{font-size:13px} #tabs .badge{left:auto;right:0} }
-@media (orientation:landscape) and (max-height:520px){ #tabbar{--s:42px;--r:60px;--up:34px} #tripbar{--s2:42px;--up2:34px} .tb-main b{font-size:20px} #remain span{font-size:13px} #tabs .badge{left:auto;right:0} }
+@media (max-width:340px){ #tabbar{--s:42px;--r:60px} #tripbar{--s2:42px} .tb-main b{font-size:20px} #remain span{font-size:var(--fs-xs)} #tabs .badge{left:auto;right:0} }
+@media (orientation:landscape) and (max-height:520px){ #tabbar{--s:42px;--r:60px;--up:34px} #tripbar{--s2:42px;--up2:34px} .tb-main b{font-size:20px} #remain span{font-size:var(--fs-xs)} #tabs .badge{left:auto;right:0} }
 
 /* ---- 1.1.22: «Мітки» — позначки попереду на маршруті (список у вікні) ---- */
 .rep-near{margin:2px 0 10px}
 /* (1.1.24) «Що на дорозі?» — низька майже прозора смужка внизу: три кнопки в ряд; щільна підкладка лише під значком і підписом.
    ✕ — маленький кружечок над правим краєм смужки (у ряду він забирав би ширину в підписів). Поки смужка відкрита, нижню плашку під нею
    ховаємо — крізь прозоре не має просвічувати чуже; а якщо є список «Попереду на маршруті» — ще й круг швидкості, на який він лягає. */
-#repSheet{padding:6px;border-radius:20px;background:rgba(var(--glass-rgb),.14);border:1px solid var(--edge);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+#repSheet{padding:6px;border-radius:var(--rad-l);background:rgba(var(--glass-rgb),.14);border:1px solid var(--edge);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 #repSheet .rep-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0;align-items:stretch}
-#repSheet .rep-grid button[data-rep]:not(.q-x){flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:5px 3px;border-radius:15px;background:rgba(var(--glass-rgb),.82);color:var(--ink);font:700 13px/1.12 var(--f-ui);text-shadow:none}
+#repSheet .rep-grid button[data-rep]:not(.q-x){flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:5px 3px;border-radius:var(--rad-m);background:rgba(var(--glass-rgb),.82);color:var(--ink);font:700 var(--fs-xs)/1.12 var(--f-ui);text-shadow:none}
 #repSheet .rep-grid button[data-rep] span:last-child{max-width:100%}
 #repSheet .rep-ic{width:38px;height:38px;background:none} #repSheet .rep-ic svg{width:34px;height:34px}
 #repSheet .q-x{position:absolute;right:0;top:-50px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(var(--glass-rgb),.82);border:1px solid var(--edge);color:var(--ink)}
 #repSheet .q-x svg{width:22px;height:22px}
 /* позначки попереду — один низький рядок: «Попереду» і кружечки-плитки «значок + відстань» (гортається вбік, якщо їх більше, ніж влазить) */
 #repSheet .rep-near{display:flex;align-items:stretch;gap:6px;margin:0 0 6px;padding:0;background:none}
-#repSheet .rep-sub{flex:none;display:grid;place-items:center;margin:0;padding:0 10px;border-radius:15px;background:rgba(var(--glass-rgb),.82);font:600 13px/1 var(--f-ui);color:var(--ink-2);text-transform:none;letter-spacing:0}
+#repSheet .rep-sub{flex:none;display:grid;place-items:center;margin:0;padding:0 10px;border-radius:var(--rad-m);background:rgba(var(--glass-rgb),.82);font:600 var(--fs-xs)/1 var(--f-ui);color:var(--ink-2);text-transform:none;letter-spacing:0}
 #repSheet .rep-chips{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #repSheet .rep-chips::-webkit-scrollbar{display:none}
-#repSheet .rep-row{flex:none;width:auto;min-height:44px;margin:0;padding:4px 12px 4px 7px;gap:6px;border-radius:15px;background:rgba(var(--glass-rgb),.82)}
+#repSheet .rep-row{flex:none;width:auto;min-height:44px;margin:0;padding:4px 12px 4px 7px;gap:6px;border-radius:var(--rad-m);background:rgba(var(--glass-rgb),.82)}
 #repSheet .rep-ri{width:30px;height:30px} #repSheet .rep-ri svg{width:28px;height:28px}
-#repSheet .rep-row b{font:800 15px/1 var(--f-num);overflow:visible}
+#repSheet .rep-row b{font:800 var(--fs-m)/1 var(--f-num);overflow:visible}
 body:has(#repSheet:not([hidden])) :is(#tabbar,#tripbar,#attr){visibility:hidden}
 body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hidden}
-@media (max-width:340px){ #repSheet .rep-grid button[data-rep]:not(.q-x){font-size:12.5px} }
+@media (max-width:340px){ #repSheet .rep-grid button[data-rep]:not(.q-x){font-size:var(--fs-xxs)} }
 @media (orientation:landscape) and (max-height:520px){ #repSheet{left:auto;right:8px;width:min(430px,calc(100% - 16px))} }
-.rep-sub{margin:0 2px 6px;font:600 12.5px/1.2 var(--f-ui);color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em}
-.rep-row{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;margin-top:5px;padding:5px 12px 5px 8px;border-radius:14px;background:rgba(var(--glass2-rgb),.6);color:var(--ink);text-align:left}
+.rep-sub{margin:0 2px 6px;font:600 var(--fs-xxs)/1.2 var(--f-ui);color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em}
+.rep-row{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;margin-top:5px;padding:5px 12px 5px 8px;border-radius:var(--rad-m);background:rgba(var(--glass2-rgb),.6);color:var(--ink);text-align:left}
 .rep-ri{flex:none;width:36px;height:36px;display:grid;place-items:center}
 .rep-ri svg{width:34px;height:34px}
 .rep-row .grow{flex:1;min-width:0}
-.rep-row b{display:block;font:700 15.5px/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rep-row small{display:block;font-size:12.5px;color:var(--ink-2)}
-.rep-d{flex:none;font:800 15.5px var(--f-num)}
+.rep-row b{display:block;font:700 var(--fs-m)/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rep-row small{display:block;font-size:var(--fs-xxs);color:var(--ink-2)}
+.rep-d{flex:none;font:800 var(--fs-m) var(--f-num)}
 
 /* ---- 1.1.22: калібрування телефона — на весь екран ---- */
 #calib{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;padding:calc(var(--st) + 6px) 16px calc(var(--sb) + 12px);
   background:radial-gradient(120% 70% at 50% 30%,#1c2733 0%,#11161c 62%,#0b0e12 100%);color:#eef2f6;-webkit-user-select:none;user-select:none;overflow:hidden}
 #calib[hidden]{display:none}
 .cb-head{flex:none;display:flex;align-items:center;gap:8px;min-height:50px}
-.cb-head b{flex:1;min-width:0;font:700 19px/1.2 var(--f-ui)}
+.cb-head b{flex:1;min-width:0;font:700 var(--fs-xl)/1.2 var(--f-ui)}
 .cb-x{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#eef2f6;background:rgba(255,255,255,.08)}
 .cb-x svg{width:24px;height:24px}
 /* (1.1.23) три малюнки з рукою — це три кроки: екран до себе · ліва грань · права грань. Поточний підсвічено, зроблений — із галочкою */
 .cb-steps{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px;padding:0;width:100%}
-.cb-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 7px;border-radius:14px;border:2px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);
-  color:#9aa6b2;font:600 12.5px/1.15 var(--f-ui);text-align:center;min-width:0;transition:border-color .15s,background .15s}
+.cb-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 7px;border-radius:var(--rad-m);border:2px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);
+  color:#9aa6b2;font:600 var(--fs-xxs)/1.15 var(--f-ui);text-align:center;min-width:0;transition:border-color .15s,background .15s}
 .cb-pose{display:block;height:88px;opacity:.5;transition:opacity .15s} .cb-pose svg{display:block;height:100%;width:auto}
 .cb-hand{fill:#d9dfe6;stroke:#8d99a6;stroke-width:1.6;stroke-linejoin:round}
 .cb-case{fill:#212934;stroke:#e6ebf0;stroke-width:2}
 .cb-scr{fill:#4f8ff7} .cb-key{fill:#9aa5b1} .cb-bar{fill:none;stroke:#e6ebf0;stroke-width:1.6;stroke-linecap:round}
-.cb-steps li b{position:absolute;left:6px;top:6px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.12);font:800 13px/1 var(--f-num);color:#c4ccd4}
+.cb-steps li b{position:absolute;left:6px;top:6px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.12);font:800 var(--fs-xs)/1 var(--f-num);color:#c4ccd4}
 .cb-steps li b svg{width:14px;height:14px;stroke-width:3}
 .cb-tl{display:block;min-height:15px}
 .cb-steps li.cur{border-color:var(--amber);background:rgba(245,163,0,.12);color:#fff}
@@ -1265,7 +1265,7 @@ body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hi
 .cb-arc{fill:none;stroke:var(--amber);stroke-width:10;stroke-linecap:round}
 .cb-bead{fill:#fff;stroke:var(--amber);stroke-width:4}
 .cb-tk{stroke:rgba(255,255,255,.3);stroke-width:1.6} .cb-tk.big{stroke:rgba(255,255,255,.65);stroke-width:2.4}
-.cb-lb{fill:#8e9aa6;font:700 13px var(--f-num);text-anchor:middle;dominant-baseline:middle} .cb-lb.on{fill:#7be3a8}
+.cb-lb{fill:#8e9aa6;font:700 var(--fs-xs) var(--f-num);text-anchor:middle;dominant-baseline:middle} .cb-lb.on{fill:#7be3a8}
 .cb-ph3d{position:absolute;inset:0;perspective:520px;pointer-events:none}
 .cb-phone{position:absolute;left:50%;top:56.6%;width:18.9%;aspect-ratio:74/138;border-radius:9px;background:linear-gradient(160deg,#2b3340,#151a21);border:2.5px solid #d5dbe2;box-shadow:0 10px 22px rgba(0,0,0,.5);
   transform:translate(-50%,-50%) rotateX(7deg);will-change:transform}
@@ -1277,25 +1277,25 @@ body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hi
 .cb-ph3d.side .cb-phone u{left:auto;right:3px;bottom:50%;width:2.5px;height:30%;margin:0 0 -15%}
 .cb-ang{min-height:32px;margin-top:2px;font:800 28px/32px var(--f-num);color:#fff}
 .cb-info{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:480px}
-.cb-title{font:800 20px/1.2 var(--f-ui);color:#fff}
-.cb-text{font:400 15px/1.38 var(--f-ui);color:#c3ccd5}
+.cb-title{font:800 var(--fs-xl)/1.2 var(--f-ui);color:#fff}
+.cb-text{font:400 var(--fs-m)/1.38 var(--f-ui);color:#c3ccd5}
 .cb-prog{width:min(290px,80vw);height:8px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;flex:none}
 .cb-prog i{display:block;width:0;height:100%;border-radius:4px;background:#2f9e62;transition:width .12s linear}
-.cb-hint{min-height:20px;font:600 14.5px/1.35 var(--f-ui);color:#9fb0c0}
-.cb-hint.warn{color:#ffcf5c}
-.cb-diag{flex:none;min-height:16px;padding-top:4px;font:500 12px/1.3 var(--f-ui);color:#8b97a3;text-align:center}
-.cb-diag.warn{color:#ffcf5c}
-.cb-foot{flex:none;padding-top:4px;font:400 13px/1.35 var(--f-ui);color:#8693a0;text-align:center}
+.cb-hint{min-height:20px;font:600 var(--fs-s)/1.35 var(--f-ui);color:#9fb0c0}
+.cb-hint.warn{color:var(--amber-lt)}
+.cb-diag{flex:none;min-height:16px;padding-top:4px;font:500 var(--fs-xxs)/1.3 var(--f-ui);color:#8b97a3;text-align:center}
+.cb-diag.warn{color:var(--amber-lt)}
+.cb-foot{flex:none;padding-top:4px;font:400 var(--fs-xs)/1.35 var(--f-ui);color:#8693a0;text-align:center}
 .cb-res{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:480px}
 .cb-rl,.cb-rr{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}
 .cb-big{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;font:800 46px/1 var(--f-num);color:#fff;background:#2f9e62;box-shadow:0 0 0 9px rgba(47,158,98,.2);margin:6px 0 4px}
 .cb-big svg{width:44px;height:44px;stroke-width:2.6}
-.cb-res.bad .cb-big{background:#e3a008;color:#241a00;box-shadow:0 0 0 9px rgba(227,160,8,.2)}
+.cb-res.bad .cb-big{background:var(--amber);color:#241a00;box-shadow:0 0 0 9px rgba(227,160,8,.2)}
 .cb-rows{width:100%;display:grid;gap:6px}
-.cb-rows div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 14px;border-radius:12px;background:rgba(255,255,255,.07);text-align:left}
-.cb-rows span{color:#b6c0ca;font-size:14.5px} .cb-rows b{flex:none;font:800 17px var(--f-num);color:#fff}
+.cb-rows div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 14px;border-radius:var(--rad-s);background:rgba(255,255,255,.07);text-align:left}
+.cb-rows span{color:#b6c0ca;font-size:var(--fs-s)} .cb-rows b{flex:none;font:800 var(--fs-l) var(--f-num);color:#fff}
 .cb-btns{display:flex;gap:8px;width:100%;margin-top:2px}
-.cb-btns .btn{flex:1;min-height:52px;font-size:16.5px}
+.cb-btns .btn{flex:1;min-height:var(--h-btn);font-size:var(--fs-base)}
 .cb-btns .btn.pri{flex:1.5}
 .cb-btns .btn:not(.pri){background:rgba(255,255,255,.1);color:#eef2f6}
 @media (max-height:700px){ .cb-foot{display:none} }
@@ -1303,18 +1303,18 @@ body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hi
 @media (orientation:landscape) and (max-height:520px){
   .cb-head{min-height:44px} .cb-x{width:42px;height:42px}
   .cb-in{flex-direction:row;justify-content:center;gap:26px}
-  .cb-stage{width:300px} .cb-steps{margin-bottom:4px;gap:6px} .cb-steps li{padding:5px 2px} .cb-pose{height:50px} .cb-gauge{width:176px} .cb-ang{font-size:22px;min-height:24px;line-height:24px;margin-top:0}
+  .cb-stage{width:300px} .cb-steps{margin-bottom:4px;gap:6px} .cb-steps li{padding:5px 2px} .cb-pose{height:50px} .cb-gauge{width:176px} .cb-ang{font-size:var(--fs-xxl);min-height:24px;line-height:24px;margin-top:0}
   .cb-info{flex:1;max-width:400px}
   .cb-res{flex-direction:row;max-width:none;gap:22px;align-items:center} .cb-rl{flex:1} .cb-rr{flex:1.1}
-  .cb-rows div{padding:7px 12px} .cb-btns .btn{min-height:48px}
+  .cb-rows div{padding:7px 12px} .cb-btns .btn{min-height:var(--h-tap)}
 }
 @media (min-width:700px) and (min-height:650px){
-  .cb-head b{font-size:23px} .cb-steps li{font-size:15.5px;padding:12px 4px 10px;border-radius:18px} .cb-steps{gap:12px;margin-bottom:14px} .cb-pose{height:120px}
-  .cb-steps li b{width:28px;height:28px;font-size:16px;left:9px;top:9px} .cb-steps li b svg{width:17px;height:17px} .cb-diag{font-size:14px}
+  .cb-head b{font-size:var(--fs-xxl)} .cb-steps li{font-size:var(--fs-m);padding:12px 4px 10px;border-radius:var(--rad-l)} .cb-steps{gap:12px;margin-bottom:14px} .cb-pose{height:120px}
+  .cb-steps li b{width:28px;height:28px;font-size:var(--fs-base);left:9px;top:9px} .cb-steps li b svg{width:17px;height:17px} .cb-diag{font-size:var(--fs-s)}
   .cb-stage{max-width:560px} .cb-gauge{width:340px} .cb-ang{font-size:38px;min-height:44px}
-  .cb-info,.cb-res{max-width:600px} .cb-title{font-size:27px} .cb-text{font-size:18.5px} .cb-hint{font-size:17px;min-height:24px} .cb-prog{width:380px;height:10px}
-  .cb-rows span{font-size:17px} .cb-rows b{font-size:21px} .cb-foot{font-size:15px}
-  .cb-phone{border-width:3.5px;border-radius:12px} .cb-phone i{inset:8px 6px 12px}
+  .cb-info,.cb-res{max-width:600px} .cb-title{font-size:27px} .cb-text{font-size:var(--fs-xl)} .cb-hint{font-size:var(--fs-l);min-height:24px} .cb-prog{width:380px;height:10px}
+  .cb-rows span{font-size:var(--fs-l)} .cb-rows b{font-size:var(--fs-xxl)} .cb-foot{font-size:var(--fs-m)}
+  .cb-phone{border-width:3.5px;border-radius:var(--rad-s)} .cb-phone i{inset:8px 6px 12px}
 }
 
 /* ---- 1.1.22: перевірена стоянка для фур у деталях рейсу — рядок-кнопка (дотик — картка місця) ---- */
@@ -1322,12 +1322,12 @@ body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hi
 
 /* ---- 1.1.25: пройдений шлях і «Архів поїздок» ----
    Запитання на фініші — картка над нижньою плашкою (під великим пальцем); круг швидкості на цей час ховаємо: рейс закінчився. */
-#jrAsk{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 8px);z-index:7;padding:12px 12px 10px;border-radius:20px;
+#jrAsk{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 8px);z-index:7;padding:12px 12px 10px;border-radius:var(--rad-l);
   background:rgba(var(--glass-rgb),var(--gs));border:1px solid var(--edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:qdown .18s ease-out}
-.ja-t b{display:block;font:700 19px/1.2 var(--f-ui)}
-.ja-t small{display:block;margin-top:3px;color:var(--ink-2);font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.ja-t b{display:block;font:700 var(--fs-xl)/1.2 var(--f-ui)}
+.ja-t small{display:block;margin-top:3px;color:var(--ink-2);font-size:var(--fs-s);line-height:1.25;overflow-wrap:anywhere}
 .ja-b{display:flex;gap:8px;margin-top:10px}
-.ja-b .btn{flex:1;min-height:52px;padding:0 10px}
+.ja-b .btn{flex:1;min-height:var(--h-btn);padding:0 10px}
 .ja-b .btn.pri{flex:1.5;gap:7px} .ja-b .btn svg{width:20px;height:20px}
 body.ja-on :is(#speed,#cam,#spdPop){visibility:hidden}
 /* під час планування, вибору точки чи перегляду поїздки картку ховаємо; відкриті вікна (панель, швидкі налаштування, «Маршрут»,
@@ -1343,41 +1343,41 @@ body.jv-on #jrAsk,body.planning #jrAsk,body.pts-on #jrAsk,body.aiming #jrAsk{dis
 .jr-entry .btn{justify-content:flex-start;gap:10px;min-height:54px;padding:0 14px;font-weight:700}
 .jr-entry .btn svg{width:24px;height:24px;flex:none}
 .jr-entry .btn span{flex:1;text-align:left}
-.jr-entry .btn i{flex:none;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:var(--amber);color:var(--amber-ink);font:800 14px/1 var(--f-num);font-style:normal}
+.jr-entry .btn i{flex:none;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:var(--amber);color:var(--amber-ink);font:800 var(--fs-s)/1 var(--f-num);font-style:normal}
 /* список поїздок: дотик до рядка відкриває поїздку */
 .jr-list .item{cursor:pointer;padding-right:8px}
 .jr-note{margin-top:1px}
 /* одна поїздка на карті: усе зайве з екрана прибрано, унизу — картка зі зведенням і графіком швидкості */
 body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .toast:not(.green):not(.yellow)){visibility:hidden}
-#jv{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:9;padding:8px 10px 10px;border-radius:22px;
+#jv{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:9;padding:8px 10px 10px;border-radius:var(--rad-l);
   background:rgba(var(--glass-rgb),var(--gs));border:1px solid var(--edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:qdown .18s ease-out}
 .jv-head{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:2px 2px 2px 4px;text-align:left;color:var(--ink)}
 .jv-head .grow{flex:1;min-width:0}
-.jv-head b{display:block;font:700 17px/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jv-head small{display:block;color:var(--ink-2);font-size:13px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jv-head em{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--panel-2);transition:transform .2s}
+.jv-head b{display:block;font:700 var(--fs-l)/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jv-head small{display:block;color:var(--ink-2);font-size:var(--fs-xs);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jv-head em{flex:none;width:40px;height:40px;border-radius:var(--rad-s);display:grid;place-items:center;background:var(--panel-2);transition:transform .2s}
 .jv-head em svg{width:20px;height:20px}
 #jv.min .jv-head em{transform:rotate(180deg)}
 #jv.min .jv-body{display:none}
 .jv-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
-.jv-kv>div{background:var(--panel-2);border-radius:12px;padding:6px 4px 5px;text-align:center;min-width:0}
-.jv-kv b{display:block;font:800 17px/1.15 var(--f-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jv-kv small{display:block;color:var(--ink-2);font-size:12px;margin-top:1px;white-space:nowrap}
-.jv-stops{display:flex;justify-content:space-between;gap:8px;margin:7px 4px 0;font-size:13.5px;color:var(--ink-2)}
+.jv-kv>div{background:var(--panel-2);border-radius:var(--rad-s);padding:6px 4px 5px;text-align:center;min-width:0}
+.jv-kv b{display:block;font:800 var(--fs-l)/1.15 var(--f-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jv-kv small{display:block;color:var(--ink-2);font-size:var(--fs-xxs);margin-top:1px;white-space:nowrap}
+.jv-stops{display:flex;justify-content:space-between;gap:8px;margin:7px 4px 0;font-size:var(--fs-xs);color:var(--ink-2)}
 .jv-stops .est{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .jv-stops .est i{width:18px;height:0;border-top:2px dashed var(--ink-2)}
-.jv-chart{position:relative;height:64px;margin:8px 0 0;border-radius:10px;background:var(--panel-2);overflow:hidden;touch-action:none;cursor:crosshair}
+.jv-chart{position:relative;height:64px;margin:8px 0 0;border-radius:var(--rad-s);background:var(--panel-2);overflow:hidden;touch-action:none;cursor:crosshair}
 .jv-chart svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .jc-area{fill:rgba(var(--glass2-rgb),.55);stroke:none}
 .jc-mid{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4;vector-effect:non-scaling-stroke;fill:none}
 .jc-line path{fill:none;stroke-width:2.2;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .jc-est rect{fill:rgba(128,138,152,.28)}
-.jc-top,.jc-half{position:absolute;left:5px;z-index:1;font:700 12px/1 var(--f-num);color:var(--ink-2)}
+.jc-top,.jc-half{position:absolute;left:5px;z-index:1;font:700 var(--fs-xxs)/1 var(--f-num);color:var(--ink-2)}
 .jc-top{top:3px} .jc-half{top:calc(50% - 2px)}
 .jc-cur{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);pointer-events:none}
-.jv-read{margin:6px 4px 0;min-height:18px;font:600 13.5px/1.3 var(--f-ui);color:var(--ink)}
+.jv-read{margin:6px 4px 0;min-height:18px;font:600 var(--fs-xs)/1.3 var(--f-ui);color:var(--ink)}
 .jv-read.muted{font-weight:400;color:var(--ink-2)}
-.jv-legend{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:0 6px;margin:6px 4px 0;font-size:12px;color:var(--ink-2);overflow:hidden}
+.jv-legend{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:0 6px;margin:6px 4px 0;font-size:var(--fs-xxs);color:var(--ink-2);overflow:hidden}
 .jv-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .jv-legend i{width:14px;height:5px;border-radius:3px}
 .jv-btns{display:flex;gap:8px;margin-top:10px;padding-right:66px}
@@ -1386,19 +1386,19 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 #jv .pl-ok{position:absolute;right:10px;bottom:10px}
 #jv.min .jv-btns{margin-top:6px}
 /* позначки на карті: старт, фініш, вибрана точка */
-.jv-pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--f-ui);color:#fff;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+.jv-pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 var(--fs-xs)/1 var(--f-ui);color:#fff;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
 .jv-pin.a{background:#2f9e62} .jv-pin.b{background:#13171c}
 .jv-pin.sel{width:18px;height:18px;background:var(--amber);border:3px solid #13171c;box-shadow:0 0 0 2px #fff,0 1px 6px rgba(0,0,0,.5)}
 @media (orientation:landscape) and (max-height:520px){
   #jrAsk{left:auto;right:8px;width:calc(46% - 16px);bottom:calc(var(--bh,150px) + 8px)}
   #jv{left:auto;right:8px;width:calc(46% - 16px);max-height:calc(100% - var(--st) - 16px);display:flex;flex-direction:column;padding:6px 8px 8px}
   #jv .jv-body{min-height:0;overflow-y:auto}
-  .jv-chart{height:46px} .jv-kv b{font-size:15px} .jv-kv>div{padding:4px 3px} .jv-legend{display:none}
+  .jv-chart{height:46px} .jv-kv b{font-size:var(--fs-m)} .jv-kv>div{padding:4px 3px} .jv-legend{display:none}
   #jv .jv-zoom{right:calc(100% + 10px);bottom:0}
 }
 /* невисокий екран (до 620 px): картка поїздки нижча — карті лишається більше; пояснення кольорів тут не показуємо (кольори ті самі, що й на графіку) */
 @media (max-height:620px) and (orientation:portrait){
-  .jv-kv>div{padding:4px 3px 3px} .jv-kv b{font-size:16px} .jv-kv{gap:5px;margin-top:4px}
+  .jv-kv>div{padding:4px 3px 3px} .jv-kv b{font-size:var(--fs-base)} .jv-kv{gap:5px;margin-top:4px}
   .jv-chart{height:48px;margin-top:6px} .jv-legend{display:none} .jv-stops{margin-top:5px} .jv-btns{margin-top:8px} .jv-head{min-height:42px}
 }
 @media (min-width:700px) and (min-height:521px){
@@ -1413,15 +1413,15 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 #tripbar{--s2:58px;--up2:50px}
 .tb-main{height:calc(86px + var(--sb));gap:2px;padding:6px 3px calc(var(--sb) + 5px)}
 .tb-main b{font-size:28px}
-#remain span{font-size:17px;line-height:1.12}
+#remain span{font-size:var(--fs-l);line-height:1.12}
 #tabs{padding:10px 0 calc(var(--sb) + 8px)}
-#tabs button{height:68px;font-size:14px;gap:3px;font-weight:600;color:var(--ink)}   /* (п. 14) підписи вкладок — жирніше й темніше */
+#tabs button{height:68px;font-size:var(--fs-s);gap:3px;font-weight:600;color:var(--ink)}   /* (п. 14) підписи вкладок — жирніше й темніше */
 #tabs button svg{width:30px;height:30px}
 #tabs .tc{width:40px;height:34px} #tabs .tc svg{width:31px;height:31px}
 #tabs button.main .mc{width:60px;height:60px;margin-top:-20px}
 #tabs button.main .mc svg{width:33px;height:33px}
-#tabs button.main span:last-child{font-size:15px}
-#tabs .badge{top:3px;left:min(calc(50% + 8px),calc(100% - 21px));min-width:20px;height:20px;border-radius:10px;font:700 13px/20px var(--f-num)}   /* на вузькій кнопці за її правий край не виходить */
+#tabs button.main span:last-child{font-size:var(--fs-m)}
+#tabs .badge{top:3px;left:min(calc(50% + 8px),calc(100% - 21px));min-width:20px;height:20px;border-radius:10px;font:700 var(--fs-xs)/20px var(--f-num)}   /* на вузькій кнопці за її правий край не виходить */
 /* Нахил карти — повзунок: видима дорожка згори донизу й кругла ручка-«точка» на ній (була стрілка на ледь помітній рисці — не всі
    розуміли, що її тягнуть угору-вниз). Нижче ручки дорожка яскравіша — видно, наскільки карту нахилено; на кінцях — маленькі вістря. */
 #tilt{min-height:calc(74px + var(--up));margin:8px 1px calc(var(--sb) + 6px)}
@@ -1437,20 +1437,20 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 /* Круг швидкості: 110 замість 92 (на 20 % більший), цифри, знак обмеження й кружечок GPS — так само; стоїть вище над плашкою */
 #speed{left:34px;width:110px;height:110px;border-width:6px;bottom:calc(var(--bl,var(--bh,150px)) + 24px)}
 #speed b{font-size:48px} #speed.wide b{font-size:37px} #speed.d3 b{font-size:42px} #speed.d4 b{font-size:32px}
-#speed span{font-size:13px}
+#speed span{font-size:var(--fs-xs)}
 #speed.over{border-width:7px}
 #spdLim{top:-36px;left:-29px;width:58px;height:58px;border-width:6px;font:800 23px/46px var(--f-num)}
 #spdGps{left:-29px;bottom:-10px;width:52px;height:52px} #spdGps svg{width:26px;height:26px}
 #cam{left:156px;bottom:calc(var(--bl,var(--bh,150px)) + 38px)}
 #spdPop{bottom:calc(var(--bl,var(--bh,150px)) + 150px)}
 /* Рядок подій під маневром: більший шрифт і щільніше тло — читається на ходу й на супутниковій карті */
-.strip{min-height:42px;padding:7px 12px;font-size:17px;gap:9px}
+.strip{min-height:42px;padding:7px 12px;font-size:var(--fs-l);gap:9px}
 /* довге повідомлення (наприклад «Повітряна тривога: Харківська область») більшим шрифтом в один рядок не влазить — переносимо на другий, а не обрізаємо */
 .strip-text{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.16;overflow:hidden;text-overflow:clip}
-.strip-counts{font-size:16px}
+.strip-counts{font-size:var(--fs-base)}
 .strip-dot{width:11px;height:11px}
 .strip[data-level="none"]{color:var(--ink)}
-.strip.alone.calm{min-height:34px;padding:5px 12px;font-size:15px}
+.strip.alone.calm{min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
 .strip[data-level="red"]{background:rgba(229,72,77,max(var(--gc),.9))}
 .strip[data-level="yellow"]{background:rgba(246,189,22,max(var(--gc),.9))}
 .strip[data-level="green"]{background:rgba(47,158,98,max(var(--gc),.9))}
@@ -1466,20 +1466,20 @@ body[data-theme="night"] .q-tile.on{background:var(--panel-2);color:var(--ink);b
 body[data-theme="night"] .q-tile.on .q-s{color:var(--ink-2);opacity:1}
 body[data-theme="night"] .ev-air.on{background:#704e00;color:#ffe6a6}
 /* вузький телефон (360): підписи кнопок трохи менші, щоб «Місця» й «Мітки» не злипались */
-@media (max-width:380px){ #tabbar{--s:56px;--r:74px} #tripbar{--s2:56px} #tabs button{font-size:13px} }
+@media (max-width:380px){ #tabbar{--s:56px;--r:74px} #tripbar{--s2:56px} #tabs button{font-size:var(--fs-xs)} }
 @media (max-width:340px){
-  #tabbar{--s:46px;--r:66px} #tripbar{--s2:46px} .tb-main b{font-size:25px} #remain span{font-size:15px}
-  #tabs button{font-size:13px} #tabs button.main .mc{width:54px;height:54px} #tabs button.main span:last-child{font-size:14px}
-  .strip{font-size:16px}
+  #tabbar{--s:46px;--r:66px} #tripbar{--s2:46px} .tb-main b{font-size:25px} #remain span{font-size:var(--fs-m)}
+  #tabs button{font-size:var(--fs-xs)} #tabs button.main .mc{width:54px;height:54px} #tabs button.main span:last-child{font-size:var(--fs-s)}
+  .strip{font-size:var(--fs-base)}
 }
 @media (orientation:landscape) and (max-height:520px){
   #tabbar{--s:42px;--r:62px;--up:36px} #tripbar{--s2:42px;--up2:36px}
-  .tb-main{height:calc(72px + var(--sb));padding:4px 3px calc(var(--sb) + 3px)} .tb-main b{font-size:24px} #remain span{font-size:15px}
-  #tabs{padding:7px 0 calc(var(--sb) + 5px)} #tabs button{height:60px;font-size:13px;gap:2px} #tabs button svg{width:27px;height:27px}
-  #tabs button.main .mc{width:52px;height:52px;margin-top:-16px} #tabs button.main span:last-child{font-size:14px}
+  .tb-main{height:calc(72px + var(--sb));padding:4px 3px calc(var(--sb) + 3px)} .tb-main b{font-size:24px} #remain span{font-size:var(--fs-m)}
+  #tabs{padding:7px 0 calc(var(--sb) + 5px)} #tabs button{height:60px;font-size:var(--fs-xs);gap:2px} #tabs button svg{width:27px;height:27px}
+  #tabs button.main .mc{width:52px;height:52px;margin-top:-16px} #tabs button.main span:last-child{font-size:var(--fs-s)}
   #tilt{min-height:calc(60px + var(--up));margin:6px 1px calc(var(--sb) + 4px)}
   #speed{bottom:18px} #cam{bottom:32px} #spdPop{bottom:132px;max-height:calc(100% - var(--st) - 140px)}
-  .strip{min-height:38px;padding:5px 12px;font-size:16px}
+  .strip{min-height:38px;padding:5px 12px;font-size:var(--fs-base)}
 }
 /* невисокий екран (до 600 px): поки відкрито вікно «Маршрут», рядок подій ховаємо — стовпчику кнопок карти (позначки, +, −, весь маршрут)
    тепер бракувало місця під вищою верхньою плашкою */
