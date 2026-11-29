@@ -196,7 +196,26 @@ export function saveText(name, mime, text) {
     return true;
   } catch (e) { return false; }
 }
-export function openUrl(url) { if (N) { try { N.openUrl(url); return; } catch (_) {} } window.open(url, '_blank', 'noopener'); }
+/** (1.1.40) Що можна відкрити з програми: лише https-сторінки (без логіна й пароля в адресі) і телефон місця «tel:+380…».
+ *  javascript:, data:, http:, intent: та інше — ні (адреси «Сайт» беруться з OpenStreetMap, тобто з чужих рук). */
+export function safeUrl(url) {
+  const s = String(url == null ? '' : url).trim();
+  if (/^tel:\+?\d{3,15}$/.test(s)) return s;
+  try { const u = new URL(s); if (u.protocol === 'https:' && u.hostname && !u.username && !u.password) return u.href; } catch (_) {}
+  return null;
+}
+/** Оболонка вміє відкривати «tel:» (№11+; у №10 місток пропускає лише https). */
+export const telCapable = () => { const i = appInfo(); return !!N && (i.tel === true || (+i.nativeRev || 0) >= 11); };
+export function openUrl(url) {
+  const u = safeUrl(url);
+  if (!u) { log('warn', 'посилання не відкрито: дозволено лише https і номер телефона'); return false; }
+  if (u.startsWith('tel:')) {
+    if (N && !telCapable()) return false;              // стара оболонка дзвінок не відкриє — екран покаже номер текстом
+    if (!N) { location.href = u; return true; }
+  }
+  if (N) { try { N.openUrl(u); return true; } catch (_) { return false; } }
+  window.open(u, '_blank', 'noopener'); return true;
+}
 export function notify(title, text) { if (N) { try { N.postNotice(String(title), String(text)); } catch (_) {} } }
 export function vibrate(ms) { if (S.vibrate === false) return; if (N) { try { N.vibrate(ms); return; } catch (_) {} } if (navigator.vibrate) navigator.vibrate(ms); }
 export function appInfo() {

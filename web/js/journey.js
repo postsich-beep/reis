@@ -246,6 +246,7 @@ export function savePending() {
   jr.list = [m, ...jr.list.filter(x => x.id !== m.id)];
   db.set('kv', K_PTS(p.id), p.pts); db.set('kv', K_IDX, jr.list); db.del('kv', K_PEND);
   jr.pending = null; changed(true); bus.emit('journeys', jr);
+  bus.emit('journeySaved', p);                     // (1.1.40) «Безпечний шлях»: виписка проїздів (safe.js)
   return m;
 }
 export function dropPending() { if (!jr.pending) return; jr.pending = null; db.del('kv', K_PEND); changed(true); }
