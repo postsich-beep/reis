@@ -10,8 +10,9 @@ on:
     paths: ['firmware/**', 'tests/fw-roundtrip.mjs', 'web/js/obd.js', '.github/workflows/firmware.yml']
   workflow_dispatch:
 
-permissions:
-  contents: write
+# (п. 47) права — мінімальні й на кожну задачу окремо; сторонні дії — закріплені за SHA коміту (тег і версія — у коментарі;
+# SHA з GitHub 29.11.2026: git ls-remote https://github.com/<дія> refs/tags/<тег>)
+permissions: {}
 
 concurrency:
   group: firmware-${{ github.ref }}
@@ -22,8 +23,12 @@ jobs:
     name: Тести, збірка, випуск прошивки
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write          # лише щоб опублікувати випуск firmware-v<версія> (з main)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (= v4.4.0)
+        with:
+          persist-credentials: false
 
       - name: Версія прошивки (з firmware/src/board.h)
         id: v
@@ -37,19 +42,19 @@ jobs:
       - name: Тести ядра (gcc, без заліза)
         run: make -C firmware/test
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4 (= v4.4.0)
         with:
           node-version: '20'
 
       - name: Наскрізний тест (симулятор шини → фільтр → пакети → web/js/obd.js → 24 показання)
         run: node tests/fw-roundtrip.mjs
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5 (= v5.6.0)
         with:
           python-version: '3.12'
 
       - name: Кеш PlatformIO (платформа й тулчейн — кілька ГБ)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4 (= v4.3.0)
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
@@ -134,26 +139,29 @@ jobs:
       # на гілці (запуск вручну) — лише файли збірки, без випуску
       - name: Файли збірки (гілка)
         if: github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4 (= v4.6.2)
         with:
           name: reis-fw-${{ steps.v.outputs.ver }}-${{ steps.v.outputs.git }}
           path: out/
           retention-days: 14
 
+      # (п. 47) замість сторонньої softprops/action-gh-release — gh (як у build.yml і restore.yml): попередній випуск (prerelease),
+      # НЕ «останній» — телефони беруть оновлення веб-частини з releases/latest, прошивка туди потрапляти не повинна
       - name: Випуск прошивки
         if: github.ref == 'refs/heads/main' && steps.rel.outputs.exists == '0'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: firmware-v${{ steps.v.outputs.ver }}
-          name: Прошивка модуля ${{ steps.v.outputs.ver }}
-          prerelease: true
-          make_latest: 'false'
-          body: |
-            Прошивка модуля «Рейс» ${{ steps.v.outputs.ver }} (коміт ${{ steps.v.outputs.git }}). Модуль лише слухає шину — у машину нічого не передає.
-            **Перша прошивка** — по Type-C із браузера, файл `…-factory.bin` за адресою 0x0 (докладно — firmware/README.md).
-            Super Mini (донгл і модуль у прикурювач) — `reis-fw-supermini-…`; повнорозмірна N16R8 — `reis-fw-devkit16-…`;
-            `reis-fw-sim-…` — імітатор шини, лише для стола (передає в шину), у машину не ставити.
-            На залізі не перевірено — порядок перевірки на столі: firmware/BENCH.md.
-          files: |
-            out/*.bin
-            out/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          VER: ${{ steps.v.outputs.ver }}
+          GIT: ${{ steps.v.outputs.git }}
+        run: |
+          set -e
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Прошивка модуля «Рейс» ${VER} (коміт ${GIT}). Модуль лише слухає шину — у машину нічого не передає.
+          **Перша прошивка** — по Type-C із браузера, файл \`…-factory.bin\` за адресою 0x0 (докладно — firmware/README.md).
+          Super Mini (донгл і модуль у прикурювач) — \`reis-fw-supermini-…\`; повнорозмірна N16R8 — \`reis-fw-devkit16-…\`;
+          \`reis-fw-sim-…\` — імітатор шини, лише для стола (передає в шину), у машину не ставити.
+          На залізі не перевірено — порядок перевірки на столі: firmware/BENCH.md.
+          EOF
+          gh release create "firmware-v$VER" -R "$R" --target "$GITHUB_SHA" --title "Прошивка модуля $VER" --notes-file "$RUNNER_TEMP/notes.md" \
+            --prerelease --latest=false out/*.bin out/SHA256SUMS
