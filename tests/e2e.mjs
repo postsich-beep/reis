@@ -2937,7 +2937,9 @@ if (run('26')) try {
   // відкрити деталі рейсу на повільній машині — 3–4 с; GPS «мовчить» довше 5 с — і програма чесно відкладає перебудову до GPS.
   // У дорозі GPS не мовчить: перед натисканням даємо свіжий відлік (перевіряємо перебудову, а не витримку стенда)
   const tD = Date.now(); await details(); if (process.env.DEBUG) console.log('DETAILS ms', Date.now() - tD);
-  await emitN('loc', { prov: 'gps', ...fixAt, acc: 5, spd: 12, t: Date.now() }); await sleep(150);
+  // GPS у дорозі йде раз на секунду: після «мовчання» стенда (деталі відкривались довше 5 с) програма повертається до GPS
+  // лише за кількома свіжими відліками — даємо три, як дав би телефон
+  for (let k = 0; k < 3; k++) { await emitN('loc', { prov: 'gps', ...fixAt, acc: 5, spd: 12, t: Date.now() }); await sleep(350); }
   await page.click('[data-act="reroute"]'); await sleep(2500);
   rq = routeReqs.slice(n0);
   ok('перебудова в дорозі — теж для фури й теж із дозволеною дорогою під знак (а не навколо)', rq.length >= 1 && rq[0].costing === 'truck' && pen(rq[0]) === 600, JSON.stringify({ rq: rq.map(q => [q.costing, pen(q)]), st: await app(page, () => ({ mode: window.__app.nav.pos.mode, pend: window.__app.guide.g.reroutePending, rr: window.__app.guide.g.rerouting, log: window.__app.core.getLog().slice(-4).map(l => l.msg || l.text) })) }));
