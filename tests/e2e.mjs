@@ -5813,7 +5813,7 @@ if (run('49')) try {
   const loopTrip = () => { const c = FX.routes.stry.coords; let k = 0, bd = 1e9; c.forEach((q, i) => { const d = hv(q, FX.gates[1].p); if (d < bd) { bd = d; k = i; } });
     let j = k, i0 = k, sj = 0, si = 0; while (j < c.length - 1 && sj < 500) { sj += hv(c[j], c[j + 1]); j++; } while (i0 > 0 && si < 400) { si += hv(c[i0], c[i0 - 1]); i0--; }
     return mkTc([...c.slice(0, j + 1), ...c.slice(i0, j).reverse(), ...c.slice(i0 + 1)], FX.routes.stry.km + 2 * (sj + si) / 1000, 2100, 'Стрийська вулиця'); };
-  const OFMG = { tj: 0, tiles: [], down: false, loop: false, rev: false }, gateReqs = [];
+  const OFMG = { tj: 0, tiles: [], down: false, loop: false, rev: false, stry: 1980, mid: false }, gateReqs = [];
   const setup = async (page) => {
     await page.route('https://tiles.openfreemap.org/planet', r => { if (OFMG.down) return r.abort(); OFMG.tj++; r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }); });
     await page.route('https://tiles.openfreemap.org/planet/**', r => { if (OFMG.down) return r.abort(); const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort();
@@ -5821,8 +5821,10 @@ if (run('49')) try {
       r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
   };
   // усі три варіанти сервера «34 хв», як на знімку; шлях Стрийською сервер вважає не швидшим (33 хв) — першим його робить клас доріг
-  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push(L[1]); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? (OFMG.loop ? loopTrip() : mkT('stry', 1980, ['Стрийська вулиця', 'М-06'])) : mkT('mid', 2040, 'С141224') } }; }
-    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }] } : { trip: mkT('n09', 2040, 'Н-09') } }; };
+  // (п. 25) OFMG.mid — сервер дає три свої варіанти, як справжній (Н-09, об'їзна, «через села» — mid), усі по 34 хв; OFMG.stry — скільки
+  // сервер дає шляху Стрийською (секунд)
+  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push(L[1]); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? (OFMG.loop ? loopTrip() : mkT('stry', OFMG.stry, ['Стрийська вулиця', 'М-06'])) : mkT('mid', 2040, 'С141224') } }; }
+    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }, ...(OFMG.mid ? [{ trip: mkT('mid', 2040, 'С141224') }] : [])] } : { trip: mkT('n09', 2040, 'Н-09') } }; };
   const build = (page, opt = { alternates: 2 }, back = false) => app(page, async ([a, b, opt]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Милятичі' }, null, { lat: b[0], lon: b[1], label: 'Рядова вулиця 26' }); tr.costing = 'auto'; tr.free = true;
     const t0 = Date.now(), r = await Rt.buildRoute(tr, opt), all = [r, ...(r.alts || [])];
     return { ms: Date.now() - t0, info: r.gateInfo || '', list: all.map(x => ({ km: +(x.dist / 1000).toFixed(1), srv: Math.round((x.timeSrv != null ? x.timeSrv : x.time) / 60), est: x.gate && x.gate.t ? +(x.gate.t / 60).toFixed(1) : null, major: x.gate ? x.gate.major : null, cov: x.gate ? x.gate.cov : null, born: x.gate && x.gate.cls ? x.gate.cls : '', street: (x.mans[0] || {}).street, costing: x.costing })) }; }, back ? [FX.b, FX.a, opt] : [FX.a, FX.b, opt]);
@@ -5855,6 +5857,18 @@ if (run('49')) try {
     OFMG.rev = true; const g5 = gateReqs.length, n5 = routeReqs.length, r5 = await build(page, { alternates: 2 }, true), gB = gateReqs[g5] || {}; OFMG.rev = false;
     ok(`зворотний рейс (Рядова → Милятичі): ворота на Стрийській знайдено біля старту, курс ${gB.heading}° (із міста, на південь) — першим знову шлях Стрийською: ${r5.list.map(x => `«${x.street}» ${x.est} хв`).join(' → ')}`,
       routeReqs.length === n5 + 2 && gateReqs.length === g5 + 1 && hv([gB.lat, gB.lon], FX.gates[1].p) < 60 && Math.abs(gB.heading - 186) <= 12 && gB.radius === 40 && r5.list.length === 3 && r5.list[0].street === 'Стрийська вулиця' && r5.list[0].born === 'primary', JSON.stringify({ gB, list: r5.list, info: r5.info }));
+    // (п. 25, 29.11) порядок: (клас доріг + 20 с за різкий поворот)^0,75 × (час сервера)^0,25, без правила «майже рівні». Як на справжньому
+    // сервері — три його варіанти по 34 хв (Н-09, об'їзна, «через села»), а шлях Стрийською сервер вважає ПОВІЛЬНІШИМ: 35 і 37 хв.
+    // Стрийська однаково перша (у Google — 23 хв проти 26 і 29); четвертий варіант (об'їзна) не показуємо. Межа — близько 41 хв.
+    OFMG.mid = true;
+    for (const m of [35, 37, 41, 43]) {
+      OFMG.stry = m * 60; const rm = await build(page);
+      const head = `сервер: Стрийська ${m} хв, решта по 34 → ${rm.list.map(x => `«${x.street}» (клас ${x.est})`).join(' → ')}`;
+      if (m <= 41) ok(`${head}: першою — Стрийська, другою — «через села», третьою — Н-09; об'їзну (найгірша за класом доріг) не показано`,
+        rm.list.length === 3 && rm.list[0].street === 'Стрийська вулиця' && rm.list[0].born === 'primary' && rm.list[1].street === 'С141224' && rm.list[2].street === 'Н-09', JSON.stringify(rm.list));
+      else ok(`${head}: сервер усе ж важить — коли він дає Стрийській на 9 хв більше, першою стає «через села» (Стрийська — друга)`, rm.list.length === 3 && rm.list[0].street === 'С141224' && rm.list[1].street === 'Стрийська вулиця', JSON.stringify(rm.list));
+    }
+    OFMG.mid = false; OFMG.stry = 1980;
     // на екрані, як це робить водій: стоїмо біля Милятичів, тицяємо в Рядову → «Їхати» → шторка з варіантами
     await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
     await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);

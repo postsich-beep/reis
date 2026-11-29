@@ -7,13 +7,15 @@
 // Як. 1) З векторного квадрата карти (офлайн-карта в телефоні або OpenFreeMap) беремо головні дороги біля фінішу й старту.
 //     2) «Ворота» — місця, де головна дорога (траса чи магістральна вулиця) перетинає коло довкола фінішу з боку старту
 //        (і навпаки). Через кожні ворота просимо в сервера ще один варіант: «проїдь цією дорогою».
-//     3) Усі варіанти оцінюємо самі — час за класом дороги (траса 80, магістральна 56, … місцева 22 км/год) — і першим
-//        показуємо найшвидший; серед майже однакових — той, де більше головних доріг.
+//     3) Усі варіанти оцінюємо самі — час за класом дороги (траса 80, магістральна 56, … місцева 22 км/год) плюс 20 с за кожен
+//        різкий поворот (перехрестя, кільце) — і першим показуємо найкращий за цією оцінкою; час сервера важить лише чверть.
+//        (п. 25, 29.11: правило «серед майже однакових — де більше головних доріг» прибрано: порядок залежав від стороннього варіанта.)
 // Перевірено на справжній карті Львова (квадрат із нашої офлайн-карти): ворота на Стрийській знаходяться, шлях через них —
 // той самий, що в Google. Сам сервер зі стенда недоступний — живий результат покаже дорога.
-import { log, S } from './core.js';
+import { log, S, RouteIndex } from './core.js';
 import { pmTileData } from './offline.js';
 import { ofmTemplate } from './addr.js';
+import { headingProfile, controlPoints } from './drpf.js';
 
 const D2R = Math.PI / 180, KY = 110540;
 const kx = lat => Math.cos(lat * D2R) * 111320;
@@ -24,7 +26,7 @@ const adiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 export const RANK = { motorway: 5, trunk: 4, primary: 3, secondary: 2, tertiary: 1 };
 /** Швидкість для оцінки, км/год: чим вищий клас дороги, тим швидше (це й є «спершу хороші дороги»). */
 export const CLASS_KMH = { motorway: 100, trunk: 80, primary: 56, secondary: 46, tertiary: 36, minor: 22 };
-export const GATE = { MIN_TRIP_M: 4000, RHO_K: 0.3, RHO_MIN: 1500, RHO_MAX: 6000, SIDE: 90, TAN: 60, TURN: 75, LOCAL_M: 60000, SEP: 25, MAX_END: 2, MAX_REQ: 2, LONG_M: 150000, TOL_M: 20, NEAR_M: 90, SNAP_M: 40, LOOP_M: 45, LOOP_GAP_M: 250, TILE_MS: 4500, MAX_TILES: 8, TIE: 0.05, TIE_S: 120 };
+export const GATE = { MIN_TRIP_M: 4000, RHO_K: 0.3, RHO_MIN: 1500, RHO_MAX: 6000, SIDE: 90, TAN: 60, TURN: 75, LOCAL_M: 60000, SEP: 25, MAX_END: 2, MAX_REQ: 2, LONG_M: 150000, TOL_M: 20, NEAR_M: 90, SNAP_M: 40, LOOP_M: 45, LOOP_GAP_M: 250, TILE_MS: 4500, MAX_TILES: 8, TURN_S: 20, W_CLASS: 0.75 };
 
 /* ---------- векторний квадрат → головні дороги ---------- */
 // Мінімальний читач MVT: лише шар доріг і лише потрібні властивості. Дві схеми: OpenMapTiles (OpenFreeMap) — шар transportation,
@@ -189,35 +191,54 @@ export function loopsAt(r, p, m = GATE.LOOP_M, gap = GATE.LOOP_GAP_M) {
   for (let i = 1; i < c.length; i++) { const d = dist(c[i - 1], c[i]); if (segDist(p, c[i - 1], c[i]) <= m) { if (s - lastNear > gap) n++; lastNear = s + d; } s += d; }
   return n > 1;
 }
-/** Порядок варіантів: найшвидший за оцінкою; серед майже однакових (у межах 5 %) — той, де більше головних доріг. */
+/** Різкі повороти варіанта (перехрестя, кільця, круті з'їзди — ті самі червоні контрольні точки, що й без GPS) — лише там, де карта
+ *  покрита квадратами: деінде час дає сервер, і повороти він уже врахував. */
+export function sharpTurns(r, ix) {
+  const c = r.coords; if (!c || c.length < 2) return 0;
+  let n = 0, run = [];
+  const flush = () => { if (run.length >= 2) { const idx = new RouteIndex(run); if (idx.total > 60) n += controlPoints(headingProfile(idx)).filter(p => p.cls === 'red').length; } run = []; };
+  for (const p of c) { if (ix.covered(p)) run.push(p); else flush(); }
+  flush();
+  return n;
+}
+/** (п. 25, 29.11) Порядок варіантів. Оцінка = (час за класом доріг + 20 с × різкі повороти)^0,75 × (час сервера)^0,25: клас доріг і
+ *  повороти важать три чверті, сервер — чверть (він знає обмеження швидкості, але не знає, що в місті головною вулицею швидше).
+ *  На прикладі зі Львова шлях Стрийською стоїть першим, поки сервер дає йому до 41 хв при 34 в інших (раніше — до 34,6).
+ *  Колишнє правило «серед майже рівних — де більше головних доріг» прибрано: від нього порядок залежав від стороннього третього варіанта.
+ *  Числа підібрано за одним рейсом — далі не підганяти, поки немає журналу (routeLog) з 5–10 рейсів. */
 export function rankByClass(list, ix) {
-  const E = list.map((r, i) => { const e = classTime(r, ix), srv = r.timeSrv != null ? r.timeSrv : r.time; r.gate = { ...(r.gate || {}), t: Math.round(e.t), major: +e.major.toFixed(3), cov: +e.cov.toFixed(2) }; return { r, i, e, s: Math.sqrt(e.t * srv) }; });
-  // оцінка — середнє геометричне нашого часу й часу сервера: сервер знає обмеження швидкості й покриття, ми — клас дороги
+  const E = list.map((r, i) => {
+    const e = classTime(r, ix), srv = r.timeSrv != null ? r.timeSrv : r.time, turns = sharpTurns(r, ix);
+    const s = Math.pow(e.t + GATE.TURN_S * turns, GATE.W_CLASS) * Math.pow(srv, 1 - GATE.W_CLASS);
+    r.gate = { ...(r.gate || {}), t: Math.round(e.t), major: +e.major.toFixed(3), cov: +e.cov.toFixed(2), turns, srv: Math.round(srv), score: Math.round(s) };
+    return { r, i, s };
+  });
   E.sort((x, y) => x.s - y.s || x.i - y.i);
-  const best = E[0], tie = E.filter(x => x.s <= best.s * (1 + GATE.TIE) && x.s - best.s <= GATE.TIE_S).sort((x, y) => (y.e.major - x.e.major) || (x.s - y.s));
-  const rest = E.filter(x => !tie.includes(x));
-  return [...tie, ...rest].map(x => x.r);
+  return E.map(x => x.r);
 }
 
 /* ---------- головне: додати варіанти крізь ворота ---------- */
 const rhoOf = D => Math.max(GATE.RHO_MIN, Math.min(GATE.RHO_MAX, GATE.RHO_K * D));
-/** Заздалегідь, поки сервер рахує рейс, прочитати квадрати карти довкола старту й фінішу: тоді ворота не додають очікування. */
-export function warmGates(a, b) {
+/** Заздалегідь, поки сервер рахує рейс, прочитати квадрати карти довкола старту й фінішу: тоді ворота не додають очікування.
+ *  ends: 'ab' — обидва кінці (рейс планують); 'b' — лише фініш (новий маршрут у дорозі: старт — це місце, де фура зараз). */
+export function warmGates(a, b, ends = 'ab') {
   try { if (S.gates === false || !a || !b) return; const A = [a.lat, a.lon], B = [b.lat, b.lon], D = dist(A, B); if (D < GATE.MIN_TRIP_M) return;
-    roadsAround([B, A], rhoOf(D)).catch(() => {}); } catch (_) {}
+    roadsAround(ends === 'b' ? [B] : [B, A], rhoOf(D)).catch(() => {}); } catch (_) {}
 }
-/** a, b — { lat, lon }; base — уже знайдені варіанти; ask(G) → Promise<варіант> — запит до сервера через ворота G ({ lat, lon, brg }).
- *  → { list — усі варіанти в правильному порядку (або null, якщо даних карти немає), info — для журналу }. */
-export async function withGates(a, b, base, ask, { pause = null } = {}) {
+/** a, b — { lat, lon }; base — уже знайдені варіанти; ask(G) → Promise<варіант> — запит до сервера через ворота G ({ lat, lon, brg, rad, cls }).
+ *  ends — 'ab' (рейс планують: ворота біля фінішу й біля старту) або 'b' (п. 30: «Новий маршрут» у дорозі — лише біля фінішу;
+ *  навколо місця, де фура зараз, воріт не шукаємо: вона вже на якійсь дорозі, а запитів у дорозі — на один-два менше).
+ *  → { list — усі варіанти в правильному порядку (або null, якщо даних карти немає), info — для журналу, meta — подробиці для журналу }. */
+export async function withGates(a, b, base, ask, { pause = null, ends = 'ab' } = {}) {
   if (S.gates === false) return { list: null, info: 'вимкнено' };
   const A = [a.lat, a.lon], B = [b.lat, b.lon], D = dist(A, B);
   if (D < GATE.MIN_TRIP_M) return { list: null, info: 'короткий рейс' };
-  const rho = rhoOf(D);
+  const rho = rhoOf(D), both = ends !== 'b', fails0 = gateStat.fails;
   // карта не відповіла за кілька секунд — не чекаємо: рейс важливіший (лишається порядок сервера)
-  let R = null; try { R = await Promise.race([roadsAround([B, A], rho), new Promise(res => setTimeout(() => res(null), GATE.TILE_MS + 800))]); } catch (e) { gateStat.last = String(e && e.message || e); }
-  if (!R || !R.roads.length) return { list: null, info: 'немає даних карти' + (gateStat.last ? ' (' + gateStat.last + ')' : '') };
+  let R = null; try { R = await Promise.race([roadsAround(both ? [B, A] : [B], rho), new Promise(res => setTimeout(() => res(null), GATE.TILE_MS + 800))]); } catch (e) { gateStat.last = String(e && e.message || e); }
+  if (!R || !R.roads.length) return { list: null, info: 'немає даних карти' + (gateStat.last ? ' (' + gateStat.last + ')' : ''), meta: { src: gateStat.src, fails: gateStat.fails - fails0, last: gateStat.last } };
   const ix = classIndex(R), list = base.slice();
-  const gs = [...gateways(R.roads, B, A, rho).map(g => ({ ...g, end: 'b' })), ...gateways(R.roads, A, B, rho).map(g => ({ ...g, end: 'a', inward: (g.inward + 180) % 360 }))];
+  const gs = [...gateways(R.roads, B, A, rho).map(g => ({ ...g, end: 'b' })), ...(both ? gateways(R.roads, A, B, rho).map(g => ({ ...g, end: 'a', inward: (g.inward + 180) % 360 })) : [])];
   // далекий рейс — один додатковий запит, не два: кожен такий запит — це весь рейс наново
   const tried = [], maxReq = D > GATE.LONG_M ? 1 : GATE.MAX_REQ; let asked = 0;
   for (const g of gs) {
@@ -227,7 +248,8 @@ export async function withGates(a, b, base, ask, { pause = null } = {}) {
     try {
       if (pause) await pause();
       // rad: на дорозі з розділювачем точка з квадрата карти може лежати на зустрічній смузі — сервер сам вибере смугу за курсом
-      const r = await ask({ lat: +g.p[0].toFixed(6), lon: +g.p[1].toFixed(6), brg: Math.round(g.inward), rad: GATE.SNAP_M });
+      // cls (п. 30): точку воріт сервер чіпляє лише до дороги того самого класу (search_filter.min_road_class) — не до дублера чи бічної вулиці
+      const r = await ask({ lat: +g.p[0].toFixed(6), lon: +g.p[1].toFixed(6), brg: Math.round(g.inward), rad: GATE.SNAP_M, cls: g.cls });
       if (!r || !r.coords || r.coords.length < 2) continue;
       if (loopsAt(r, g.p)) { tried.push(g.cls + ' — петля'); continue; }                           // розворот біля воріт — не варіант
       const short = Math.min(...list.map(x => x.dist));
@@ -237,7 +259,7 @@ export async function withGates(a, b, base, ask, { pause = null } = {}) {
     } catch (e) { tried.push(g.cls + ' — ' + String(e && e.message || e).slice(0, 40)); }
   }
   const ranked = rankByClass(list, ix);
-  const info = `ворота (${R.src}, z${R.z}): знайдено ${gs.length}, запитів ${asked}: ${tried.join('; ') || '—'}; порядок: ` + ranked.map(r => `${Math.round(r.gate.t / 60)} хв${r.gate.cls ? '*' : ''} (${Math.round(r.gate.major * 100)} % головними)`).join(', ');
+  const info = `ворота (${R.src}, z${R.z}${both ? '' : ', лише біля фінішу'}): знайдено ${gs.length}, запитів ${asked}: ${tried.join('; ') || '—'}; порядок: ` + ranked.map(r => `${Math.round(r.gate.t / 60)} хв${r.gate.cls ? '*' : ''} (${Math.round(r.gate.major * 100)} % головними, ${r.gate.turns} пов.)`).join(', ');
   log('info', info);
-  return { list: ranked, info };
+  return { list: ranked, info, meta: { src: R.src, z: R.z, tiles: R.cover.length, fails: gateStat.fails - fails0, last: gateStat.fails > fails0 ? gateStat.last : '', ends: both ? 'ab' : 'b', found: gs.map(g => g.cls + '@' + g.end), asked, tried } };
 }
