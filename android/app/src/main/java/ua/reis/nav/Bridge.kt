@@ -69,7 +69,10 @@ open class Bridge(protected val act: MainActivity) {
 
     /* ---------- загальне ---------- */
     // (оболонка №11) store — варіант збірки; inst — сама ставить APK (лише github); bt — є Bluetooth LE для модуля;
-    // share — приймає «Поділитись»; alertVol — гучність на час попередження; sig — перевірка підпису оновлень: on · off (ключів немає) · broken
+    // share — приймає «Поділитись»; alertVol — гучність на час попередження; sig — перевірка підпису оновлень: on · off (ключів немає) · broken;
+    // tel — openUrl відкриває «tel:» (набір номера, Links.kt), files — у «Завантажити з файлу» є вибір файлу. Веб-частина (1.1.42,
+    // platform.js telCapable, ui_sec.js fileOk) дивиться на ці прапорці або nativeRev ≥ 11 — прапорці не залежать від того, чи
+    // підняли "native" у web/version.json перед збіркою (з нього береться NATIVE_REV).
     @JavascriptInterface
     fun info(): String = JSONObject()
         .put("native", true).put("app", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE)
@@ -77,7 +80,7 @@ open class Bridge(protected val act: MainActivity) {
         .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MANUFACTURER + " " + Build.MODEL)
         .put("repo", BuildConfig.UPDATE_REPO).put("nativeRev", BuildConfig.NATIVE_REV).put("inst", canInstall).put("voices", 1)
         .put("store", if (BuildConfig.SELF_UPDATE) "github" else "play").put("bt", ModLink.supported(act)).put("share", true)
-        .put("alertVol", true).put("sig", WebSig.state(act)).put("files", true).toString()
+        .put("alertVol", true).put("sig", WebSig.state(act)).put("files", true).put("tel", true).toString()
 
     @JavascriptInterface
     fun ready() { act.onJsReady() }
