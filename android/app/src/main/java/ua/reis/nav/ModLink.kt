@@ -202,7 +202,14 @@ object ModLink {
 
     /* ---------- підключення ---------- */
     /** Модуль вибрали в списку: запам'ятати й підключитись (якщо служба ще не працює — підключиться, щойно стартує). */
-    fun connect(ctx: Context, a: String) = h.post {
+    fun connect(ctx: Context, a: String) {
+        // запам'ятати одразу (не в черзі): служба, яку MainActivity запускає слідом, уже бачить вибраний модуль (тип connectedDevice)
+        val p = prefs(ctx)
+        if (p.getString("addr", "") != a) p.edit().putString("addr", a).putString("name", "").apply()
+        h.post { connectNow(ctx, a) }
+    }
+
+    private fun connectNow(ctx: Context, a: String) {
         app = app ?: ctx.applicationContext
         val nm = found[a]?.optString("name").orEmpty().ifEmpty { if (a == addr) name else "" }
         prefs(ctx).edit().putString("addr", a).putString("name", nm).apply()
@@ -213,9 +220,13 @@ object ModLink {
         if (svc != null) open(true)
     }
 
-    fun forget(ctx: Context) = h.post {
+    fun forget(ctx: Context) {
         prefs(ctx).edit().clear().apply()
-        record(ctx, false)
+        h.post { forgetNow(ctx) }
+    }
+
+    private fun forgetNow(ctx: Context) {
+        if (rec != null) record(ctx, false)
         h.removeCallbacks(reconnect); h.removeCallbacks(watchdog)
         closeGatt()
         addr = ""; name = ""; tries = 0
