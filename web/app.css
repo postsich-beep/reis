@@ -807,15 +807,15 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 #routePick:not([hidden]){display:flex;flex-direction:column;max-height:calc(100% - var(--st) - var(--sb) - 16px)}
 #routePick > :not(.rp-zoom){flex:none}
 #routePick > .alts.rp-cards{flex:0 1 auto;min-height:72px}
-/* (п. 21) Стовпчик над шторкою (мітки, +, −, весь маршрут) не виходить за верх екрана: на невисокому телефоні (320×568, 360×600)
-   «Мітки» були за екраном. Шторка не вища, ніж лишає місце стовпчику (знизу 8, стовпчик 4×48 + 3×8 або на екрані до 620 px —
-   4×44 + 3×6, проміжок 10, згори 4 px) — картки гортаються всередині, як у п. 13. Поки попередження «як Google» розгорнуте —
-   без обмеження (інакше кнопки внизу шторки пішли б за низ екрана); згорнути — і стовпчик знову видно. */
+/* (п. 21) Стовпчик над шторкою (мітки, +, −, весь маршрут) не виходить за верх екрана й не лягає на верхню плашку: на невисокому
+   телефоні (320×568, 360×600) «Мітки» були за екраном. Шторка не вища, ніж лишає місце стовпчику (знизу 8, стовпчик 4×48 + 3×8,
+   проміжок 10, згори 10 px — нижче верхньої плашки; на екрані до 620 px — 4×44 + 3×6 і проміжок 6) — картки гортаються всередині,
+   як у п. 13. Поки попередження «як Google» розгорнуте — без обмеження (інакше кнопки внизу шторки пішли б за низ екрана). */
 @media (orientation:portrait){
-  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 238px)}
+  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 244px)}
 }
 @media (orientation:portrait) and (max-height:620px){
-  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 216px)}
+  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 218px)}
 }
 #routePick .rp-cards .alt > *{flex-shrink:0}                   /* картку не стискаємо — гортаються картки */
 .rp-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
@@ -941,7 +941,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .rp-zoom .rp-mk.on{background:var(--ink);color:var(--panel)}
 /* низький екран (портрет): чотири кнопки стовпчика трохи менші, щоб не діставати до верхньої плашки */
 @media (orientation:portrait) and (max-height:620px){
-  .rp-zoom{gap:6px}
+  .rp-zoom{gap:6px;bottom:calc(100% + 6px)}
   .rp-zoom button{width:44px;height:var(--h-btn-s)}
 }
 /* альбомна: поки відкрито екран маршруту, плашки-повідомлення не заходять під стовпчик кнопок і шторку */
