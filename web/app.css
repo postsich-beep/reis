@@ -1770,6 +1770,7 @@ body[data-theme="night"].rv-sat .maplibregl-canvas{filter:brightness(.8) saturat
 @media (min-width:700px) and (orientation:portrait){ #rv.sheet{left:0;right:0;margin-inline:auto;width:min(680px,calc(100% - 16px));height:min(50%,620px)} }
 .rv-zoom{position:absolute;right:4px;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:8px}
 #rv.side .rv-zoom{right:calc(100% + 10px);bottom:0}
+#rv.sheet.tall .rv-zoom{display:none}                               /* список на весь екран — карті лишилась смужка, кнопки масштабу там лише заважають */
 .rv-zoom button{width:48px;height:48px;border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font:700 26px/1 var(--f-num);display:grid;place-items:center}
 .rv-zoom button svg{width:24px;height:24px}
 .rv-head{flex:none;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 2px 0 4px}
@@ -1842,7 +1843,7 @@ body[data-theme="night"] .rv-kv-c.bad b{color:#ff7a7f}
 .rv-row.k-brk{background:color-mix(in srgb,#e07b00 10%,transparent)}
 .rv-row.k-brk.on{background:var(--panel-2)}
 .rv-empty{padding:14px 8px;color:var(--ink-2);font-size:14px;text-align:center}
-.rv-foot{flex:none;display:flex;align-items:center;gap:8px;margin-top:8px;padding-right:64px}
+.rv-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:54px;margin-top:8px;padding-right:64px}
 .rv-foot .btn{min-height:50px}
 .rv-nav{flex:none;width:50px;padding:0}
 .rv-nav svg{width:22px;height:22px}
@@ -1878,4 +1879,6 @@ body[data-theme="night"] .rv-kv-c.bad b{color:#ff7a7f}
   .rv-head{min-height:34px} .rv-h small{display:none} .rv-kv{margin-top:2px} .rv-kv-c b{font-size:15px} .rv-kv-c small{display:none}
   .rv-tools{margin-top:4px} .rv-tools .btn,.rv-runbar .btn{min-height:40px} .rv-chips{margin-top:5px} .rv-chip{min-height:38px}
   .rv-row{min-height:46px;padding:5px 7px} .rv-foot{margin-top:6px} .rv-foot .btn{min-height:46px}
+  .rv-pos{display:none} .rv-nav{width:46px}                       /* вузька колонка: «Поїхали» — повним написом */
 }
+@media (orientation:portrait) and (max-width:380px){ .rv-pos{display:none} }

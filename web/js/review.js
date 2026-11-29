@@ -306,7 +306,7 @@ function icoHtml(x) {
 }
 function rowHtml(x) {
   const near = x.k === 'brk' ? `<span class="rv-near">${x.near.length ? x.near.map(n => `<em data-rvvp="${esc(n.id)}">★ ${esc(n.name)} · ${esc(n.rel)}</em>`).join('') : `<em class="none">${t('rvBreakNone')}</em>`}</span>` : '';
-  const dist = x.k === 'start' ? t('rvKm0') : fmtDist(x.d);
+  const dist = x.k === 'start' || x.d < 50 ? t('rvKm0') : fmtDist(x.d);
   return `<button class="rv-row k-${x.k}${x.lvl ? ' lv-' + x.lvl : ''}${x.i === rv.cur ? ' on' : ''}" data-i="${x.i}" role="listitem">${icoHtml(x)}
     <span class="rv-tx"><b>${esc(x.title)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${near}</span><span class="rv-d"><b>${esc(dist)}</b><small>${hm(x.t)}</small></span></button>`;
 }

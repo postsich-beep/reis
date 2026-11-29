@@ -6377,6 +6377,30 @@ if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   ok(`[${T}] прохід 58 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`прохід 58 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+// прохід 58 на малих екранах: S10 (360×670) і телефон набік (670×360) — огляд уміщається й читається; на телефоні список можна розгорнути
+if (run('58')) for (const sc of SCREENS.filter(x => ['S10', 'land'].includes(x.n) && (!process.env.SCR || process.env.SCR.split(',').includes(x.n)))) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr });
+  const T = sc.title;
+  await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: A[0], lon: A[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), B); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && !!document.querySelector('#routePick [data-rp="review"]'), null, { timeout: 15000 }); await sleep(800);
+  const pk = await readCheck(page, '#routePick .rp-btns');
+  await page.click('#routePick [data-rp="review"]'); await page.waitForFunction(() => window.__app.review.rv.open, null, { timeout: 8000 }); await sleep(900);
+  const lay = () => app(page, () => { const b = document.getElementById('rv').getBoundingClientRect(), l = document.getElementById('rvList').getBoundingClientRect(), ok = document.querySelector('#rv .pl-ok').getBoundingClientRect();
+    return { cls: document.getElementById('rv').className, box: [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)], list: Math.round(l.height), ok: ok.right <= innerWidth && ok.bottom <= innerHeight, W: innerWidth, H: innerHeight }; });
+  const l1 = await lay(); await shot(page, `58-${sc.n}-overview`);
+  const rd = await readCheck(page, '#rv', '#rvList');
+  ok(`[${T}] огляд уміщається (${l1.cls}: ${l1.box.join(',')}; список ${l1.list} px), «Готово» на екрані; написи читаються ${rd.length ? '— ' + rd.join('; ') : ''}; «Огляд» на шторці не обрізано ${pk.length ? '— ' + pk.join('; ') : ''}`,
+    l1.box[0] >= 0 && l1.box[1] >= 0 && l1.box[2] <= l1.W && l1.box[3] <= l1.H && l1.list >= 90 && l1.ok && !rd.length && !pk.length, JSON.stringify({ l1, rd, pk }));
+  const go = await app(page, () => { const b = document.querySelector('#rv [data-rv="go"]'), sp = b.querySelector('span'); return { w: Math.round(b.getBoundingClientRect().width), cut: sp.getBoundingClientRect().right > b.getBoundingClientRect().right - 4 }; });
+  ok(`[${T}] «Поїхали» внизу — повним написом (${go.w} px)`, !go.cut && go.w >= 100, JSON.stringify(go));
+  if (sc.h > sc.w) { await page.click('#rv [data-rv="tall"]'); await sleep(500); const l2 = await lay(); await shot(page, `58-${sc.n}-tall`);
+    await page.click('#rv [data-rv="tall"]'); await sleep(500); const l3 = await lay();
+    ok(`[${T}] список розгортається майже на весь екран (${l1.list} → ${l2.list} px) і згортається назад (${l3.list} px)`, /tall/.test(l2.cls) && l2.list > l1.list + 120 && l2.box[1] >= 0 && !/tall/.test(l3.cls) && Math.abs(l3.list - l1.list) < 4, JSON.stringify({ l2, l3 })); }
+  ok(`[${T}] прохід 58 (малий екран) без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`прохід 58 (${sc.n}) дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
