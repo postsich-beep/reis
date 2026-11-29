@@ -842,12 +842,14 @@ if (run('1')) try {
   const aBottom = await alpha('#tbShape .tb-fill'), aRail = await alpha('#bQuick'), aSpeed = await alpha('#speed');
   ok('нижня панель, кнопки і швидкість прозорі (≤ 0,5)', aBottom <= 0.5 && aRail <= 0.5 && aSpeed <= 0.5, `низ ${aBottom}, кнопка ${aRail}, швидкість ${aSpeed}`);
   ok('нижня панель без розмиття', await app(page, () => ['none', ''].includes(getComputedStyle(document.getElementById('tbShape')).backdropFilter || 'none')));
+  await page.click('[data-act="setMore"]'); await page.waitForSelector('[data-seg="glass:low"]');     // (п. 18) «Прозорість плашок» — у «Додатково»
   await page.click('[data-seg="glass:low"]'); await sleep(200);
   const aLow = await alpha('#tbShape .tb-fill');
   await page.click('[data-seg="glass:max"]'); await sleep(200);
   const aMax = await alpha('#tbShape .tb-fill');
   ok('перемикач «Прозорість плашок» міняє щільність', aLow > 0.75 && aMax < 0.3, `слабка ${aLow}, максимум ${aMax}`);
   await page.click('[data-seg="glass:high"]'); await sleep(200);
+  await page.click('#panelBack'); await page.waitForSelector('[data-seg="theme:night"]');
   if (SHOTS) {
     // знімок для очей: денна тема поверх намальованої «карти» з дорогами й підписами під нижньою панеллю
     await page.click('#panelOk');
@@ -1098,7 +1100,7 @@ if (run('2ґ')) try {
     const rd0 = await app(page, () => Math.round(window.__app.nav.pos.rd));
     await app(page, p => window.__app.bus.emit('mapPick', p), pt); await sleep(250);
     const s3a = await app(page, () => ({ rd: Math.round(window.__app.nav.pos.rd), pick: !document.getElementById('pick').hidden, ks: [...document.querySelectorAll('#pick button')].map(b => b.dataset.k + ':' + b.textContent.trim()) }));
-    ok(`без GPS довге натискання біля маршруту — не переносить одразу, а питає: ${s3a.ks.join(' · ')}`, s3a.pick && Math.abs(s3a.rd - rd0) < 30 && s3a.ks.join() === 'cp:Контрольна точка,here:Я тут,x:', JSON.stringify(s3a));
+    ok(`без GPS довге натискання біля маршруту — не переносить одразу, а питає: ${s3a.ks.join(' · ')}`, s3a.pick && Math.abs(s3a.rd - rd0) < 30 && s3a.ks.join() === 'cp:Через,here:Я тут,x:', JSON.stringify(s3a));
     await page.click('#pick [data-k="here"]'); await sleep(250);
     const s3 = await app(page, () => ({ rd: Math.round(window.__app.nav.pos.rd), pick: !document.getElementById('pick').hidden, toast: document.getElementById('toasts').textContent }));
     ok('«Я тут» — позначка на маршруті в цьому місці (палець міг промахнутись повз лінію)', Math.abs(s3.rd - 9000) < 250 && !s3.pick && /на лінії рейсу/.test(s3.toast), JSON.stringify({ ...s3, toast: s3.toast.slice(-60) })); }
@@ -1593,7 +1595,7 @@ if (run('4')) for (const sc of SCREENS.filter(x => !process.env.SCR || process.e
       const [px, py] = await app(page, () => { const m = window.__app.map.map, P = window.__app.nav.pos, s = m.project([P.lon, P.lat]), r = m.getContainer().getBoundingClientRect(); return [Math.round(r.left + s.x + 25), Math.round(r.top + s.y)]; });
       const hit0 = await app(page, ([x, y]) => { const e = document.elementFromPoint(x, y); return e ? (e.id || e.className || e.tagName) + ' < ' + ((e.parentElement && (e.parentElement.id || e.parentElement.className)) || '') : null; }, [px, py]);
       await longPress(px, py);
-      ok(`${T}: без GPS довге натискання біля маршруту — меню «Контрольна точка · Я тут»; «Я тут» — на маршруті`, await app(page, () => !document.getElementById('pick').hidden && /Контрольна точка/.test(document.getElementById('pick').textContent)), JSON.stringify({ px, py, hit0, pick: await app(page, () => ({ hidden: document.getElementById('pick').hidden, txt: document.getElementById('pick').textContent.slice(0, 80), toasts: document.getElementById('toasts').textContent.slice(0, 120), mode: window.__app.nav.pos.mode, onRoute: window.__app.nav.pos.onRoute, rect: (() => { const P = document.getElementById('pick'); const was = P.hidden; P.hidden = false; const r = P.getBoundingClientRect(), o = [r.left, r.top, r.right, r.bottom].map(Math.round); P.hidden = was; return o; })(), cls: document.body.className, anc: window.__app.map.anchorPoint().y })) }));
+      ok(`${T}: без GPS довге натискання біля маршруту — меню «Через · Я тут» (п. 20.6, повна назва — «Заїхати по дорозі»); «Я тут» — на маршруті`, await app(page, () => !document.getElementById('pick').hidden && !!document.querySelector('#pick [data-k="cp"][aria-label^="Заїхати по дорозі"]') && /Через/.test(document.getElementById('pick').textContent)), JSON.stringify({ px, py, hit0, pick: await app(page, () => ({ hidden: document.getElementById('pick').hidden, txt: document.getElementById('pick').textContent.slice(0, 80), toasts: document.getElementById('toasts').textContent.slice(0, 120), mode: window.__app.nav.pos.mode, onRoute: window.__app.nav.pos.onRoute, rect: (() => { const P = document.getElementById('pick'); const was = P.hidden; P.hidden = false; const r = P.getBoundingClientRect(), o = [r.left, r.top, r.right, r.bottom].map(Math.round); P.hidden = was; return o; })(), cls: document.body.className, anc: window.__app.map.anchorPoint().y })) }));
       await page.click('#pick [data-k="here"]'); await sleep(250);
       ok(`${T}: …«Я тут» — «ви тут, на маршруті»`, await app(page, () => document.getElementById('pick').hidden && /на лінії рейсу/.test(document.getElementById('toasts').textContent)));
       await app(page, p => { window.__app.map.flyTo({ lat: p[0] + 0.05, lon: p[1] }, 14); }, coords[60]); await sleep(900);
@@ -2241,6 +2243,7 @@ if (run('17')) try {
   await ctx.close();
   // базові шари: перший запуск — лише АЗС і камери
   { const { page, ctx, errors } = await newPage(true, { baseLayers: true });
+    await page.click('#onbGo'); await sleep(150);                       // (п. 17) справжній перший запуск: спершу екран «навіщо місце» — «Дозволити»
     const lay = () => app(page, () => ({ types: window.__app.S.mapStopTypes, v: window.__app.S.mapVerified, e: window.__app.S.mapEvents, h: window.__app.S.mapHazards, r: window.__app.S.roughMap,
       rows: [...document.querySelectorAll('#panelBody .pl-chip')].map(r => (r.classList.contains('on') ? '✓' : '·') + r.querySelector('span:last-of-type').textContent.trim()) }));
     await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips'); await sleep(200);
@@ -2702,7 +2705,7 @@ if (run('24')) for (const sc of SCREENS.filter(x => ['S10', 'tiny', 'land', 'tab
     && new Set(pk.b.map(x => x.t0)).size === 1 && pk.b.every((x, i) => x.svg && x.h >= 56 && x.w >= 44 && x.l >= pk.box.l && x.r <= pk.box.r && x.fit && (!i || x.l >= pk.b[i - 1].r + 4)) && pk.b.slice(0, 4).every(x => x.ic === 32) && pk.box.r <= sc.w, JSON.stringify(pk.b));
   ok(`[${T}] значки меню точки зрозумілі: зелений прапорець — старт, сіре кільце — через, червоний картатий прапор — їхати сюди, синя стрілка (як машина на карті) — «я тут»; для озвучення — повні назви`, pk.b[0].icBg === 'rgb(47, 158, 98)' && pk.b[1].icBg === 'rgb(95, 106, 117)' && /^rgb\(2[0-9]{2}, \d{2}, \d{2}\)$/.test(pk.b[2].icBg) && pk.b[3].icBg === 'rgb(47, 107, 255)'
     && pk.b[0].label === 'Старт тут' && pk.b[1].label === 'Їхати через цю точку' && pk.b[2].label === 'Їхати сюди' && /^Я тут: поставити моє місце/.test(pk.b[3].label), JSON.stringify(pk.b.map(x => [x.k, x.icBg, x.label])));
-  ok(`[${T}] тло меню точки майже прозоре (${pk.box.bg}) і без розмиття — карту під ним видно; самі кнопки щільні (${pk.b[0].bg}); меню вдвічі нижче, ніж було (${pk.box.h} пікселів); кнопки «душ» тут більше немає`, pk.box.bg > 0 && pk.box.bg <= 0.15 && pk.box.blur === 'none' && pk.box.shadow === 'none' && pk.b.every(x => x.bg >= 0.8) && pk.box.h <= 100 && !/душ/.test(pk.text) && /^Точка на карті: 49\.98500, 36\.21000$/.test(pk.cap) && pk.capFs >= 12, JSON.stringify(pk.box) + ' ' + pk.cap);
+  ok(`[${T}] тло меню точки майже прозоре (${pk.box.bg}) і без розмиття — карту під ним видно; самі кнопки щільні (${pk.b[0].bg}); меню вдвічі нижче, ніж було (${pk.box.h} пікселів); кнопки «душ» тут більше немає`, pk.box.bg > 0 && pk.box.bg <= 0.15 && pk.box.blur === 'none' && pk.box.shadow === 'none' && pk.b.every(x => x.bg >= 0.8) && pk.box.h <= 100 && !/душ/.test(pk.text) && /^Точка на карті: (49\.98500, 36\.21000|Пісочин, Харків)$/.test(pk.cap) && pk.capFs >= 12, JSON.stringify(pk.box) + ' ' + pk.cap);
   ok(`[${T}] меню точки: усе читається`, (await readCheck(page, '#pick')).length === 0, JSON.stringify(await readCheck(page, '#pick')));
   if (sc.n === 'S10' || sc.n === 'tiny') await shot(page, '30-pick-' + sc.n);
   // (1.1.32) фініш уже є — «Старт тут» одразу прокладає маршрут тут, на карті: шторка з варіантами, форму «Рейс» не відкриваємо
@@ -4275,11 +4278,11 @@ if (run('34')) for (const sc of [...SCREENS.filter(x => ['S10', 'tiny', 'land', 
       pts.push([cs[i][0], cs[i][1], Math.round(t), sp, d > 11000 && d <= 16000 ? 1 : 0]); }
     const simp = Jm.simplify(pts); Jm.jr.pending = { id: 'j-test', title: 'Харків → Полтава', a: 'Харків', b: 'Полтава', sim: false, why: 'arrived', raw: pts.length, st: Jm.stats(simp), pts: simp }; Jm.savePending(); }, coords);
   await sleep(300);
-  // вхід — у «Налаштуваннях»
-  await page.click('#bQuick'); await page.click('#quick [data-q="settings"]'); await page.waitForSelector('#panelBody .jr-entry button');
-  const ent = await app(page, () => { const b = document.querySelector('#panelBody .jr-entry button'), r = b.getBoundingClientRect(), first = document.querySelector('#panelBody .sec').getBoundingClientRect(); return { txt: b.textContent.trim(), h: Math.round(r.height), beforeSecs: r.bottom <= first.top + 1, n: (b.querySelector('i') || {}).textContent, total: window.__app.journey.jr.list.length }; });
+  // вхід — (п. 20.7) у «Рейс → Архів рейсів», згори (до 1.1.40 — у «Налаштуваннях»)
+  await page.click('#tabs button[data-panel="trip"]'); await page.click('#tripTools [data-act="archive"]'); await page.waitForSelector('#panelBody .jr-entry button');
+  const ent = await app(page, () => { const b = document.querySelector('#panelBody .jr-entry button'), r = b.getBoundingClientRect(), first = document.querySelector('#panelBody .arch-hint, #panelBody .arch-empty').getBoundingClientRect(); return { txt: b.textContent.trim(), h: Math.round(r.height), beforeSecs: r.bottom <= first.top + 1, n: (b.querySelector('i') || {}).textContent, total: window.__app.journey.jr.list.length }; });
   if (full) await shot(page, '54-jr-entry-' + sc.n);
-  ok(`[${T}] «Налаштування»: згори — кнопка «Архів поїздок» із кількістю (${ent.n})`, /^Архів поїздок/.test(ent.txt) && ent.h >= 50 && ent.beforeSecs && +ent.n === ent.total, JSON.stringify(ent));
+  ok(`[${T}] «Архів рейсів»: згори — кнопка «Архів поїздок» із кількістю (${ent.n})`, /^Архів поїздок/.test(ent.txt) && ent.h >= 50 && ent.beforeSecs && +ent.n === ent.total, JSON.stringify(ent));
   await page.click('#panelBody .jr-entry button'); await page.waitForSelector('#panelBody .jr-list .item');
   const ls = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, back: !document.getElementById('panelBack').hidden, ids: [...document.querySelectorAll('#panelBody .jr-list .item')].map(r => r.dataset.jopen), rows: [...document.querySelectorAll('#panelBody .jr-list .item')].map(r => [...r.querySelectorAll('.t, .muted')].map(x => x.textContent.replace(/\s+/g, ' ').trim()).join(' | ')), tap: [...document.querySelectorAll('#panelBody .jr-list .item')].every(r => r.getAttribute('role') === 'button' && !r.querySelector('.btn.pri') && !!r.querySelector('[data-jdel]')), hint: (document.querySelector('#panelBody .arch-hint') || {}).textContent || '' }));
   const row = ls.rows[ls.ids.indexOf('j-test')] || '';
@@ -4338,7 +4341,7 @@ if (run('34')) for (const sc of [...SCREENS.filter(x => ['S10', 'tiny', 'land', 
   ok(`[${T}] головний екран цілий`, (await page.evaluate(layoutCheck)).length === 0, JSON.stringify(await page.evaluate(layoutCheck)));
   if (full) {
     // галочка на картці — назад до списку; кошик — видалити, дотик до повідомлення — повернути
-    await page.click('#bQuick'); await page.click('#quick [data-q="settings"]'); await page.click('#panelBody .jr-entry button'); await page.waitForSelector('#panelBody .jr-list .item');
+    await page.click('#tabs button[data-panel="trip"]'); await page.click('#tripTools [data-act="archive"]'); await page.click('#panelBody .jr-entry button'); await page.waitForSelector('#panelBody .jr-list .item');
     await page.click('#panelBody .jr-list .item[data-jopen="j-test"] .grow'); await page.waitForSelector('#jv .pl-ok'); await sleep(900);
     await page.click('#jv .pl-ok'); await sleep(300);
     ok('галочка на картці поїздки — назад до «Архіву поїздок»', await app(page, () => !window.__app.uiJourney.jvIsOpen() && document.getElementById('panelTitle').textContent === 'Архів поїздок' && !document.getElementById('panel').hidden));
@@ -6203,6 +6206,237 @@ if (run('53')) try {
   ok('прохід 53 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 53 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 57 (1.1.40, гілка s143-ux): перший запуск і «Немає доступу до місця» (п. 17); «Налаштування» — основне,
+   «Додатково», «Службові» (п. 18); дрібні помилки інтерфейсу (п. 20); реклама окремо від «Перевірено» (п. 24);
+   «Перевірено дистанційно» (п. 59) ============ */
+if (run('57')) try {
+  const VP = { width: 393, height: 800 };
+  const X = coords[turnIdx[3] + 120], Y = coords[turnIdx[3] + 200], Z = coords[turnIdx[3] + 250];
+  // зразки записів (у справжній web/data/verified.json не вносимо — місця Олексій додає сам): «remote» стоїть у даних ПЕРШИМ
+  // і в тій самій точці, що й «visit», — у списку він має бути другим
+  const VP57 = { v: 1, date: '20261129', places: [
+    { id: 'ex-remote', kind: 'food', name: 'Кафе «Зразок»', level: 'remote', checked: '2026-11-29', lat: X[0], lon: X[1], road: 'М-03', town: { uk: 'Тестове', ru: 'Тестовое' },
+      side: { uk: 'праворуч, якщо їхати з Харкова на Полтаву', ru: 'справа, если ехать из Харькова на Полтаву' },
+      say: { uk: 'За відгуками водіїв: гаряча кухня до 22:00, стоянка на 15 фур, душ.', ru: 'По отзывам водителей: горячая кухня до 22:00, стоянка на 15 фур, душ.' },
+      tags: { uk: ['Гаряча кухня', 'Стоянка для фур'], ru: ['Горячая кухня', 'Стоянка для фур'] },
+      menu: [['Борщ', '90 грн / 300 г'], ['Котлета з пюре', '140 грн']], priced: '2026-11-28', note: { uk: 'Ціни — з сайту закладу.', ru: 'Цены — с сайта заведения.' },
+      sources: [{ name: { uk: 'Форум', ru: 'Форум' }, url: 'https://example.com/forum/123' }, { name: 'Сайт', url: 'http://example.org/menu' }] },
+    { id: 'ex-visit', kind: 'food', name: 'Бістро «Були»', rating: 5, checked: '2026-11', lat: X[0], lon: X[1], road: 'М-03', town: { uk: 'Тестове', ru: 'Тестовое' },
+      photos: ['verified/bistro-1.jpg'], thumbs: ['verified/bistro-1-s.jpg'], say: { uk: 'Радимо: смачно й чисто.', ru: 'Советуем: вкусно и чисто.' }, menu: [['Борщ', '65 грн']], note: { uk: 'Ціни — з фото.', ru: 'Цены — с фото.' } },
+    { id: 'ex-ad', kind: 'park', name: 'Стоянка «Платна»', ad: { until: '2099-12-31' }, lat: Y[0], lon: Y[1], road: 'М-03', say: { uk: 'Охороняється.', ru: 'Охраняется.' } },
+    { id: 'ex-oldad', kind: 'food', name: 'Їдальня «Минула»', level: 'visit', rating: 4, checked: '2026-10', ad: { until: '2020-01-31' }, lat: Z[0], lon: Z[1], road: 'М-03', say: { uk: 'Тест', ru: 'Тест' } }] };
+  const STOPS57 = { ...STOPS_JSON, rows: [...STOPS_JSON.rows, [coords[turnIdx[3] + 90][0], coords[turnIdx[3] + 90][1], 'e', 4, 'Кафе з телефоном', 0, { p: '+380 67 123-45-67', w: 'http://example.org/kafe', id: 'n57' }]] };
+  const before = async p => { await p.route('**/data/verified.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(VP57) }));
+    await p.route('**/data/stops.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(STOPS57) })); };
+  const calls = page => app(page, () => window.__nativeCalls.slice());
+  const vis = (page, sel) => app(page, s => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; }, sel);
+
+  /* ---- п. 17: перший запуск ---- */
+  { const { page, ctx, errors } = await newPage(true, { baseLayers: true, viewport: VP, before });
+    await page.waitForSelector('#onb'); await sleep(900);
+    const o = await app(page, () => { const e = document.getElementById('onb'); return { txt: e.textContent.replace(/\s+/g, ' '), go: !!e.querySelector('#onbGo'), later: !!e.querySelector('#onbLater'), calls: window.__nativeCalls.slice(), S: { ob: window.__app.S.onboarded, vp: window.__app.S.mapVerified } }; });
+    ok('п. 17: новий телефон — спершу один екран «навіщо місце й сповіщення» з «Дозволити» і «Не зараз»; системний запит ще НЕ пішов', /потрібні два дозволи/.test(o.txt) && /Місце/.test(o.txt) && /Сповіщення/.test(o.txt) && o.go && o.later && !o.calls.includes('startTracking') && o.S.ob === false, JSON.stringify(o).slice(0, 400));
+    ok('п. 17: на екрані — підказка про автозапуск на Xiaomi (раніше лише внизу налаштувань)', /Xiaomi, Redmi, POCO/.test(o.txt) && /Автозапуск/.test(o.txt));
+    ok('п. 24: у нових установок шар «Перевірені» вимкнений (договорённость 1.1.7 не змінюємо)', o.S.vp === false);
+    ok('п. 17: екран першого запуску читається (393×800)', (await readCheck(page, '#onb', '#onb')).length === 0, JSON.stringify(await readCheck(page, '#onb', '#onb')));
+    await shot(page, '57-01-onboarding');
+    await page.click('#onbLater'); await sleep(400);
+    let n = await app(page, () => ({ onb: !!document.getElementById('onb'), bar: (b => b && !b.hidden ? b.textContent.trim() : '')(document.getElementById('noLoc')), chip: document.getElementById('gpsText').textContent,
+      dot: document.getElementById('spdGps').dataset.s, calls: window.__nativeCalls.slice(), later: window.__app.S.locLater, ob: window.__app.S.onboarded }));
+    ok('п. 17: «Не зараз» — системного запиту немає; постійна плашка «Немає доступу до місця · Дозволити» замість «Шукаю GPS…»', !n.onb && n.bar === 'Немає доступу до місця · Дозволити' && n.chip === 'Немає доступу до місця' && n.dot === 'Немає доступу' && !n.calls.includes('startTracking') && n.later === true && n.ob === true, JSON.stringify(n));
+    const lc = await page.evaluate(layoutCheck), ov = await app(page, () => { const b = document.getElementById('noLoc').getBoundingClientRect(), x = s => document.querySelector(s).getBoundingClientRect(), hit = (a, c) => Math.min(a.right, c.right) - Math.max(a.left, c.left) > 1 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 1;
+      return { speed: hit(b, x('#speed')), tabs: hit(b, x('#tabs')), tilt: hit(b, x('#tilt')), inScreen: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, h: Math.round(b.height) }; });
+    ok('п. 17: плашка над нижньою панеллю, круг швидкості піднявся над нею, нічого не накладається', lc.length === 0 && !ov.speed && !ov.tabs && !ov.tilt && ov.inScreen && ov.h >= 44, JSON.stringify({ lc, ov }));
+    await shot(page, '57-02-noloc');
+    await app(page, async () => { (await import('./js/ui_base.js')).openPanel('gps'); }); await sleep(300);
+    ok('п. 17: екран «GPS» теж каже «Немає доступу до місця», а не «Шукаю GPS…»', await app(page, () => /Немає доступу до місця/.test(document.getElementById('panelBody').textContent) && !/Шукаю GPS/.test(document.getElementById('panelBody').textContent)));
+    await page.click('#panelOk'); await sleep(200);
+    await page.reload(); await page.waitForFunction(() => window.__app && document.getElementById('boot') === null, null, { timeout: 15000 }); await sleep(300);
+    n = await app(page, () => ({ onb: !!document.getElementById('onb'), bar: !document.getElementById('noLoc').hidden, calls: window.__nativeCalls.slice() }));
+    ok('п. 17: після перезапуску екран не повторюється; «Не зараз» пам’ятаємо — самі не питаємо, плашка лишається', !n.onb && n.bar && !n.calls.includes('startTracking'), JSON.stringify(n));
+    // дотик до плашки — системний запит; телефон відмовив одразу (вікна не було — «більше не питати») — відкриваємо налаштування «Рейсу»
+    await app(page, () => { window.ReisNative.openAppSettings = () => window.__nativeCalls.push('appSettings'); });
+    await page.click('#noLoc'); await sleep(100);
+    await app(page, () => window.__reis('perm', { loc: false })); await sleep(300);
+    n = await app(page, () => ({ calls: window.__nativeCalls.slice(), bar: !document.getElementById('noLoc').hidden, toast: document.getElementById('toasts').textContent, later: window.__app.S.locLater }));
+    ok('п. 17: дотик до плашки — запит місця; телефон більше не питає сам — відкрито налаштування «Рейсу» й сказано, що ввімкнути', n.calls.includes('startTracking') && n.calls.includes('appSettings') && /Дозволи → Місцезнаходження/.test(n.toast) && n.bar && n.later === false, JSON.stringify(n).slice(0, 300));
+    await app(page, () => window.__reis('perm', { loc: true })); await app(page, () => window.__reis('loc', { prov: 'gps', lat: 49.99, lon: 36.23, acc: 6, spd: 0, t: Date.now() })); await sleep(400);
+    n = await app(page, () => ({ bar: !document.getElementById('noLoc').hidden, dot: document.getElementById('spdGps').dataset.s }));
+    ok('п. 17: доступ дали й прийшло місце — плашка зникла', !n.bar && n.dot !== 'Немає доступу', JSON.stringify(n));
+    ok('п. 17: перший запуск без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+  { const { page, ctx, errors } = await newPage(true, { baseLayers: true, viewport: VP });
+    await page.waitForSelector('#onb'); await page.click('#onbGo'); await sleep(300);
+    let n = await app(page, () => ({ onb: !!document.getElementById('onb'), calls: window.__nativeCalls.slice(), ob: window.__app.S.onboarded }));
+    ok('п. 17: «Дозволити» — екран зник, лише тепер пішов системний запит місця й сповіщень', !n.onb && n.calls.includes('startTracking') && n.ob === true, JSON.stringify(n));
+    await app(page, () => window.__reis('perm', { loc: false })); await sleep(300);
+    n = await app(page, () => ({ bar: (b => b && !b.hidden ? b.textContent.trim() : '')(document.getElementById('noLoc')), toast: document.getElementById('toasts').textContent }));
+    ok('п. 17: у системному вікні відмовили — плашка «Немає доступу до місця · Дозволити» (без червоного повідомлення на 15 с)', n.bar === 'Немає доступу до місця · Дозволити' && !/навігатор не працює/.test(n.toast), JSON.stringify(n));
+    await page.reload(); await page.waitForFunction(() => window.__app && document.getElementById('boot') === null, null, { timeout: 15000 }); await sleep(200);
+    ok('п. 17: наступний запуск — без екрана, місце питаємо одразу', await app(page, () => !document.getElementById('onb') && window.__nativeCalls.includes('startTracking')));
+    ok('п. 17: «Дозволити» без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+
+  /* ---- телефон, де «Рейс» уже стояв: екрана немає; п. 18 налаштування; п. 20; п. 24 і 59 ---- */
+  const { page, ctx, errors } = await newPage(true, { viewport: VP, before });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE.replace(/\/$/, '') }).catch(() => {});
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const openP = name => app(page, async name => { const m = await import('./js/ui_base.js'); if (m.currentPanel() === name) m.refresh(name); else m.openPanel(name); await new Promise(r => setTimeout(r, 250)); }, name);
+  ok('п. 17: оновлення з попередньої версії — екрана першого запуску немає, місце питаємо як раніше', await app(page, () => !document.getElementById('onb') && window.__app.S.onboarded === true && window.__nativeCalls.includes('startTracking')));
+  await app(page, () => { const S = window.__app.S; S.tg = false; S.air = false; S.weather = false; });
+  ok('п. 20.8: слова цифровим шрифтом — звичайні літери, а не болгарські («тут», а не «mym»)', await app(page, () => /RUS/.test(getComputedStyle(document.querySelector('.pl-d b') || document.documentElement).fontLanguageOverride || '')));
+
+  // п. 18 — основне
+  await page.click('#bQuick'); await page.click('#quick [data-q="settings"]'); await page.waitForSelector('#panelBody [data-act="setMore"]'); await sleep(250);
+  const sm = await app(page, () => { const b = document.getElementById('panelBody'), secs = [...b.querySelectorAll('.sec')].map(x => x.textContent.trim());
+    return { secs, screens: +(b.scrollHeight / b.clientHeight).toFixed(1), has: id => 0, ids: ['s_apiKey', 's_model', 's_alertsToken', 's_routeUrl', 's_styleUrl', 's_satUrl', 's_aheadH', 'micSec', 'ptsSec', 'tr_weight', 'voiceSec', 'offSec'].filter(i => document.getElementById(i)),
+      segs: [...b.querySelectorAll('[data-seg]')].map(x => x.dataset.seg.split(':')[0]).filter((v, i, a) => a.indexOf(v) === i), tg: [...b.querySelectorAll('[data-tg]')].map(x => x.dataset.tg), raw: /set_|setd_/.test(b.textContent), jr: !!b.querySelector('.jr-entry'), logo: !!b.querySelector('.app-logo') }; });
+  ok(`п. 18: «Налаштування» — основне на одному екрані (${sm.screens} висоти; було 6,9): тема, звук і голос, фура, офлайн-карта, «Зійшли з рейсу», вікно поверх`,
+    sm.ids.join() === 'tr_weight,voiceSec,offSec' && sm.segs.join() === 'theme,rate,hgvBan,offMode' && sm.tg.join() === 'voice,vibrate,cpSound,heatExempt,offlineWifi,pip' && sm.logo && !sm.raw && sm.screens <= 4.5, JSON.stringify(sm));
+  ok('п. 20.7: «Архів поїздок» більше не в «Налаштуваннях»', !sm.jr);
+  ok('п. 18: основне читається', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
+  await shot(page, '57-03-settings-main');
+  await app(page, () => { const b = document.getElementById('panelBody'); b.scrollTop = b.scrollHeight; }); await sleep(200); await shot(page, '57-04-settings-main-end');
+  await page.click('[data-act="setMore"]'); await page.waitForSelector('#micSec'); await sleep(250);
+  const mo = await app(page, () => { const b = document.getElementById('panelBody'); return { title: document.getElementById('panelTitle').textContent, back: !document.getElementById('panelBack').hidden,
+    ids: ['s_apiKey', 's_routeUrl', 's_aheadH', 's_nearKm', 's_stopKm', 'micSec', 'ptsSec', 'tr_weight', 'voiceSec'].filter(i => document.getElementById(i)), segs: [...b.querySelectorAll('[data-seg]')].map(x => x.dataset.seg.split(':')[0]).filter((v, i, a) => a.indexOf(v) === i),
+    tg: [...b.querySelectorAll('[data-tg]')].map(x => x.dataset.tg), screens: +(b.scrollHeight / b.clientHeight).toFixed(1) }; });
+  ok('п. 18: «Додатково» — прозорість, вигляд карти, точки на карті, мікрофон, сповіщення, «Аналіз і голос»; стрілка «назад»; службових полів тут немає',
+    mo.title === 'Додатково' && mo.back && mo.ids.join() === 's_aheadH,s_nearKm,s_stopKm,micSec,ptsSec' && mo.segs.join() === 'glass,style,passed' && mo.tg.join() === 'view3d,autoCenter,keepAwake,routeCats,mapStops,popups,notify,repShare', JSON.stringify(mo));
+  ok('п. 18: «Додатково» читається', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
+  await page.click('[data-seg="glass:low"]'); await sleep(200);
+  ok('п. 18: перемикачі в «Додатково» працюють і екран лишається «Додатково»', await app(page, () => window.__app.S.glass === 'low' && document.getElementById('panelTitle').textContent === 'Додатково' && !!document.getElementById('micSec')));
+  await page.click('[data-seg="glass:high"]'); await sleep(150);
+  await app(page, () => { document.getElementById('panelBody').scrollTop = 0; }); await shot(page, '57-05-settings-more');
+  await page.click('#panelBack'); await sleep(250);
+  ok('п. 18: «назад» з «Додатково» — у «Налаштування»', await app(page, () => document.getElementById('panelTitle').textContent === 'Налаштування' && !!document.querySelector('#panelBody [data-act="setMore"]')));
+  // службове — лише через Лабораторію (жест на логотипі)
+  await app(page, () => window.__app.lab.tools()); await page.waitForSelector('[data-go="setSvc"]'); await page.click('[data-go="setSvc"]'); await page.waitForSelector('#s_routeUrl'); await sleep(200);
+  const sv = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, ids: ['s_apiKey', 's_model', 's_alertsToken', 's_routeUrl', 's_styleUrl', 's_satUrl'].filter(i => document.getElementById(i)), txt: document.getElementById('panelBody').textContent.replace(/\s+/g, ' ') }));
+  ok('п. 18: «Службові» (Лабораторія → «Службові»): ключ Claude, модель, токен тривог, адреси серверів маршрутів, стилю й супутника; попередження', sv.title === 'Службові налаштування' && sv.ids.length === 6 && /не міняйте/.test(sv.txt), JSON.stringify(sv).slice(0, 300));
+  await app(page, () => { const i = document.getElementById('s_routeUrl'); i.value = 'https://route.example.test'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok('п. 18: поля «Службових» зберігаються як раніше (ті самі id)', await app(page, () => window.__app.S.routeUrl === 'https://route.example.test'));
+  await app(page, () => { const i = document.getElementById('s_routeUrl'); i.value = 'https://valhalla1.openstreetmap.de'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+  await shot(page, '57-06-settings-svc');
+  await page.click('#panelBack'); await sleep(250);
+  ok('п. 18: «назад» зі «Службових» — у Лабораторію', await app(page, () => document.getElementById('panelTitle').textContent === 'Лабораторія'));
+  await page.click('#panelOk'); await sleep(200);
+
+  // п. 20.7 — архіви в одному місці
+  await page.click('#tabs button[data-panel="trip"]'); await page.click('#tripTools [data-act="archive"]'); await page.waitForSelector('#panelBody .jr-entry button');
+  await page.click('#panelBody .jr-entry button'); await sleep(300);
+  let a7 = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, back: !document.getElementById('panelBack').hidden }));
+  await page.click('#panelBack'); await sleep(250);
+  a7.after = await app(page, () => document.getElementById('panelTitle').textContent);
+  ok('п. 20.7: «Архів поїздок» — згори в «Рейс → Архів рейсів»; «назад» повертає в «Архів рейсів»', a7.title === 'Архів поїздок' && a7.back && a7.after === 'Архів рейсів', JSON.stringify(a7));
+  await page.click('#panelOk'); await sleep(200);
+
+  // п. 59 і 24 — список «Перевірені»
+  await app(page, () => { window.__app.S.mapVerified = true; }); await emitN('loc', { prov: 'gps', lat: coords[turnIdx[3] + 5][0], lon: coords[turnIdx[3] + 5][1], acc: 5, spd: 0, t: Date.now() }); await sleep(300);
+  await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('#panelBody .vp-row'); await sleep(250);
+  const ls = await app(page, () => [...document.querySelectorAll('#panelBody .vp-row')].map(r => ({ id: r.dataset.vpid, stars: (r.querySelector('.vp-stars') || {}).textContent || '', lv: (r.querySelector('.vp-lv') || {}).textContent || '', ad: !!r.querySelector('.vp-adtag'), img: !!r.querySelector('img'), ph: !!r.querySelector('.vp-noph') })));
+  const ix = id => ls.findIndex(x => x.id === id), L = id => ls[ix(id)] || {};
+  ok('п. 59: однакова відстань — спершу місце, де ми були, потім перевірене дистанційно (хоч у даних воно перше)', ix('ex-visit') >= 0 && ix('ex-visit') < ix('ex-remote'), JSON.stringify(ls.map(x => x.id)));
+  ok('п. 59: у списку — дистанційно перевірене без зірок, з «Перевірено дистанційно»; без фото — значок, а не порожня картинка', L('ex-remote').lv === 'Перевірено дистанційно' && !L('ex-remote').stars && L('ex-remote').ph && !L('ex-remote').img && L('ex-visit').stars === '★★★★★', JSON.stringify(ls));
+  ok('п. 24: рекламне місце — «Реклама», без зірок і без «Перевірено»; стоїть за відстанню (не вище)', L('ex-ad').ad && !L('ex-ad').stars && !L('ex-ad').lv && ix('ex-ad') > ix('ex-remote') && ix('ex-ad') < ix('ex-oldad'), JSON.stringify(ls));
+  ok('п. 24: реклама з минулим терміном — уже не реклама; зірки за перевірку на місці лишились', !L('ex-oldad').ad && L('ex-oldad').stars === '★★★★☆', JSON.stringify(L('ex-oldad')));
+  await shot(page, '57-07-verified-list');
+  const card = async id => { await page.click(`#panelBody .vp-row[data-vpid="${id}"]`); await page.waitForSelector('#panelBody .vp-head'); await sleep(250);
+    return app(page, () => { const b = document.getElementById('panelBody'); return { title: document.getElementById('panelTitle').textContent, stars: (b.querySelector('.vp-stars') || {}).textContent || '', badge: [...b.querySelectorAll('.vp-badge')].map(x => x.textContent.trim()), sub: (b.querySelector('.vp-remote-sub') || {}).textContent || '',
+      ad: (b.querySelector('.vp-ad') || {}).textContent || '', src: [...b.querySelectorAll('.vp-src [data-vpu]')].map(x => x.textContent + '=' + x.dataset.vpu), cx: !!b.querySelector('[data-vp="cx"]'), go: (b.querySelector('[data-vp="go"]') || {}).textContent || '', txt: b.textContent.replace(/\s+/g, ' ') }; }); };
+  let c = await card('ex-remote');
+  ok('п. 59: картка «remote» — замість зірок «Перевірено дистанційно» з датою і «за відгуками й цінами, на місці ще не були»', !c.stars && c.badge.join() === 'Перевірено дистанційно · 29 листопада 2026 р.' && /на місці ще не були/.test(c.sub) && !c.ad, JSON.stringify(c).slice(0, 400));
+  ok('п. 59: на картці — ціни з датою й «Звідки відомо» (форум, сайт); «Поскаржитись»; без рейсу — «Їхати сюди» (п. 20.6)', /Ціни станом на 28\.11\.2026/.test(c.txt) && c.src.join() === 'Форум=https://example.com/forum/123,Сайт=http://example.org/menu' && c.cx && c.go === 'Їхати сюди', JSON.stringify(c).slice(0, 500));
+  ok('п. 59: картка «remote» читається', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
+  await shot(page, '57-08-card-remote');
+  // джерела: https — відкриваємо; http — оболонка №10 не відкриє: адреса текстом і «Скопіювати»
+  await app(page, () => { window.__nativeCalls.length = 0; });
+  await page.click('#panelBody [data-vpu^="https://"]'); await page.click('#panelBody [data-vpu^="http://"]'); await sleep(200);
+  let lk = await app(page, () => ({ calls: window.__nativeCalls.slice(), row: (document.querySelector('#panelBody .lk-copy b') || {}).textContent || '' }));
+  ok('п. 20.1: «Форум» (https) відкрито; «Сайт» з http:// в оболонці №10 — адреса текстом і «Скопіювати», картка на місці', lk.calls.includes('openUrl:https://example.com/forum/123') && !lk.calls.some(x => /openUrl:http:/.test(x)) && lk.row === 'http://example.org/menu' && await app(page, () => !document.getElementById('panel').hidden), JSON.stringify(lk));
+  await page.click('#panelBack'); await sleep(250);
+  c = await card('ex-visit');
+  ok('п. 59: картка «visit» — як і раніше: зірки й «Перевірено нами · листопад 2026»', c.stars === '★★★★★' && c.badge.join() === 'Перевірено нами · листопад 2026 р.' && !c.sub && !c.ad, JSON.stringify(c).slice(0, 300));
+  await shot(page, '57-09-card-visit');
+  await page.click('#panelBack'); await sleep(250);
+  c = await card('ex-ad');
+  ok('п. 24: картка рекламного місця — «Реклама · оплачено закладом · до 31.12.2099», без «Перевірено» й зірок, є «Поскаржитись»', /^Реклама · оплачено закладом · до 31\.12\.2099$/.test(c.ad.trim()) && !c.badge.length && !c.stars && c.cx && /зірки — лише від нашої перевірки/.test(c.txt), JSON.stringify(c).slice(0, 400));
+  ok('п. 24: картка реклами читається', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
+  await shot(page, '57-10-card-ad');
+  await page.click('#panelBody [data-vp="cx"]'); await page.waitForSelector('#panelBody [data-vpcx="ads"]'); await page.click('#panelBody [data-vpcx="ads"]'); await sleep(400);
+  const cx = await app(page, async () => ({ list: JSON.parse(localStorage.getItem('reis.vpCx') || '[]'), st: JSON.parse(localStorage.getItem('reis.adStats') || '{}')['ex-ad'] || {}, toast: document.getElementById('toasts').textContent, clip: await navigator.clipboard.readText().catch(() => '?') }));
+  ok('п. 24: «Поскаржитись» — скаргу записано в телефоні й скопійовано; лічильники показів — лише в телефоні', cx.list.length === 1 && cx.list[0].id === 'ex-ad' && cx.list[0].reason === 'ads' && /Скаргу записано/.test(cx.toast) && cx.st.card === 1 && cx.st.list >= 1 && cx.st.cx === 1 && (cx.clip === '?' || /Скарга на «Стоянка «Платна»»/.test(cx.clip)), JSON.stringify(cx));
+  await page.click('#panelOk'); await sleep(200);
+  // карта: зірка — лише «visit», «remote» — галочка, реклама — без значка
+  const mk = await app(page, () => [...document.querySelectorAll('.vpm')].map(m => m.dataset.lv + ':' + (m.querySelector('.vpm-star') ? (m.querySelector('.vpm-remote') ? 'check' : 'star') : '-')).sort().join());
+  ok('п. 59 і 24: на карті зірка — лише там, де ми були; «remote» — галочка; рекламне без перевірки — без значка', mk === 'none:-,remote:check,visit:star,visit:star', mk);
+
+  // у рейсі: шар вимкнено — мовчимо (п. 20.3); увімкнено — «remote» без зірок, реклама — лише голосом і зі слова «Реклама»
+  const n = coords.length, trip = { id: 't-57', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, () => { window.__app.S.mapVerified = false; window.__spoken.length = 0; });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip); await sleep(300);
+  for (let k = 0; k < 4; k++) { const p = coords[turnIdx[3] + 2 + k]; await emitN('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 5, spd: 20, brg: 315, t: Date.now() }); await sleep(250); }
+  let an = await app(page, () => ({ feed: window.__app.feed.feed.items.filter(i => i.vpId).map(i => i.text), spoken: window.__spoken.filter(s => /Реклама|перевір/i.test(s)) }));
+  ok('п. 20.3: шар «Перевірені» вимкнено — перевірені й рекламні місця не оголошуються', !an.feed.length && !an.spoken.length, JSON.stringify(an));
+  await app(page, () => { window.__app.S.mapVerified = true; });
+  for (let k = 0; k < 3; k++) { const p = coords[turnIdx[3] + 6 + k]; await emitN('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 5, spd: 20, brg: 315, t: Date.now() }); await sleep(300); }
+  await sleep(600);
+  an = await app(page, () => ({ feed: window.__app.feed.feed.items.filter(i => i.vpId).map(i => i.vpId + '|' + i.text + '|' + i.voice), spoken: window.__spoken.slice() }));
+  const fv = id => an.feed.find(x => x.startsWith(id + '|')) || '';
+  ok('п. 59: «visit» у шторці — «Перевірене місце … (Кафе, ★★★★★)», зірки з rating, а не вписані', /Перевірене місце «Бістро «Були»» \(Кафе, ★★★★★\)/.test(fv('ex-visit')), JSON.stringify(an.feed));
+  ok('п. 59: «remote» — «Перевірене дистанційно місце», без зірок; голосом «перевірено дистанційно, на місці ще не були»', /Перевірене дистанційно місце «Кафе «Зразок»» \(Кафе\) — через \d+ км/.test(fv('ex-remote')) && !/★/.test(fv('ex-remote')) && /перевірено дистанційно, на місці ще не були/.test(fv('ex-remote')), fv('ex-remote'));
+  ok('п. 24: рекламне без перевірки — без шторки над картою, лише голосом і зі слова «Реклама»', !fv('ex-ad') && an.spoken.filter(s => /^Реклама\. Через \d+ кілометр.* — Стоянка «Платна»/.test(s)).length === 0 /* на неї вже поскаржились — на цьому телефоні не рекламуємо */, JSON.stringify(an.spoken));
+  ok('п. 24: місце з минулою рекламою оголошено як звичайне перевірене, без «Реклама»', /^ex-oldad\|Перевірене місце «Їдальня «Минула»» \(Кафе, ★★★★\)/.test(fv('ex-oldad')) && !/Реклама/.test(fv('ex-oldad')), fv('ex-oldad'));
+  // скаргу прибрали — рекламне місце оголошується голосом раз за рейс
+  await app(page, () => { localStorage.removeItem('reis.vpCx'); window.__spoken.length = 0; });
+  await app(page, tr => { window.__app.guide.stopTrip(); window.__app.guide.startTrip({ ...tr, id: 't-57b' }, { onRoute: true }); }, trip); await sleep(300);
+  for (let k = 0; k < 3; k++) { const p = coords[turnIdx[3] + 9 + k]; await emitN('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 5, spd: 20, brg: 315, t: Date.now() }); await sleep(300); }
+  await sleep(500);
+  an = await app(page, () => ({ spoken: window.__spoken.filter(s => /Реклама/.test(s)), strip: window.__app.feed.feed.items.filter(i => i.vpId === 'ex-ad').length }));
+  ok('п. 24: рекламне місце — один раз за рейс голосом «Реклама. Через N кілометрів — …», у шторці його немає', an.spoken.length === 1 && /^Реклама\. Через \d+ кілометр\S* — Стоянка «Платна»\.$/.test(an.spoken[0]) && an.strip === 0, JSON.stringify(an));
+  // п. 20.2: шторка з перевіреним місцем веде до самого місця; з АЗС — до картки АЗС, а не в «Події»
+  const top = await app(page, () => { const s = window.__app.feed.strip(); return s.top ? { src: s.top.src, vp: s.top.vpId || '' } : null; });
+  await page.click('#strip'); await sleep(400);
+  let st = await app(page, () => ({ panel: !document.getElementById('panel').hidden, title: document.getElementById('panelTitle').textContent }));
+  ok('п. 20.2: дотик до шторки «Перевірене місце …» — картка цього місця, а не «Події»', top && top.src === 'stop' && st.panel && st.title === (top.vp === 'ex-visit' ? 'Бістро «Були»' : top.vp === 'ex-remote' ? 'Кафе «Зразок»' : '?'), JSON.stringify({ top, st }));
+  await page.click('#panelOk'); await sleep(200);
+  await app(page, () => { window.__app.feed.clearFeed(); });
+  const ok7 = STOPS57.rows[1];
+  await app(page, r => window.__app.bus.emit('feedPush', { src: 'stop', level: 'green', key: 'stop57', lat: r[0], lon: r[1], text: 'Через 12 км: OKKO — АЗС' }), ok7); await sleep(300);
+  await page.click('#strip'); await sleep(500);
+  st = await app(page, () => ({ panel: !document.getElementById('panel').hidden, pick: !document.getElementById('pick').hidden ? document.getElementById('pick').textContent.replace(/\s+/g, ' ').slice(0, 80) : '' }));
+  ok('п. 20.2: шторка «Через 12 км: OKKO — АЗС» — картка АЗС на карті (без «Подій»)', !st.panel && /OKKO/.test(st.pick), JSON.stringify(st));
+  // п. 20.6: у рейсі одна назва — «Заїхати по дорозі» (картка стоянки), у меню точки коротко «Через»
+  ok('п. 20.6: у рейсі на картці АЗС — «Заїхати по дорозі» (не «Заїхати сюди»)', await app(page, () => /Заїхати по дорозі/.test(document.getElementById('pick').textContent) && !/Заїхати сюди/.test(document.getElementById('pick').textContent)));
+  await page.click('#pick [data-k="x"]').catch(() => {}); await sleep(150);
+  await app(page, () => window.__app.bus.emit('mapPick', { lat: 49.9856, lon: 36.2112 })); await sleep(700);
+  const pm = await app(page, () => ({ cap: (document.querySelector('#pick .pk-cap') || {}).textContent || '', cp: (b => b ? b.textContent.trim() + '|' + b.getAttribute('aria-label') : '')(document.querySelector('#pick [data-k="cp"]')) }));
+  ok('п. 20.6: меню точки в рейсі — «Через» (повністю «Заїхати по дорозі…»), не «Контрольна точка»', /^Через\|Заїхати по дорозі/.test(pm.cp), pm.cp);
+  ok('п. 20.9: меню точки — адреса («Пісочин, Харків»), а не координати', pm.cap === 'Точка на карті: Пісочин, Харків', pm.cap);
+  await page.click('#pick [data-k="x"]').catch(() => {}); await sleep(150);
+  await app(page, () => window.__app.guide.stopTrip()); await sleep(300);
+  // п. 20.1: «Подзвонити» і «Сайт» http:// — оболонка №10 (nativeRev 4 у стенді) не відкриє: номер текстом і «Скопіювати»
+  const iPh = STOPS57.rows.length - 1;
+  await app(page, i => window.__app.bus.emit('stopTap', { i }), iPh); await page.waitForSelector('#pick [data-u^="tel:"]');
+  await app(page, () => { window.__nativeCalls.length = 0; document.getElementById('toasts').innerHTML = ''; });
+  await page.click('#pick [data-u^="tel:"]'); await sleep(200);
+  lk = await app(page, () => ({ calls: window.__nativeCalls.slice(), rows: [...document.querySelectorAll('#pick .lk-copy')].map(r => r.querySelector('b').textContent + '|' + r.querySelector('small').textContent), pick: !document.getElementById('pick').hidden }));
+  ok('п. 20.1: оболонка №10 — «Подзвонити» показує номер «+380 67 123 45 67» і «Скопіювати» (раніше дотик нічого не робив); картка на місці', lk.pick && !lk.calls.length && lk.rows.length === 1 && /^\+380 67 123 45 67\|.*не дзвонить сама/.test(lk.rows[0]), JSON.stringify(lk));
+  await shot(page, '57-11-call-copy');
+  await page.click('#pick .lk-copy button'); await sleep(300);
+  lk = await app(page, async () => ({ toast: document.getElementById('toasts').textContent, clip: await navigator.clipboard.readText().catch(() => '?'), pick: !document.getElementById('pick').hidden }));
+  ok('п. 20.1: «Скопіювати» — номер у буфері, картка не закрилась', lk.pick && /Скопійовано: \+380 67 123 45 67/.test(lk.toast) && (lk.clip === '?' || lk.clip === '+380 67 123 45 67'), JSON.stringify(lk));
+  await page.click('#pick [data-u^="http://"]'); await sleep(200);
+  ok('п. 20.1: «Сайт» з http:// — адреса текстом і «Скопіювати»', await app(page, () => [...document.querySelectorAll('#pick .lk-copy b')].some(b => b.textContent === 'http://example.org/kafe')));
+  await app(page, () => { window.__nativeRev = 11; window.__nativeCalls.length = 0; });
+  await page.click('#pick [data-u^="tel:"]'); await page.click('#pick [data-u^="http://"]'); await sleep(200);
+  ok('п. 20.1: оболонка №11 — «Подзвонити» відкриває набір номера, «Сайт» http:// — браузер', await app(page, () => window.__nativeCalls.includes('openUrl:tel:+380671234567') && window.__nativeCalls.includes('openUrl:http://example.org/kafe')), JSON.stringify(await calls(page)));
+  await app(page, () => { window.__nativeRev = 4; });
+  ok('прохід 57 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 57 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
@@ -6247,7 +6481,7 @@ if (run('mic')) try {
   await page.click('#panelBody [data-act="voice"]'); await sleep(500); st = await chatSt();
   ok('водій сам зупинив запис — без повідомлення «не почув»', (await calls()).includes('stopListen') && !/Не почув|нічого не чув/.test(st.text), st.text.slice(-160));
   // налаштування: вибір мікрофона, що підключено, мова без інтернету
-  await openP('settings'); await page.waitForSelector('#micSec');
+  await openP('setMore'); await page.waitForSelector('#micSec');          // (п. 18) «Мікрофон» — у «Налаштування → Додатково»
   const ms = () => app(page, () => ({ text: document.getElementById('micSec').textContent.replace(/\s+/g, ' '), on: (document.querySelector('#micSec .seg .on') || {}).textContent }));
   let m = await ms();
   ok('«Налаштування → Мікрофон»: Авто / Гарнітура / Телефон, що підключено зараз (без «мікрофона дзвінка»)', m.on === 'Авто' && /Зараз підключено: мікрофон телефона, мікрофон гарнітури USB «USB-C Headset»/.test(m.text) && !/дзвінка/.test(m.text), JSON.stringify(m));
@@ -6261,7 +6495,7 @@ if (run('mic')) try {
   await emitN('stt', { state: 'final', text: '' }); await sleep(500);
   // стара оболонка (№9 і раніше): вибору немає — чесно сказано, смужки рівня немає
   await app(page, () => { delete window.ReisNative.setMic; delete window.ReisNative.micInfo; });
-  await openP('settings'); m = await ms();
+  await openP('setMore'); m = await ms();
   ok('стара оболонка: «вибір мікрофона — у новій версії застосунку (оболонка №10)»', /оболонка №10/.test(m.text) && !/Авто/.test(m.text), m.text);
   await openP('chat'); await page.click('#panelBody [data-act="voice"]'); await sleep(500); st = await chatSt();
   ok('стара оболонка: під «Слухаю…» без смужки рівня; без рівня повідомлення загальне', st.lvl === null && /Слухаю/.test(st.text));

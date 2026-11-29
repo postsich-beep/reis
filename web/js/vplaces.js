@@ -2,7 +2,7 @@
 // Дані — web/data/verified.json (приходять з оновленням застосунку). Без переходу в Google Maps.
 import { bus, log, S, hav } from './core.js';
 import { pos } from './nav.js';
-import { g, say } from './guide.js';
+import { g, say, distWords } from './guide.js';
 import { t } from './i18n.js';
 
 export const vp = { ready: false, list: [], date: '' };
@@ -115,11 +115,12 @@ export function sorted() {
 // У дорозі: перевірене місце на маршруті за 25 км — одне повідомлення (голос і шторка). (п. 20.3) Лише коли шар «Перевірені» ввімкнено:
 // раніше місця оголошувались і з вимкненим шаром. (п. 59) Дистанційно перевірене — без зірок і зі словами «перевірено дистанційно».
 // (п. 24) Рекламне без перевірки — лише голосом (без шторки поверх карти), зі слова «Реклама», не частіше ніж раз за рейс.
-let adSaidTrip = null;
+let adSaidTrip = null, lastTrip = null;
 function check() {
-  const now = Date.now(); if (now - lastCheck < 15000) return; lastCheck = now;
   if (!vp.ready || !g.active || !g.idx || pos.rd == null || S.mapVerified === false) return;
-  const tripId = g.trip && g.trip.id;
+  const now = Date.now(), tripId = g.trip && g.trip.id;
+  if (tripId === lastTrip && now - lastCheck < 15000) return;           // раз на 15 с; новий рейс чи щойно ввімкнений шар — одразу
+  lastCheck = now; lastTrip = tripId;
   for (const p of vp.list) {
     const w = whereIs(p); if (!w || !w.route || w.off > 600 || w.ahead < 1500 || w.ahead > 25000) continue;
     const key = 'vp:' + p.id + ':' + tripId;
@@ -128,13 +129,13 @@ function check() {
     if (!lv) {                                                     // лише реклама
       if (!ad || adSaidTrip === tripId || complained(p.id)) { said.add(key); continue; }
       said.add(key); adSaidTrip = tripId; adCount(p, 'voice');
-      say(t('vpAdVoice', p.name, km));
+      say(t('vpAdVoice', p.name, distWords(w.ahead)));
       continue;
     }
     said.add(key);
     const kind = t('vpKind_' + (p.kind || 'food')), st = starsOf(p);
     const text = lv === 'remote' ? t('vpAheadRemote', p.name, kind, km) : t('vpAhead', p.name, kind + (st ? ', ' + '★'.repeat(st) : ''), km);
-    let voice = lv === 'remote' ? t('vpAheadVoiceRemote', p.name, km) : (v => v === 'vpAheadVoice_' + p.kind ? t('vpAheadVoice', p.name, km) : v)(t('vpAheadVoice_' + p.kind, p.name, km));
+    let voice = lv === 'remote' ? t('vpAheadVoiceRemote', p.name, distWords(w.ahead)) : (v => v === 'vpAheadVoice_' + p.kind ? t('vpAheadVoice', p.name, km) : v)(t('vpAheadVoice_' + p.kind, p.name, km));
     if (ad && !complained(p.id)) { voice = t('vpAdPre') + ' ' + voice; adCount(p, 'voice'); }
     bus.emit('feedPush', { src: 'stop', level: 'green', key, lat: p.lat, lon: p.lon, vpId: p.id, text, voice });
   }
