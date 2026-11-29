@@ -7,6 +7,7 @@ import { t } from './i18n.js';
 import { CODE_MIN, codeOk, normCode, newCode, subtleOk } from './sec.js';
 import * as safe from './safe.js';
 import * as bk from './backup.js';
+import { g } from './guide.js';
 
 /* ---------- код групи (Налаштування → Сповіщення) ---------- */
 const repKeyHint = () => !subtleOk() ? t('repKeyNoCrypto') : codeOk(S.repKey) ? t('repKeyOn', maskKey(normCode(S.repKey))) : t('repKeyNone');
@@ -186,7 +187,16 @@ export function initSecUi() {
     for (const v of c.v || []) say(v);
     c.onv = say;
   }
-  bus.on('safeAsk', () => setTimeout(() => { if (!currentPanel() && !S.safeAsked && !safe.consented()) openPanel('safeAsk'); }, 1500));
+  // Екран згоди — один раз і лише коли спокійно: рейс закінчено, жодної панелі, поїздку на карті не дивляться, запитання
+  // «Зберегти пройдений шлях?» вже відповіли. Інакше чекаємо, поки водій закриє те, що відкрив.
+  let askWant = false;
+  const hid = id => { const e = $(id); return !e || e.hidden; };
+  const calm = () => !currentPanel() && !document.body.classList.contains('jv-on') && hid('jrAsk') && hid('labApp') && hid('search') && hid('routePick') && !(g.active && !g.arrived);
+  const tryAsk = () => { if (!askWant) return; if (S.safeAsked || safe.consented()) { askWant = false; return; } if (calm()) { askWant = false; openPanel('safeAsk'); } };
+  bus.on('safeAsk', () => { askWant = true; setTimeout(tryAsk, 1500); });
+  bus.on('panel', n => { if (!n) setTimeout(tryAsk, 1500); });
+  bus.on('journeyView', v => { if (!v) setTimeout(tryAsk, 1500); });
+  setInterval(tryAsk, 20000);
   bus.on('safe', () => { refresh('myPasses'); refresh('trip'); });
   bus.on('native:saved', d => {
     if (!d || !/^reis-dani/.test(d.name || '')) return;
