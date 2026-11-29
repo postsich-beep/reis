@@ -1314,7 +1314,7 @@ body:has(#repSheet:not([hidden]) .rep-near) :is(#speed,#cam,#zoom){visibility:hi
   .cb-stage{max-width:560px} .cb-gauge{width:340px} .cb-ang{font-size:38px;min-height:44px}
   .cb-info,.cb-res{max-width:600px} .cb-title{font-size:27px} .cb-text{font-size:var(--fs-xl)} .cb-hint{font-size:var(--fs-l);min-height:24px} .cb-prog{width:380px;height:10px}
   .cb-rows span{font-size:var(--fs-l)} .cb-rows b{font-size:var(--fs-xxl)} .cb-foot{font-size:var(--fs-m)}
-  .cb-phone{border-width:3.5px;border-radius:var(--rad-s)} .cb-phone i{inset:8px 6px 12px}
+  .cb-phone{border-width:3.5px;border-radius:12px} .cb-phone i{inset:8px 6px 12px}
 }
 
 /* ---- 1.1.22: перевірена стоянка для фур у деталях рейсу — рядок-кнопка (дотик — картка місця) ---- */
@@ -1554,7 +1554,7 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
 /* невисокий екран (до 600 px): місця вгору обмаль — місце «Мого місця» не резервуємо (±100 стоять одразу над повзунком),
    а «Поворот» — лівіше них */
 @media (orientation:portrait) and (max-height:600px){
-  .nudge button{height:48px} .nudge{gap:8px}                      /* (п. 14) дуже низький екран: ±100 — 48 px (на вищих — 56), інакше лягають на кнопки справа вгорі */
+  .nudge button{height:var(--h-tap)} .nudge{gap:8px}                      /* (п. 14) дуже низький екран: ±100 — 48 px (на вищих — 56), інакше лягають на кнопки справа вгорі */
   #zoom.dr > #bCenter[hidden]{display:none!important}
   .nudge .turn-btn{right:98px}
   body.turn-on #attr{visibility:hidden}                           /* ⓘ стало б під кнопкою «Поворот» — на цей час ховаємо */
@@ -1568,24 +1568,24 @@ body:has(#pick:not([hidden])) #nudge{visibility:hidden}
 /* ---- 1.1.28: маршрут у дорозі сам не перебудовується — картка-пропозиція з причиною й зворотним відліком ----
    Стоїть над нижньою плашкою (під великим пальцем), поверх усього, що відкрито: відповісти треба за 10 секунд. Дві великі кнопки:
    «Лишити» (з лічильником — це й станеться, коли час вийде) і «Перебудувати». Смужка внизу картки тане разом із часом. */
-#rrAsk{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 8px);z-index:26;padding:12px 12px 14px;border-radius:20px;overflow:hidden;
+#rrAsk{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 8px);z-index:26;padding:12px 12px 14px;border-radius:var(--rad-l);overflow:hidden;
   background:var(--panel);color:var(--ink);border:2px solid var(--amber);box-shadow:0 6px 24px rgba(0,0,0,.35);animation:qdown .18s ease-out}
 #rrAsk[hidden]{display:none}
 .rr-t{display:flex;align-items:flex-start;gap:10px}
 .rr-ico{flex:none;width:40px;height:40px;border-radius:50%;background:var(--amber);color:var(--amber-ink);display:grid;place-items:center}
 .rr-ico svg{width:24px;height:24px}
 .rr-tx{min-width:0}
-.rr-tx b{display:block;font:800 20px/1.2 var(--f-ui)}
-.rr-tx small{display:block;margin-top:3px;color:var(--ink-2);font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.rr-tx b{display:block;font:800 var(--fs-xl)/1.2 var(--f-ui)}
+.rr-tx small{display:block;margin-top:3px;color:var(--ink-2);font-size:var(--fs-m);line-height:1.3;overflow-wrap:anywhere}
 .rr-b{display:flex;gap:8px;margin-top:12px}
-.rr-b .btn{flex:1;min-height:58px;padding:0 10px;gap:8px;font-size:17px;font-weight:700}
+.rr-b .btn{flex:1;min-height:58px;padding:0 10px;gap:8px;font-size:var(--fs-l);font-weight:700}
 .rr-b .btn.pri{flex:1.35} .rr-b .btn svg{width:22px;height:22px;flex:none}
-.rr-sec{flex:none;min-width:30px;height:30px;padding:0 6px;border-radius:15px;background:var(--ink);color:var(--panel);font:800 17px/30px var(--f-num);text-align:center;font-style:normal;font-variant-numeric:tabular-nums}
+.rr-sec{flex:none;min-width:30px;height:30px;padding:0 6px;border-radius:15px;background:var(--ink);color:var(--panel);font:800 var(--fs-l)/30px var(--f-num);text-align:center;font-style:normal;font-variant-numeric:tabular-nums}
 .rr-bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(127,127,127,.25)}
 .rr-bar i{display:block;height:100%;width:100%;background:var(--amber);transform-origin:left center;animation:rrbar 10s linear forwards}
 @keyframes rrbar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 body.rr-on :is(#speed,#cam,#spdPop,#zoom,#attr,#jrAsk){visibility:hidden}
-@media (orientation:landscape) and (max-height:520px){ #rrAsk{left:auto;right:8px;width:calc(46% - 16px);padding:10px 10px 12px} .rr-tx b{font-size:18px} .rr-tx small{font-size:14px} .rr-b .btn{min-height:50px} }
+@media (orientation:landscape) and (max-height:520px){ #rrAsk{left:auto;right:8px;width:calc(46% - 16px);padding:10px 10px 12px} .rr-tx b{font-size:var(--fs-l)} .rr-tx small{font-size:var(--fs-s)} .rr-b .btn{min-height:50px} }
 @media (min-width:700px){ #rrAsk{left:0;right:0;margin-inline:auto;width:min(640px,calc(100% - 16px))} }
 /* ---- (п. 56) низький проїзд попереду: 5 км і 1 км — картка під верхньою плашкою; 100 м — велика червона плашка з «Бачу» ----
    Поверх усього в дорозі (і картки-пропозиції теж): місце, де фура не проїде, важливіше за все інше на екрані. */
@@ -1595,12 +1595,12 @@ body.rr-on :is(#speed,#cam,#spdPop,#zoom,#attr,#jrAsk){visibility:hidden}
 #hzAlert.tight{border-color:var(--amber)}
 #hzAlert .hza-sign{flex:none;width:52px;height:52px;display:block}#hzAlert .hza-sign svg{width:100%;height:100%;display:block}
 #hzAlert .hza-tx{flex:1;min-width:0}
-#hzAlert .hza-tx b{display:block;font:800 19px/1.15 var(--f-ui)}
-#hzAlert .hza-tx small{display:block;margin-top:2px;font-size:15px;line-height:1.25;color:var(--ink-2)}
+#hzAlert .hza-tx b{display:block;font:800 var(--fs-xl)/1.15 var(--f-ui)}
+#hzAlert .hza-tx small{display:block;margin-top:2px;font-size:var(--fs-m);line-height:1.25;color:var(--ink-2)}
 #hzAlert .hza-d{flex:none;font:800 26px/1 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
 #hzAlert.s2{border-width:4px;padding:10px 12px 10px 10px}#hzAlert.s2 .hza-sign{width:62px;height:62px}#hzAlert.s2 .hza-tx b{font-size:21px}#hzAlert.s2 .hza-d{font-size:32px}
 #hzAlert.s3{flex-direction:column;align-items:stretch;gap:10px;padding:14px;border:0;background:#c41d23;color:#fff;box-shadow:0 0 0 4px #fff,0 10px 34px rgba(0,0,0,.55);animation:hzpulse 1.8s ease-in-out infinite}
-#hzAlert.s3.tight{background:#f5a300;color:#1c1500}
+#hzAlert.s3.tight{background:var(--amber);color:#1c1500}
 #hzAlert.s3 .hza-top{display:flex;align-items:center;gap:12px}
 #hzAlert.s3 .hza-sign{width:84px;height:84px}
 #hzAlert.s3 .hza-tx b{font-size:25px;line-height:1.1;letter-spacing:.01em}
@@ -1608,7 +1608,7 @@ body.rr-on :is(#speed,#cam,#spdPop,#zoom,#attr,#jrAsk){visibility:hidden}
 #hzAlert.s3 .hza-tx small{color:inherit;opacity:.92;font-size:18px;font-weight:600}
 #hzAlert.s3 .hza-bot{display:flex;align-items:center;gap:12px}
 #hzAlert.s3 .hza-d{flex:1;font-size:46px}
-#hzAlert.s3 .hza-ok{flex:none;min-width:150px;min-height:60px;border-radius:16px;background:#fff;color:#111;font:800 22px/1 var(--f-ui)}
+#hzAlert.s3 .hza-ok{flex:none;min-width:150px;min-height:60px;border-radius:16px;background:#fff;color:#111;font:800 var(--fs-xxl)/1 var(--f-ui)}
 @keyframes hzpulse{0%,100%{box-shadow:0 0 0 4px #fff,0 10px 34px rgba(0,0,0,.55)}50%{box-shadow:0 0 0 10px rgba(255,255,255,.55),0 10px 34px rgba(0,0,0,.55)}}
 @media (prefers-reduced-motion:reduce){ #hzAlert.s3{animation:none} }
 body.pip #hzAlert{display:none}
@@ -1616,42 +1616,42 @@ body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
 @media (orientation:landscape) and (max-height:520px){ #hzAlert{top:calc(var(--st) + 8px);left:auto;right:8px;width:calc(54% - 16px)} #hzAlert.s3 .hza-sign{width:64px;height:64px} #hzAlert.s3 .hza-d{font-size:36px} }
 @media (min-width:700px) and (min-height:521px){ #hzAlert{left:0;right:0;margin-inline:auto;width:min(640px,calc(100% - 20px))} }
 /* вид рейсу (вибирають до побудови): три кнопки у два рядки й пояснення під ними */
-.seg.veh.veh3 button{flex:1 1 auto;height:56px;gap:5px;padding:0 6px;font-size:14px;line-height:1.1;min-width:0}
+.seg.veh.veh3 button{flex:1 1 auto;height:56px;gap:5px;padding:0 6px;font-size:var(--fs-s);line-height:1.1;min-width:0}
 .seg.veh.veh3 button span{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left}
 .seg.veh.veh3 button b{font-weight:700}
-.seg.veh.veh3 button small{font-size:12px;font-weight:600;white-space:nowrap}
+.seg.veh.veh3 button small{font-size:var(--fs-xxs);font-weight:600;white-space:nowrap}
 .seg.veh.veh3 svg{flex:none;width:20px;height:20px}
-@media (max-width:380px){ .seg.veh.veh3 button{font-size:13px;gap:4px;padding:0 4px} .seg.veh.veh3 button small{font-size:12px} .seg.veh.veh3 svg{width:17px;height:17px} }
-.veh-hint{margin:-4px 2px 10px;font-size:13px;line-height:1.35;color:var(--ink-2)}
+@media (max-width:380px){ .seg.veh.veh3 button{font-size:var(--fs-xs);gap:4px;padding:0 4px} .seg.veh.veh3 button small{font-size:var(--fs-xxs)} .seg.veh.veh3 svg{width:17px;height:17px} }
+.veh-hint{margin:-4px 2px 10px;font-size:var(--fs-xs);line-height:1.35;color:var(--ink-2)}
 .veh-hint b{color:var(--ink)}
-.veh-hint.free{padding:8px 10px;border-radius:12px;border:2px solid var(--yellow);color:var(--ink)}
+.veh-hint.free{padding:8px 10px;border-radius:var(--rad-s);border:2px solid var(--yellow);color:var(--ink)}
 @media (max-width:340px){ .seg.veh.veh3 svg{display:none} }
 
 /* ---- 1.1.28: з'їхали з рейсу — «Новий маршрут» (варіанти на вибір) або «Назад на рейс»; під ними «Лишити як є» з відліком ---- */
-.rr-no{display:flex;width:100%;margin-top:8px;min-height:48px;padding:0 12px;justify-content:center;align-items:center;gap:10px;font-size:16px;font-weight:700;background:transparent;border:2px solid rgba(127,127,127,.35)}
-.rr-b .btn{font-size:16px;white-space:nowrap;padding:0 8px;gap:6px}
+.rr-no{display:flex;width:100%;margin-top:8px;min-height:48px;padding:0 12px;justify-content:center;align-items:center;gap:10px;font-size:var(--fs-base);font-weight:700;background:transparent;border:2px solid rgba(127,127,127,.35)}
+.rr-b .btn{font-size:var(--fs-base);white-space:nowrap;padding:0 8px;gap:6px}
 .rr-b .btn.pri{flex:1.15}
 /* (1.1.37) «перебудувати самому»: лічильник стоїть на тому, що станеться саме, — «Новий маршрут звідси» */
-.rr-no.rr-def{background:var(--amber);color:#1b1b1b;border-color:transparent;min-height:56px;font-size:17px}
+.rr-no.rr-def{background:var(--amber);color:#1b1b1b;border-color:transparent;min-height:56px;font-size:var(--fs-l)}
 .rr-no.rr-def svg{width:22px;height:22px;flex:none}
 .rr-no.rr-def .rr-sec{background:rgba(0,0,0,.16);color:#1b1b1b}
 /* вибір нового маршруту в дорозі — у тій самій шторці, що й вибір варіанта перед рейсом */
 .rr-cards .alt{min-height:92px;padding:8px 11px}
-.rr-cards .alt b{font-size:20px}
-.rr-kind{display:inline-block;align-self:flex-start;margin-bottom:2px;padding:1px 7px;border-radius:8px;background:var(--panel);font-size:12.5px;font-weight:700;font-style:normal;color:var(--ink-2);white-space:nowrap}
+.rr-cards .alt b{font-size:var(--fs-xl)}
+.rr-kind{display:inline-block;align-self:flex-start;margin-bottom:2px;padding:1px 7px;border-radius:8px;background:var(--panel);font-size:var(--fs-xxs);font-weight:700;font-style:normal;color:var(--ink-2);white-space:nowrap}
 .rr-kind.free{background:var(--yellow);color:#1b1300}
 .rr-kind.strict{background:var(--green);color:#fff}
-.rr-wait{padding:22px 6px;text-align:center;font-size:17px;color:var(--ink-2)}
-.rr-more{margin-top:6px;font-size:13px}
+.rr-wait{padding:22px 6px;text-align:center;font-size:var(--fs-l);color:var(--ink-2)}
+.rr-more{margin-top:6px;font-size:var(--fs-xs)}
 .rr-btns .btn{gap:8px}
 .rr-btns .btn .rr-sec[hidden]{display:none}
 /* вид рейсу на екрані вибору маршруту: один ряд, рейс одразу перераховується */
 .seg.veh.vehm{margin:0 0 8px}
-.seg.veh.vehm button{flex:1 1 auto;height:44px;gap:5px;padding:0 6px;min-width:0;font-size:14px;font-weight:600}
+.seg.veh.vehm button{flex:1 1 auto;height:var(--h-btn-s);gap:5px;padding:0 6px;min-width:0;font-size:var(--fs-s);font-weight:600}
 .seg.veh.vehm button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .seg.veh.vehm svg{flex:none;width:19px;height:19px}
 #routePick.busy .vehm,#routePick.busy .alts{opacity:.55;pointer-events:none}
-@media (max-width:340px){ .seg.veh.vehm svg{display:none} .seg.veh.vehm button{font-size:13px;padding:0 4px} }
+@media (max-width:340px){ .seg.veh.vehm svg{display:none} .seg.veh.vehm button{font-size:var(--fs-xs);padding:0 4px} }
 /* (1.1.28) кнопка звуку — під кнопкою типу карти, на тій самій осі й з тим самим проміжком */
 #bSnd{margin-top:9px;padding:0;width:50px;height:50px;border-radius:50%;display:grid;place-items:center}
 #bSnd svg{width:28px;height:28px}
@@ -1686,7 +1686,7 @@ body.rail-compact :is(#bMap,#bSnd,#bSearch){margin-top:var(--rbg,7px)}
    Без рейсу — рядок пошуку згори карти (над смужкою «що на дорозі»); у рейсі — лупа праворуч під кнопкою звуку. */
 /* (власник: «плашка, як "Тут і попереду спокійно", посередині, трошки більша») — та сама прозора плашка, по центру згори */
 .sr-bar{display:flex;align-items:center;justify-content:center;gap:10px;align-self:center;width:auto;max-width:100%;min-width:min(250px,100%);min-height:48px;margin-bottom:8px;padding:0 24px 0 18px;border-radius:24px;
-  background:rgba(var(--glass-rgb),var(--ga));border:1px solid var(--edge);color:var(--ink);font-size:18px;font-weight:600;text-shadow:0 0 2px var(--halo),0 0 5px var(--halo),0 0 9px var(--halo)}
+  background:rgba(var(--glass-rgb),var(--ga));border:1px solid var(--edge);color:var(--ink);font-size:var(--fs-l);font-weight:600;text-shadow:0 0 2px var(--halo),0 0 5px var(--halo),0 0 9px var(--halo)}
 .sr-bar svg{flex:none;width:24px;height:24px}
 .sr-bar span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sr-bar:active{transform:scale(.97)}
@@ -1699,46 +1699,46 @@ body.trip-on #bSearch{display:grid}
 #search{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--bg,var(--panel));color:var(--ink);padding-top:var(--st)}
 #search[hidden]{display:none}
 .sr-head{display:flex;align-items:center;gap:6px;margin:8px 10px 4px;padding:0 6px;min-height:56px;border-radius:28px;background:var(--panel-2)}
-.sr-head input{flex:1;min-width:0;height:52px;border:0;outline:0;background:transparent;color:var(--ink);font-size:19px}
+.sr-head input{flex:1;min-width:0;height:var(--h-btn);border:0;outline:0;background:transparent;color:var(--ink);font-size:var(--fs-xl)}
 .sr-head input::-webkit-search-cancel-button{display:none}
 .sr-back,.sr-clr{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .sr-back svg,.sr-clr svg{width:24px;height:24px}
 .sr-body{flex:1;min-height:0;overflow-y:auto;padding:4px 0 calc(var(--sb) + 20px)}
 .sr-hws{display:flex;gap:8px;padding:8px 10px 10px;border-bottom:1px solid rgba(127,127,127,.2)}
-.sr-hw{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:16px;background:var(--panel-2);text-align:left}
+.sr-hw{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--rad-m);background:var(--panel-2);text-align:left}
 .sr-hw-i{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(127,127,127,.18)}
 .sr-hw-i svg{width:24px;height:24px}
-.sr-sec{padding:14px 18px 6px;font-weight:700;font-size:16px}
-.sr-set{margin:8px 12px;padding:10px 12px;border-radius:12px;border:2px solid var(--amber);font-size:15px;line-height:1.35}
+.sr-sec{padding:14px 18px 6px;font-weight:700;font-size:var(--fs-base)}
+.sr-set{margin:8px 12px;padding:10px 12px;border-radius:var(--rad-s);border:2px solid var(--amber);font-size:var(--fs-m);line-height:1.35}
 .sr-item{border-bottom:1px solid rgba(127,127,127,.16);padding:0 0 4px}
 .sr-row{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:8px 16px;text-align:left}
 .sr-ico{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(127,127,127,.18);color:var(--ink-2)}
 .sr-ico svg{width:22px;height:22px}
 .sr-ico.me{background:var(--blue,#2b6de8);color:#fff}
 .sr-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.sr-tx b{font-size:17px;font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
-.sr-tx small{font-size:14.5px;color:var(--ink-2);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sr-d{flex:none;font:600 14px var(--f-num);color:var(--ink-2)}
-.sr-house{display:inline-flex;align-items:center;gap:8px;margin:0 0 8px 74px;min-height:44px;padding:0 16px;border-radius:22px;background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--ink);font-weight:600;font-size:15px}
+.sr-tx b{font-size:var(--fs-l);font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.sr-tx small{font-size:var(--fs-s);color:var(--ink-2);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-d{flex:none;font:600 var(--fs-s) var(--f-num);color:var(--ink-2)}
+.sr-house{display:inline-flex;align-items:center;gap:8px;margin:0 0 8px 74px;min-height:44px;padding:0 16px;border-radius:22px;background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--ink);font-weight:600;font-size:var(--fs-m)}
 .sr-house svg{width:18px;height:18px}
-.sr-wait,.sr-empty,.sr-err{padding:18px 20px;color:var(--ink-2);font-size:15px;line-height:1.4}
+.sr-wait,.sr-empty,.sr-err{padding:18px 20px;color:var(--ink-2);font-size:var(--fs-m);line-height:1.4}
 .sr-err{color:var(--red)}
 /* знайдене місце на карті — картка над нижньою плашкою */
-#srCard{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 10px);z-index:9;padding:12px;border-radius:20px;background:var(--panel);box-shadow:var(--shadow);
+#srCard{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 10px);z-index:9;padding:12px;border-radius:var(--rad-l);background:var(--panel);box-shadow:var(--shadow);
   max-height:calc(100% - var(--bh,150px) - var(--st,0px) - 20px);overflow-y:auto;overscroll-behavior:contain}   /* (1.1.40) «Зберегти як…» на низькому екрані — гортається, ✕ не виходить за край */
 #srCard[hidden]{display:none}
 .src-t{display:flex;align-items:flex-start;gap:10px}
 .src-pin{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--red);color:#fff}
 .src-pin svg{width:22px;height:22px}
 .src-tx{flex:1;min-width:0}
-.src-tx b{display:block;font-size:19px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
-.src-tx small{display:block;margin-top:2px;font-size:14.5px;color:var(--ink-2);line-height:1.3}
+.src-tx b{display:block;font-size:var(--fs-xl);font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.src-tx small{display:block;margin-top:2px;font-size:var(--fs-s);color:var(--ink-2);line-height:1.3}
 .src-x{flex:none;width:44px;height:44px;margin:-4px -4px 0 0;border-radius:50%;display:grid;place-items:center}
 .src-x svg{width:22px;height:22px}
 .src-b{display:flex;gap:8px;margin-top:12px}
-.src-b .btn{min-height:52px}
-.src-b .btn.pri{flex:1;font-size:17px}
-.src-b .btn.sm{flex:none;min-height:52px;padding:0 12px;gap:6px}
+.src-b .btn{min-height:var(--h-btn)}
+.src-b .btn.pri{flex:1;font-size:var(--fs-l)}
+.src-b .btn.sm{flex:none;min-height:var(--h-btn);padding:0 12px;gap:6px}
 .src-b .btn.sm svg{width:20px;height:20px}
 .src-b .btn.sm.on{background:var(--green);color:#fff}
 /* (1.1.34) сердечко «Улюблене» — у рядку назви, поруч із ✕ (нижній ряд кнопок на вузькому екрані й так тісний); в улюблених — червоне, заповнене */
@@ -1754,7 +1754,7 @@ body.src-on :is(#speed,#cam,#spdPop,#zoom,#attr){visibility:hidden}
    Кнопка вища за рядок, але виступає в поля шторки (margin −7px) — шторка від неї не вищає й на малих екранах не налазить на верхню плашку */
 .rp-head .rp-pts{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;background:none;border:0;padding:0;margin:-11px 0;min-height:48px;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .rp-head .rp-pts b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
-.rp-head .rp-addv{flex:none;display:inline-flex;align-items:center;gap:4px;height:48px;margin:-11px 0;padding:0 14px 0 10px;border-radius:24px;border:1.5px solid var(--edge);background:var(--panel-2);color:var(--ink);font:700 14px/1 var(--f-ui)}
+.rp-head .rp-addv{flex:none;display:inline-flex;align-items:center;gap:4px;height:48px;margin:-11px 0;padding:0 14px 0 10px;border-radius:24px;border:1.5px solid var(--edge);background:var(--panel-2);color:var(--ink);font:700 var(--fs-s)/1 var(--f-ui)}
 .rp-head .rp-addv svg{width:18px;height:18px}
 .rp-head .rp-addv.on{background:var(--amber);border-color:var(--amber);color:var(--amber-ink)}
 #pick.pick-pt .row .btn.pt-b.pt-cp{flex:1.4 1 0}
@@ -1765,7 +1765,7 @@ body.src-on :is(#speed,#cam,#spdPop,#zoom,#attr){visibility:hidden}
 /* (1.1.32) пошук на карті: місто вгадано — карта вже там; поле й список — «островами» згори, карту під ними видно */
 body.sr-map #search{background:transparent;pointer-events:none}
 body.sr-map #search .sr-head{pointer-events:auto;background:var(--panel);box-shadow:var(--shadow)}
-body.sr-map #search .sr-body{pointer-events:auto;flex:none;max-height:min(32vh,280px);margin:4px 10px 0;padding:2px 0;border-radius:20px;background:var(--panel);box-shadow:var(--shadow)}
+body.sr-map #search .sr-body{pointer-events:auto;flex:none;max-height:min(32vh,280px);margin:4px 10px 0;padding:2px 0;border-radius:var(--rad-l);background:var(--panel);box-shadow:var(--shadow)}
 body.sr-map #search .sr-item:last-child{border-bottom:0}
 body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibility:hidden}
 .sr-item.sr-city .sr-ico{background:var(--amber);color:var(--amber-ink)}
@@ -1780,9 +1780,9 @@ body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibil
 @keyframes srMic{0%,100%{box-shadow:0 0 0 0 rgba(220,50,50,.45)}50%{box-shadow:0 0 0 9px rgba(220,50,50,0)}}
 @media (prefers-reduced-motion:reduce){.sr-mic.on{animation:none}}
 .sr-head.listen input::placeholder{color:var(--red);opacity:1}
-.sr-note,.sr-mice{margin:8px 12px;padding:10px 12px;border-radius:12px;background:var(--panel-2);font-size:15px;line-height:1.35;color:var(--ink)}
+.sr-note,.sr-mice{margin:8px 12px;padding:10px 12px;border-radius:var(--rad-s);background:var(--panel-2);font-size:var(--fs-m);line-height:1.35;color:var(--ink)}
 .sr-mice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:2px solid var(--amber)}
-.sr-mice .btn{min-height:44px}
+.sr-mice .btn{min-height:var(--h-btn-s)}
 .sr-hint{border-color:var(--blue,#2b6de8)}
 .sr-say{display:flex;align-items:center;gap:10px}
 .sr-say svg{flex:none;width:22px;height:22px;color:var(--red)}
@@ -1796,24 +1796,24 @@ body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibil
 .sr-sug{display:flex;justify-content:center;gap:6px;max-width:100%;margin:-2px 0 8px;align-self:center}
 .sr-sug[hidden]{display:none}
 .sr-sug .sg{display:flex;align-items:center;min-width:0;max-width:46vw;height:44px;border-radius:22px;background:rgba(var(--glass-rgb),var(--gs,.8));border:1px solid var(--edge);color:var(--ink);box-shadow:var(--shadow)}
-.sr-sug .sg-go{display:flex;align-items:center;gap:6px;min-width:0;height:44px;padding:0 4px 0 12px;font-weight:600;font-size:15px;color:inherit}
+.sr-sug .sg-go{display:flex;align-items:center;gap:6px;min-width:0;height:44px;padding:0 4px 0 12px;font-weight:600;font-size:var(--fs-m);color:inherit}
 .sr-sug .sg-go svg{flex:none;width:18px;height:18px}
 .sr-sug .sg-go span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sr-sug .sg-x{flex:none;width:36px;height:44px;display:grid;place-items:center;color:var(--ink-2)}
 .sr-sug .sg-x svg{width:16px;height:16px}
 body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,body:has(#routePick:not([hidden])) .sr-sug{display:none}
 .src-fav.open{background:rgba(127,127,127,.18)}
-.src-m{margin-top:10px;padding:6px;border-radius:14px;background:var(--panel-2)}
-.src-mh{padding:4px 8px 6px;font-weight:700;font-size:15px}
-.src-mi{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 8px;border-radius:12px;text-align:left;color:var(--ink)}
+.src-m{margin-top:10px;padding:6px;border-radius:var(--rad-m);background:var(--panel-2)}
+.src-mh{padding:4px 8px 6px;font-weight:700;font-size:var(--fs-m)}
+.src-mi{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 8px;border-radius:var(--rad-s);text-align:left;color:var(--ink)}
 .src-mi + .src-mi{margin-top:2px}
 .src-mi-i{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:rgba(127,127,127,.18)}
 .src-mi-i svg{width:22px;height:22px}
 .src-mi.on .src-mi-i{background:var(--green);color:#fff}
 .src-ask{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:2px solid var(--amber)}
-.src-ask b{font-size:16px}.src-ask small{font-size:14.5px;color:var(--ink-2);line-height:1.3}
+.src-ask b{font-size:var(--fs-base)}.src-ask small{font-size:var(--fs-s);color:var(--ink-2);line-height:1.3}
 .src-mb{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
-.src-mb .btn{min-height:48px}
+.src-mb .btn{min-height:var(--h-tap)}
 /* повзунок масштабу — скляна «пігулка» на осі правих кнопок: «+» згори, «−» знизу, між ними дорожка з круглою ручкою (як у нахилу) */
 #zoomBar{position:absolute;z-index:31;right:calc(var(--ex,36px) - 23px);width:46px;display:flex;flex-direction:column;align-items:center;--zv:.5;color:var(--ink);
   border-radius:23px;background:rgba(var(--glass2-rgb),.9);box-shadow:var(--shadow);border:1px solid var(--edge)}
@@ -1822,7 +1822,7 @@ body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,
 .zb-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 #zoomBar.max .zb-in,#zoomBar.min .zb-out{opacity:.35}
 .zb-track{position:relative;flex:1;align-self:stretch;min-height:50px;touch-action:none;cursor:pointer;outline:0}
-.zb-track:focus-visible{box-shadow:inset 0 0 0 3px var(--route);border-radius:12px}
+.zb-track:focus-visible{box-shadow:inset 0 0 0 3px var(--route);border-radius:var(--rad-s)}
 .zb-track::before{content:"";position:absolute;left:50%;top:15px;bottom:15px;width:6px;margin-left:-3px;border-radius:3px;background:currentColor;opacity:.22}
 .zb-fill{position:absolute;left:50%;bottom:15px;width:6px;margin-left:-3px;border-radius:3px;background:currentColor;opacity:.65;height:calc(var(--zv) * (100% - 30px))}
 .zb-thumb{position:absolute;left:50%;bottom:calc(var(--zv) * (100% - 30px));width:30px;height:30px;margin-left:-15px;border-radius:50%;background:currentColor;box-shadow:0 1px 3px rgba(0,0,0,.45);border:2px solid var(--halo)}
@@ -1831,26 +1831,26 @@ body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,
 
 /* (1.1.33, водій) у дорозі ліворуч у плашці: крупно — кілометри й час у дорозі (їх видно на ходу), під ними дрібніше — час прибуття з прапорцем */
 .tb-main.drive #remain{order:1}
-.tb-main.drive b{order:2;display:inline-flex;align-items:center;justify-content:center;gap:3px;margin-top:3px;font:700 15px/1.1 var(--f-num);color:var(--ink-2)}
+.tb-main.drive b{order:2;display:inline-flex;align-items:center;justify-content:center;gap:3px;margin-top:3px;font:700 var(--fs-m)/1.1 var(--f-num);color:var(--ink-2)}
 .tb-main.drive b svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .tb-main.drive #remain span{font:800 23px/1.06 var(--f-num);letter-spacing:0;font-variant-numeric:tabular-nums}
-@media (max-width:340px){ .tb-main.drive #remain span{font-size:20px} .tb-main.drive b{font-size:14px} }
+@media (max-width:340px){ .tb-main.drive #remain span{font-size:20px} .tb-main.drive b{font-size:var(--fs-s)} }
 @media (orientation:landscape) and (max-height:520px){ .tb-main.drive #remain span{font-size:20px} .tb-main.drive b{font-size:13.5px;margin-top:1px} .tb-main.drive b svg{width:12px;height:12px} }
 /* (1.1.35) Модуль OBD у швидких налаштуваннях — просто значок «OBD» у заголовку, ліворуч від хрестика: сірий — пристрій не підключено
    чи вимкнено, зелений — підключено й увімкнено. Дотик — вікно модуля. (До 1.1.35 був окремий рядок на всю ширину під плитками.) */
 .q-obd{flex:none;height:46px;padding:0 2px;margin-right:-2px;display:grid;place-items:center;text-shadow:none}
-.q-obd span{display:grid;place-items:center;height:30px;min-width:46px;padding:0 6px;border-radius:9px;border:1.5px solid currentColor;color:var(--ink-2);font:800 13px/1 var(--f-ui);letter-spacing:.05em}
+.q-obd span{display:grid;place-items:center;height:30px;min-width:46px;padding:0 6px;border-radius:9px;border:1.5px solid currentColor;color:var(--ink-2);font:800 var(--fs-xs)/1 var(--f-ui);letter-spacing:.05em}
 .q-obd.on span{background:#2f9e62;border-color:#2f9e62;color:#fff}
 .q-obd:active span{transform:scale(.94)}
-@media (max-width:340px){ #quick .q-head b{font-size:15px} }
-@media (orientation:landscape) and (max-height:520px){ #quick .q-head b{font-size:15px} }
+@media (max-width:340px){ #quick .q-head b{font-size:var(--fs-m)} }
+@media (orientation:landscape) and (max-height:520px){ #quick .q-head b{font-size:var(--fs-m)} }
 /* вікно «Модуль OBD»: на весь екран; угорі назва й перемикач, унизу «Назад» */
 #obdBox{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;padding:calc(var(--st) + 6px) 0 calc(var(--sb) + 10px);background:var(--panel);color:var(--ink)}
 #obdBox[hidden]{display:none}
 .obd-head{flex:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:0 14px 0 16px;border-bottom:1px solid rgba(127,127,127,.18)}
-.obd-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(127,127,127,.16)} .obd-ic svg{width:26px;height:26px}
-.obd-head h2{flex:1;min-width:0;margin:0;font:700 20px/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.obd-sw{flex:none;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 4px 0 12px;border-radius:22px;background:rgba(127,127,127,.16);color:var(--ink);font:700 14px var(--f-ui)}
+.obd-ic{flex:none;width:40px;height:40px;border-radius:var(--rad-s);display:grid;place-items:center;background:rgba(127,127,127,.16)} .obd-ic svg{width:26px;height:26px}
+.obd-head h2{flex:1;min-width:0;margin:0;font:700 var(--fs-xl)/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obd-sw{flex:none;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 4px 0 12px;border-radius:22px;background:rgba(127,127,127,.16);color:var(--ink);font:700 var(--fs-s) var(--f-ui)}
 .obd-sw i{position:relative;width:50px;height:30px;border-radius:15px;background:#8a949e;transition:background .15s}
 .obd-sw i::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .15s}
 /* (1.1.35) пристрою немає — перемикач неактивний (блідий): умикати нічого */
@@ -1860,54 +1860,54 @@ body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,
 .obd-st.nudge{animation:obdNudge .7s ease-out}
 .obd-sw.on{background:color-mix(in srgb,#2f9e62 18%,transparent)} .obd-sw.on i{background:#2f9e62} .obd-sw.on i::after{left:23px}
 .obd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 16px}
-.obd-st{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:16px;background:rgba(127,127,127,.12)}
-.obd-st b{display:block;font:700 16px/1.25 var(--f-ui)} .obd-st small{display:block;margin-top:3px;font:400 14px/1.35 var(--f-ui);color:var(--ink-2)}
+.obd-st{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:var(--rad-m);background:rgba(127,127,127,.12)}
+.obd-st b{display:block;font:700 var(--fs-base)/1.25 var(--f-ui)} .obd-st small{display:block;margin-top:3px;font:400 var(--fs-s)/1.35 var(--f-ui);color:var(--ink-2)}
 .obd-dot{flex:none;width:14px;height:14px;margin-top:3px;border-radius:50%;background:#8a949e}
 .obd-st.ok{background:color-mix(in srgb,#2f9e62 16%,transparent)} .obd-st.ok .obd-dot{background:#2f9e62}
 .obd-st.demo{background:color-mix(in srgb,var(--amber) 20%,transparent)} .obd-st.demo .obd-dot{background:var(--amber)}
-.obd-demo{display:block;width:100%;margin:10px 0 0;min-height:46px;padding:0 14px;border-radius:14px;border:1.5px dashed rgba(127,127,127,.5);color:var(--ink);font:600 14.5px/1.2 var(--f-ui)}
+.obd-demo{display:block;width:100%;margin:10px 0 0;min-height:46px;padding:0 14px;border-radius:var(--rad-m);border:1.5px dashed rgba(127,127,127,.5);color:var(--ink);font:600 var(--fs-s)/1.2 var(--f-ui)}
 /* (54) свій модуль: рядок стану, пошук, список знайдених, «Забути» */
 .obd-msg{color:var(--ink)!important;font-weight:600!important}
-.obd-line{margin-top:8px;padding:0 4px;font:600 14px/1.35 var(--f-ui);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.obd-line{margin-top:8px;padding:0 4px;font:600 var(--fs-s)/1.35 var(--f-ui);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .obd-line b{display:block;margin-top:4px;color:var(--ink);font-weight:700}
-.obd-find{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:12px 0 0;min-height:54px;padding:0 16px;border-radius:16px;background:var(--amber);color:var(--amber-ink);font:700 17px/1.2 var(--f-ui)}
+.obd-find{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:12px 0 0;min-height:54px;padding:0 16px;border-radius:var(--rad-m);background:var(--amber);color:var(--amber-ink);font:700 var(--fs-l)/1.2 var(--f-ui)}
 .obd-find svg{width:22px;height:22px}
-.obd-act{display:block;width:100%;margin:10px 0 0;min-height:48px;padding:0 14px;border-radius:14px;background:rgba(127,127,127,.16);color:var(--ink);font:600 15px/1.2 var(--f-ui)}
-.obd-scan{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;border-radius:16px;border:1.5px solid rgba(127,127,127,.3)}
-.obd-scan b{display:block;font:700 16px/1.25 var(--f-ui)} .obd-scan small{display:block;margin-top:2px;font:400 14px/1.35 var(--f-ui);color:var(--ink-2)}
+.obd-act{display:block;width:100%;margin:10px 0 0;min-height:48px;padding:0 14px;border-radius:var(--rad-m);background:rgba(127,127,127,.16);color:var(--ink);font:600 var(--fs-m)/1.2 var(--f-ui)}
+.obd-scan{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;border-radius:var(--rad-m);border:1.5px solid rgba(127,127,127,.3)}
+.obd-scan b{display:block;font:700 var(--fs-base)/1.25 var(--f-ui)} .obd-scan small{display:block;margin-top:2px;font:400 var(--fs-s)/1.35 var(--f-ui);color:var(--ink-2)}
 @keyframes obdSpin{to{transform:rotate(360deg)}}
 .obd-spin{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid rgba(127,127,127,.3);border-top-color:var(--amber);animation:obdSpin .9s linear infinite}
-.obd-list{margin-top:12px} .obd-list>small{display:block;padding:0 2px 6px;font:600 14px/1.3 var(--f-ui);color:var(--ink-2)}
-.obd-found{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;margin-top:6px;padding:0 14px;border-radius:14px;background:rgba(127,127,127,.12);color:var(--ink);text-align:left}
-.obd-found b{flex:1;min-width:0;font:700 16px/1.2 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .obd-found small{flex:none;font:600 14px/1 var(--f-ui);font-variant-numeric:tabular-nums;color:var(--ink-2)}
-.obd-none{margin-top:12px;padding:0 4px;font:400 15px/1.4 var(--f-ui);color:var(--ink)}
-.obd-dev{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 10px 10px 14px;border-radius:16px;background:rgba(127,127,127,.12)}
-.obd-devn{flex:1;min-width:0} .obd-devn small{display:block;font:600 13px/1.2 var(--f-ui);color:var(--ink-2)} .obd-devn b{display:block;font:700 16px/1.25 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.obd-forget{flex:none;min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid rgba(127,127,127,.45);color:var(--ink);font:700 15px/1 var(--f-ui)}
+.obd-list{margin-top:12px} .obd-list>small{display:block;padding:0 2px 6px;font:600 var(--fs-s)/1.3 var(--f-ui);color:var(--ink-2)}
+.obd-found{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;margin-top:6px;padding:0 14px;border-radius:var(--rad-m);background:rgba(127,127,127,.12);color:var(--ink);text-align:left}
+.obd-found b{flex:1;min-width:0;font:700 var(--fs-base)/1.2 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .obd-found small{flex:none;font:600 var(--fs-s)/1 var(--f-ui);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.obd-none{margin-top:12px;padding:0 4px;font:400 var(--fs-m)/1.4 var(--f-ui);color:var(--ink)}
+.obd-dev{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 10px 10px 14px;border-radius:var(--rad-m);background:rgba(127,127,127,.12)}
+.obd-devn{flex:1;min-width:0} .obd-devn small{display:block;font:600 var(--fs-xs)/1.2 var(--f-ui);color:var(--ink-2)} .obd-devn b{display:block;font:700 var(--fs-base)/1.25 var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obd-forget{flex:none;min-height:44px;padding:0 16px;border-radius:var(--rad-s);border:1.5px solid rgba(127,127,127,.45);color:var(--ink);font:700 var(--fs-m)/1 var(--f-ui)}
 .obd-g{margin-top:16px}
-.obd-gh{padding:0 2px 6px;font:700 13px/1 var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.obd-gh{padding:0 2px 6px;font:700 var(--fs-xs)/1 var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
 .obd-r{display:flex;align-items:baseline;gap:12px;min-height:44px;padding:10px 4px;border-bottom:1px solid rgba(127,127,127,.14)}
-.obd-r span{flex:1;min-width:0;font:400 15.5px/1.25 var(--f-ui)}
-.obd-r b{flex:none;font:700 18px/1.2 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.obd-r span{flex:1;min-width:0;font:400 var(--fs-m)/1.25 var(--f-ui)}
+.obd-r b{flex:none;font:700 var(--fs-l)/1.2 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
 .obd-r.na span,.obd-r.na b{color:var(--ink-2);opacity:.6}
-.obd-legal{margin-top:18px;padding:12px 14px;border-radius:14px;background:rgba(127,127,127,.10);font:400 13.5px/1.45 var(--f-ui);color:var(--ink-2)}
+.obd-legal{margin-top:18px;padding:12px 14px;border-radius:var(--rad-m);background:rgba(127,127,127,.10);font:400 var(--fs-xs)/1.45 var(--f-ui);color:var(--ink-2)}
 .obd-legal b{color:var(--ink)}
 .obd-foot{flex:none;padding:8px 14px 0;border-top:1px solid rgba(127,127,127,.18)}
-.obd-back{width:100%;min-height:54px;gap:8px;font:700 17px var(--f-ui)} .obd-back svg{width:22px;height:22px}
+.obd-back{width:100%;min-height:54px;gap:8px;font:700 var(--fs-l) var(--f-ui)} .obd-back svg{width:22px;height:22px}
 @media (min-width:700px){ #obdBox{left:50%;right:auto;width:min(560px,100%);transform:translateX(-50%);box-shadow:var(--shadow)} }
 
 /* (1.1.34, 1.1.36) «Улюблені місця»: Дім, Робота й улюблені — однакові картки.
    Рядок-розділ (.fv-cat): значок, назва, що там зараз — і «Додати» праворуч. Збережене місце: значок, назва, адреса · відстань (дотик — фініш),
    під ними чотири кнопки в один ряд: «Старт», «Через» (на всю вільну ширину, порівну), олівець і кошик (квадратні, однакові). */
 .fv{display:flex;flex-direction:column;gap:8px}
-.fv-card{display:flex;flex-direction:column;gap:8px;padding:8px 10px 10px;border-radius:14px;background:var(--panel-2)}
+.fv-card{display:flex;flex-direction:column;gap:8px;padding:8px 10px 10px;border-radius:var(--rad-m);background:var(--panel-2)}
 .fv-card.fv-cat{flex-direction:row;align-items:center;gap:8px;padding:8px 10px}
 .fv-main{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:2px 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left}
 button.fv-main:active{opacity:.65}
 .fv-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.fv-tx b{font-size:16px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fv-tx small{font-size:13.5px;line-height:1.25;color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.fv-ic{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:#fff}
+.fv-tx b{font-size:var(--fs-base);font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fv-tx small{font-size:var(--fs-xs);line-height:1.25;color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.fv-ic{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--rad-s);color:#fff}
 .fv-ic svg{width:23px;height:23px;stroke:#fff}
 .fv-ic.home{background:var(--route)} .fv-ic.work{background:var(--green)} .fv-ic.fav{background:var(--red)}
 .fv-ic.fav svg{fill:#fff}
@@ -1925,14 +1925,14 @@ button.fv-main:active{opacity:.65}
 @keyframes fvFlash{0%,35%{box-shadow:inset 0 0 0 2px var(--amber)}100%{box-shadow:inset 0 0 0 2px transparent}}
 /* редактор улюбленого: своя назва, адреса, «Змінити адресу», «Скасувати» / «Зберегти» */
 .fv-card.fv-ed{box-shadow:inset 0 0 0 2px var(--amber);gap:6px}
-.fv-l{font-size:13px;font-weight:600;color:var(--ink-2);margin-top:2px}
-.fv-in{width:100%;min-height:48px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font:600 16px var(--f-ui)}
+.fv-l{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);margin-top:2px}
+.fv-in{width:100%;min-height:48px;padding:0 12px;border-radius:var(--rad-s);border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font:600 var(--fs-base) var(--f-ui)}
 .fv-in:focus{outline:none;border-color:var(--amber)}
-.fv-addr{font-size:15px;line-height:1.3}
+.fv-addr{font-size:var(--fs-m);line-height:1.3}
 .fv-addr.new{font-weight:700}
 .fv-card .btn.fv-wide{width:100%;min-height:46px;gap:6px;background:var(--panel);margin:2px 0}
 .fv-wide svg{width:19px;height:19px}
-@media (max-width:340px){ .fv-acts .btn.sm{font-size:13.5px} .fv-tx b{font-size:15.5px} .fv-card .btn.fv-add{padding:0 9px 0 7px} }
+@media (max-width:340px){ .fv-acts .btn.sm{font-size:var(--fs-xs)} .fv-tx b{font-size:var(--fs-m)} .fv-card .btn.fv-add{padding:0 9px 0 7px} }
 
 /* ==================== (п. 58) «Огляд рейсу»: розібрати рейс спокійно, без поїздки (review.js) ====================
    Планшет і будь-який екран набік — список колонкою праворуч (≈38 % ширини), карта ліворуч; телефон — шторка знизу, карта згори.
