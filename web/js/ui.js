@@ -829,7 +829,7 @@ function planHtml() {
 // (ідея 1) Рейс веде повз місце, де водій уже двічі звертав на свою дорогу, — і не нею: одним дотиком — рейс через його шлях (точка «через»)
 function wayOffer(trip, r) {
   try {
-    if (g.active || viasOf(trip).length >= VIA_MAX) return;
+    if (g.active || viasOf(trip).length >= VIA_MAX) { log('info', 'свій шлях: рейс уже йде чи точок «через» досить — не пропоную'); return; }
     const w = waySuggest(r); if (!w) return;
     wayAsked(w);
     toast(t('myWayOffer', w.n), 'yellow', 12000, () => { if (plan.trip !== trip) return; wayAsked(w, true); ptsSet('v', { lat: w.via.lat, lon: w.via.lon, label: t('myWayLabel') }); });

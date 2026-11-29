@@ -7302,7 +7302,7 @@ if (run('59')) try {
   await app(page, () => { const e = [...document.querySelectorAll('#toasts > *')].find(x => /свою дорогу/.test(x.textContent)); if (e) e.click(); });
   for (let i = 0; i < 24 && routeReqs.length <= nW; i++) await sleep(500); await sleep(2500);
   const wq = routeReqs.slice(nW).map(q => q.locations.length), wv = routeReqs.slice(nW).some(q => q.locations.length >= 3 && q.locations.slice(1, -1).some(l => hv([l.lat, l.lon], [w2[0].via.lat, w2[0].via.lon]) < 30));
-  const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'); return { list: M.list(), log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях/.test(m)).slice(-3), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
+  const wd = wv ? null : await app(page, async () => { const M = await import('/js/myways.js'), L = window.__app.route.routeLog().slice(-1)[0]; return { list: M.list(), first: L && L.rows[0] && L.rows[0].roads, log: window.__app.core.getLog().map(x => x.msg).filter(m => /свій шлях|маршрут:/.test(m)).slice(-5), act: window.__app.guide.g.active, pick: !document.getElementById('routePick').hidden }; });
   ok(`(ідея 1) рейс повз це місце не дорогою водія — пропозиція: «${(wt.match(/Тут ви вже[^.]*\.[^.]*\./) || [wt.slice(0, 80)])[0]}»; дотик — точка «через» на його шляху (запити: ${wq.join(', ')})`,
     /Тут ви вже 2 рази звертали на свою дорогу\. Торкніться — рейс через неї\./.test(wt) && wv, JSON.stringify({ wt: wt.slice(0, 200), wq, wv, wd }));
   ok('прохід 59а–г без помилок JS', errors.length === 0, errors.join(' | '));

@@ -33,13 +33,14 @@ export function record(dep, via) {
 export function suggest(r) {
   if (!r || !r.coords || r.coords.length < 2) return null;
   const l = load().filter(x => (x.n || 0) >= NEED && (x.asked || 0) < ASK_MAX); if (!l.length) return null;
-  const idx = new RouteIndex(r.coords);
+  const idx = new RouteIndex(r.coords), why = [];
   for (const x of l) {
-    const at = idx.locate(x, null); if (!at || at.off > NEAR_M) continue;                     // рейс повз це місце не йде
-    if (adiff(idx.at(at.d).brg, x.brg) > BRG_TOL) continue;                                   // іде, але в інший бік
-    const v = idx.locate(x.via, null); if (v && v.off < VIA_OFF_M) continue;                   // і так іде дорогою водія
+    const at = idx.locate(x, null); if (!at || at.off > NEAR_M) { why.push(`рейс за ${at ? Math.round(at.off) : '?'} м`); continue; }   // рейс повз це місце не йде
+    const db = adiff(idx.at(at.d).brg, x.brg); if (db > BRG_TOL) { why.push(`курс інший на ${Math.round(db)}°`); continue; }               // іде, але в інший бік
+    const v = idx.locate(x.via, null); if (v && v.off < VIA_OFF_M) { why.push('рейс і так іде дорогою водія'); continue; }                 // і так іде дорогою водія
     return x;
   }
+  log('info', `свій шлях: пропозиції немає (${why.join('; ')})`);
   return null;
 }
 /** Запропонували (accepted — водій погодився): тричі не погодився — для цього місця більше не пропонуємо. */
