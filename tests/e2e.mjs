@@ -6255,10 +6255,10 @@ if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   await emitN('loc', { prov: 'gps', lat: coords[6][0], lon: coords[6][1], acc: 5, spd: 12, brg: 270, t: Date.now() }); await sleep(1200);
   const dv = () => app(page, () => { const cs = s => { const e = document.querySelector(s); return e ? getComputedStyle(e) : null; }, mt = cs('#manText'), mn = cs('#man') || cs('.man'), tb = cs('#tabs button[data-panel="places"]');
     const a = (mn ? mn.backgroundColor : '').match(/[\d.]+/g) || [];
-    return { street: document.getElementById('manText').textContent, fs: mt && parseFloat(mt.fontSize), fw: mt && +mt.fontWeight, alpha: a.length === 4 ? +a[3] : 1, tabW: tb && +tb.fontWeight, tabC: tb && tb.color, ink: getComputedStyle(document.body).getPropertyValue('--ink').trim() }; });
+    return { street: document.getElementById('manText').textContent, fs: mt && parseFloat(mt.fontSize), fw: mt && +mt.fontWeight, alpha: a.length === 4 ? +a[3] : 1, tabW: tb && +tb.fontWeight, tabC: tb && tb.color, ink: getComputedStyle(document.body).color }; });   // body — колір var(--ink) (удень темний, уночі світлий)
   const d1 = await dv();
   ok(`[${T}] у рейсі: вулиця в плашці маневру «${d1.street}» — ${d1.fs} px / ${d1.fw}; плашка щільна навіть за найбільшої прозорості (${d1.alpha})`, d1.fs >= 18 && d1.fw >= 600 && d1.alpha >= 0.9 && /Пушкінськ/.test(d1.street), JSON.stringify(d1));
-  ok(`[${T}] підписи вкладок «Події», «Місця», «Мітки» — жирніше (${d1.tabW}) і темніше (${d1.tabC})`, d1.tabW >= 600 && d1.tabC === 'rgb(19, 23, 28)', JSON.stringify(d1));
+  ok(`[${T}] підписи вкладок «Події», «Місця», «Мітки» — жирніше (${d1.tabW}) і темніше (${d1.tabC})`, d1.tabW >= 600 && d1.tabC === d1.ink, JSON.stringify(d1));
   await shot(page, `56-${sc.n}-2-drive`);
   // «Маршрут» у дорозі: «Деталі» — ціль 48 px
   await page.click('#tabs button[data-panel="trip"]'); await sleep(500);
