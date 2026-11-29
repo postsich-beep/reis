@@ -807,6 +807,16 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 #routePick:not([hidden]){display:flex;flex-direction:column;max-height:calc(100% - var(--st) - var(--sb) - 16px)}
 #routePick > :not(.rp-zoom){flex:none}
 #routePick > .alts.rp-cards{flex:0 1 auto;min-height:72px}
+/* (п. 21) Стовпчик над шторкою (мітки, +, −, весь маршрут) не виходить за верх екрана: на невисокому телефоні (320×568, 360×600)
+   «Мітки» були за екраном. Шторка не вища, ніж лишає місце стовпчику (знизу 8, стовпчик 4×48 + 3×8 або на екрані до 620 px —
+   4×44 + 3×6, проміжок 10, згори 4 px) — картки гортаються всередині, як у п. 13. Поки попередження «як Google» розгорнуте —
+   без обмеження (інакше кнопки внизу шторки пішли б за низ екрана); згорнути — і стовпчик знову видно. */
+@media (orientation:portrait){
+  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 238px)}
+}
+@media (orientation:portrait) and (max-height:620px){
+  #routePick:not([hidden]):has(> .rp-zoom):not(:has(.rp-warn.fold.open)){max-height:calc(100% - var(--st) - var(--sb) - 216px)}
+}
 #routePick .rp-cards .alt > *{flex-shrink:0}                   /* картку не стискаємо — гортаються картки */
 .rp-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
 .rp-info .rp-warn{flex:1 1 100%;margin:0;min-width:0}
