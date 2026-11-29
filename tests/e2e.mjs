@@ -7094,8 +7094,11 @@ if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   await ctx.setOffline(false); await sleep(300); if (f3.sat) { await page.click('#rv [data-rv="fin"]'); await sleep(300); }
   ok(`[${T}] «Знову схема» — знімок прибрано; без інтернету — фініш на схемі й підказка «${f3.toast.trim()}»`, !f2.sat && !f3.sat && /лише з інтернетом/.test(f3.toast) && f3.zoom >= 16.5, JSON.stringify({ f2: f2.sat, f3: f3.sat, toast: f3.toast }));
   // ж) у мережу огляд нічого не шле (крім знімків супутника після «Фініш згори»)
-  const extR = EXT.slice(ext0).filter(u => !/server\.arcgisonline\.com/.test(u)), satBefore = EXT.slice(ext0, ext1).filter(u => /arcgisonline/.test(u)).length;
-  ok(`[${T}] за весь огляд — жодного запиту в мережу (маршрут ${routeReqs.length - rq0}, пошук ${geoReqs.length - geo0}, інше: ${extR.length}); знімки супутника — лише після «Фініш згори» (до того — ${satBefore})`, extR.length === 0 && routeReqs.length === rq0 && geoReqs.length === geo0 && satBefore === 0, JSON.stringify(extR.slice(0, 5)));
+  // (1.1.42) зворотне геокодування області для «Подій» (feed.js, коли змінилось місце чи повернувся інтернет після setOffline) —
+  // фонова робота стрічки, не огляду: його не рахуємо
+  const isRev = u => /\/reverse\?/.test(u), revN = EXT.slice(ext0).filter(isRev).length + geoReqs.slice(geo0).filter(isRev).length;
+  const extR = EXT.slice(ext0).filter(u => !/server\.arcgisonline\.com/.test(u) && !isRev(u)), satBefore = EXT.slice(ext0, ext1).filter(u => /arcgisonline/.test(u)).length;
+  ok(`[${T}] за весь огляд — жодного запиту в мережу (маршрут ${routeReqs.length - rq0}, пошук ${geoReqs.slice(geo0).filter(u => !isRev(u)).length}, інше: ${extR.length}); знімки супутника — лише після «Фініш згори» (до того — ${satBefore})`, extR.length === 0 && routeReqs.length === rq0 && geoReqs.slice(geo0).filter(u => !isRev(u)).length === 0 && satBefore === 0, JSON.stringify({ ext: extR.slice(0, 5), feedReverse: revN }));
   // ж2) спека, тривога й ворота — лише коли програма вже знає їх для рейсу (тут підставляємо так, ніби вони вже прийшли): список перераховується сам
   const wx1 = await app(page, async () => { const A = window.__app, v = A.review.rv, c = v.route.coords, n = c.length;
     v.route.heat = { maxT: 31, first: { d: 12000, when: Date.now() + 900e3, temp: 31, town: 'Тестове' }, at: Date.now() };
