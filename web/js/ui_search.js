@@ -253,6 +253,7 @@ function sugHtml(list) {
   return `<div class="sr-sec">${t('srSugHead')}</div>` + list.map((s, i) => `<div class="sr-item sr-sugi"><button class="sr-row" data-srg="${i}" aria-label="${esc(t('srSugAria', s.label))}"><span class="sr-ico go">${ICON.route}</span><span class="sr-tx"><b>${esc(s.label)}</b><small>${esc([s.sub, t('srSugSub', s.n)].filter(Boolean).join(' · '))}</small></span></button><button class="sr-sgno" data-srgx="${i}" aria-label="${t('srSugNo')}">${ICON.x}</button></div>`).join('');
 }
 function micHtml() {
+  if (sr.mic.on) return `<div class="sr-note sr-say">${ICON.mic}<span>${t('srMicSay')}</span></div>`;
   const e = sr.mic.err; if (!e) return '';
   if (e === 'nohear') return `<div class="sr-mice">${t('srMicNoHear')}</div>`;
   if (e === 'denied') return `<div class="sr-mice">${t('srMicDenied')} <button class="btn sm" data-sr="micperm">${t('srMicAllow')}</button></div>`;

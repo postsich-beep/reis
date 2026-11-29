@@ -6185,6 +6185,119 @@ if (run('50')) try {
     await ctx.close();
   }
 } catch (e) { PM.file = 'tiny'; PM.fonts = false; ok('прохід 50 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 51 (1.1.40): мікрофон у пошуку — кнопка в рядку пошуку й на плашці «Вказати адресу», лупа в рейсі слухає одразу ============
+   Підставний розпізнавач (події «stt» шле сама перевірка). «Львів Довженка шість» → «Львів Довженка 6» → пошук без паузи, місто назване.
+   Нема дозволу, нема мережі, інша помилка, «не почув», чат слухав першим, браузер без розпізнавання. Якість розпізнавання — лише телефон. */
+if (run('51')) try {
+  const cors = { 'access-control-allow-origin': '*' }, geo51 = [];
+  const H6 = (lon, lat, city, street) => ({ geometry: { coordinates: [lon, lat] }, properties: { housenumber: '6', street, city, state: city + 'ська область', osm_key: 'building', osm_value: 'yes', type: 'house', countrycode: 'UA' } });
+  const mock = async pg => pg.route('**/api/?q=*', r => { const q = new URL(r.request().url()).searchParams.get('q') || ''; geo51.push({ q, t: Date.now() });
+    const f = /довженк/i.test(q) ? [H6(30.45, 50.44, 'Київ', 'вулиця Довженка'), H6(24.0572, 49.80012, 'Львів', 'вулиця Олександра Довженка')].filter(x => !/,\s*львів/i.test(q) || x.properties.city === 'Львів') : [];
+    r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: f }) }); });
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 }, before: mock });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const calls = () => app(page, () => window.__nativeCalls.slice());
+  await app(page, () => { const N = window.ReisNative;
+    N.listen = l => { window.__nativeCalls.push('listen:' + l); }; N.stopListen = () => { window.__nativeCalls.push('stopListen'); };
+    N.setMic = m => { window.__nativeCalls.push('setMic:' + m); }; N.micInfo = () => JSON.stringify({ sdk: 34, feed: true, onDevice: false, mode: 'auto', inputs: [] });
+    N.micLangDownload = l => { window.__nativeCalls.push('micLangDownload:' + l); return true; }; N.openAppSettings = () => { window.__nativeCalls.push('openAppSettings'); }; });
+  await emitN('loc', { prov: 'gps', lat: coords[0][0], lon: coords[0][1], acc: 5, spd: 0, t: Date.now() }); await sleep(800);
+  const head = () => app(page, () => { const b = document.getElementById('search'), q = s => b.querySelector(s), vis = e => !!e && !e.hidden && getComputedStyle(e).display !== 'none';
+    return { open: !b.hidden, mic: vis(q('.sr-mic')), on: !!q('.sr-mic.on'), clr: vis(q('.sr-clr')), kb: vis(q('.sr-kb')), ph: (q('#srIn') || {}).placeholder, v: (q('#srIn') || {}).value, focus: document.activeElement && document.activeElement.id, msg: (q('.sr-mice') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), map: document.body.classList.contains('sr-map') }; });
+  // а) плашка «Вказати адресу» — праворуч мікрофон
+  const bar = await app(page, () => { const b = document.getElementById('srBar'), m = b.querySelector('.sb-mic'), r = b.getBoundingClientRect(), mr = m && m.getBoundingClientRect(); return { txt: b.textContent.trim(), mic: !!m, aria: m && m.getAttribute('aria-label'), inside: !!mr && mr.left >= r.left && mr.right <= r.right + 0.5, w: Math.round(r.width), h: Math.round(r.height) }; });
+  ok(`51.1 плашка «${bar.txt}» — праворуч мікрофон «${bar.aria}» (усередині плашки ${bar.w}×${bar.h})`, bar.txt === 'Вказати адресу' && bar.mic && bar.aria === 'Сказати адресу' && bar.inside && bar.h >= 46, JSON.stringify(bar));
+  await shot(page, '85-search-mic-bar');
+  // б) звичайний пошук: поле порожнє — мікрофон; є текст — ✕
+  await page.click('#srBar span'); await sleep(300);
+  let h = await head();
+  ok(`51.2 пошук відкрито (дотик до тексту плашки): курсор у полі, праворуч мікрофон; ✕ немає; клавіатурної кнопки немає`, h.open && h.focus === 'srIn' && h.mic && !h.clr && !h.kb, JSON.stringify(h));
+  await page.fill('#srIn', 'К'); await sleep(200); const h1 = await head(); await page.click('#search [data-sr="clr"]'); await sleep(200); const h2 = await head();
+  ok(`51.3 набрали літеру — замість мікрофона ✕; стерли — знову мікрофон`, !h1.mic && h1.clr && h2.mic && !h2.clr, JSON.stringify({ h1, h2 }));
+  // в) мікрофон → слухаю → часткове → «Львів Довженка шість» → «Львів Довженка 6», пошук одразу, місто назване — карта у Львові
+  const c0 = (await calls()).length;
+  await page.click('#search [data-sr="mic"]'); await sleep(250);
+  h = await head(); const cl = (await calls()).slice(c0);
+  ok(`51.4 мікрофон — слухаємо українською (${cl.join(', ')}); кнопка червона, у полі «${h.ph}»`, cl.includes('listen:uk-UA') && h.on && /Слухаю/.test(h.ph), JSON.stringify({ cl, h }));
+  await emitN('stt', { state: 'partial', text: 'Львів Довженка' }); await sleep(150);
+  const hp = await head();
+  await shot(page, '85-search-mic-listen');
+  const g0 = geo51.length, t0 = Date.now();
+  await emitN('stt', { state: 'final', text: 'Львів Довженка шість' });
+  await page.waitForFunction(() => { const s = window.__app.search.sr; return s.doneQ === 'Львів Довженка 6' && !s.busy; }, null, { timeout: 8000 }).catch(() => {}); await sleep(900);
+  h = await head(); const g = geo51.slice(g0), rows = await app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => it.querySelector('.sr-tx b').textContent + ' | ' + it.querySelector('.sr-tx small').textContent));
+  const mc = await app(page, () => { const c = window.__app.map.map.getCenter(); return [+c.lat.toFixed(2), +c.lng.toFixed(2)]; });
+  ok(`51.5 сказали «Львів Довженка шість»: поки слухали — у полі «${hp.v}»; тепер «${h.v}»; запит «${g[0] && g[0].q}» за ${g[0] ? g[0].t - t0 : '—'} мс (без паузи 0,5 с); першим «${rows[0]}»; карта у Львові (${mc})`,
+    hp.v === 'Львів Довженка' && h.v === 'Львів Довженка 6' && !h.on && g.length >= 1 && g[0].q === 'Довженка 6, Львів' && g[0].t - t0 < 450 && /Довженка 6 \| Львів/.test(rows[0] || '') && h.map && Math.abs(mc[0] - 49.84) < 0.1, JSON.stringify({ hp, h, g, rows, mc }));
+  await shot(page, '85-search-mic-result');
+  const lg = await app(page, () => window.__app.core.getLog().map(l => l.msg).filter(m => /пошук голосом/.test(m)).pop() || '');
+  ok(`51.6 у журналі: «${lg}»`, /пошук голосом: «Львів Довженка шість» → «Львів Довженка 6»/.test(lg), lg);
+  // г) розбір сказаного: числа словами (українською й російською), «шість а», «дріб», «будинок», «номер»
+  const sp = await app(page, () => { const f = window.__app.search.sayToQuery; return ['Довженка двадцять шість а', 'вулиця Шевченка будинок номер сто двадцять п\'ять', 'Київ, Хрещатик двадцять два', 'улица Городоцкая дом двести', 'Сихівська шість дріб два', 'Довженка шесть'].map(s => f(s)); });
+  ok(`51.7 розбір сказаного: ${sp.map(x => '«' + x + '»').join(', ')}`, sp.join('|') === 'Довженка 26а|вулиця Шевченка 125|Київ, Хрещатик 22|улица Городоцкая 200|Сихівська 6/2|Довженка 6', JSON.stringify(sp));
+  // ґ) «не почув», водій сам зупинив
+  await page.click('#search [data-sr="clr"]'); await sleep(150); await page.click('#search [data-sr="mic"]'); await sleep(150);
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(300); h = await head();
+  ok(`51.8 тиша («nomatch») — «${h.msg}», поле порожнє`, /Не почув адреси/.test(h.msg) && h.v === '' && !h.on, JSON.stringify(h));
+  const c1 = (await calls()).length;
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await page.click('#search [data-sr="mic"]'); await sleep(300); h = await head();
+  ok(`51.9 водій сам зупинив (другий дотик) — розпізнавач зупинено, без повідомлення «не почув»`, (await calls()).slice(c1).includes('stopListen') && !h.on && !/Не почув/.test(h.msg), JSON.stringify({ h, cl: (await calls()).slice(c1) }));
+  // д) немає дозволу — «Дозволити» відкриває налаштування програми; немає мережі — «Завантажити мову» (Android 13+)
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'denied' }); await sleep(300); h = await head();
+  await page.click('#search [data-sr="micperm"]').catch(() => {}); await sleep(150);
+  ok(`51.10 немає дозволу на мікрофон — «${h.msg}»; кнопка відкриває налаштування програми; мікрофон лишається`, /Немає дозволу на мікрофон/.test(h.msg) && /Дозволити/.test(h.msg) && (await calls()).includes('openAppSettings') && h.mic, JSON.stringify(h));
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'network' }); await sleep(300); h = await head();
+  await page.click('#search [data-sr="miclang"]').catch(() => {}); await sleep(150);
+  ok(`51.11 немає мережі (Android 14) — «${h.msg.slice(0, 70)}…»; «Завантажити мову» — оболонці передано мову`, /Розпізнаванню голосу потрібен інтернет/.test(h.msg) && /Завантажити мову/.test(h.msg) && (await calls()).includes('micLangDownload:uk-UA') && h.mic, JSON.stringify(h));
+  await app(page, () => { window.ReisNative.micInfo = () => JSON.stringify({ sdk: 31, feed: true, inputs: [] }); });
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'network' }); await sleep(300); h = await head();
+  ok(`51.12 немає мережі на Android 12 — завантаження мови немає, лише «${h.msg}»`, /наберіть адресу/.test(h.msg) && !/Завантажити мову/.test(h.msg), JSON.stringify(h));
+  // е) чат слухав першим — спершу його зупиняємо (слухач у програмі один)
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  await app(page, async () => { const m = await import('./js/ui_base.js'); m.openPanel('chat'); await new Promise(r => setTimeout(r, 250)); });
+  await page.click('#panelBody [data-act="voice"]'); await sleep(200);
+  const c2 = (await calls()).length;
+  await page.click('#panelOk').catch(() => {}); await sleep(200);
+  await page.click('#srBar span'); await sleep(250); await page.click('#search [data-sr="mic"]'); await sleep(500);
+  const cl2 = (await calls()).slice(c2);
+  ok(`51.13 чат слухав — пошук спершу зупиняє його, потім слухає сам: ${cl2.join(', ')}`, cl2.indexOf('stopListen') >= 0 && cl2.lastIndexOf('listen:uk-UA') > cl2.indexOf('stopListen'), JSON.stringify(cl2));
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(200);
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  // є) мікрофон на плашці — одне касання: пошук відкрився й одразу слухає; клавіатура — за кнопкою
+  const c3 = (await calls()).length;
+  await page.click('#srBar .sb-mic'); await sleep(350); h = await head();
+  ok(`51.14 мікрофон на плашці — пошук відкрито й одразу слухаю (${(await calls()).slice(c3).join(', ')}); клавіатура не вискакує (фокус не в полі), є кнопка «Клавіатура»`, h.open && h.on && (await calls()).slice(c3).includes('listen:uk-UA') && h.focus !== 'srIn' && h.kb, JSON.stringify(h));
+  await page.click('#search [data-sr="kb"]'); await sleep(250); h = await head();
+  ok(`51.15 «Клавіатура» — слухати перестали, курсор у полі, кнопки «Клавіатура» більше немає`, h.focus === 'srIn' && !h.on && !h.kb && !/Не почув/.test(h.msg), JSON.stringify(h));
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  // ж) у рейсі лупа відкриває пошук із мікрофоном
+  const n = coords.length, trip = { id: 't-51', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip); await sleep(600);
+  await emitN('loc', { prov: 'gps', lat: coords[6][0], lon: coords[6][1], acc: 5, spd: 12, brg: 270, t: Date.now() }); await sleep(2300);
+  const c4 = (await calls()).length;
+  await page.click('#bSearch'); await sleep(350); h = await head();
+  ok(`51.16 у рейсі лупа — пошук і одразу слухаю (${(await calls()).slice(c4).join(', ')}); клавіатура — за кнопкою`, h.open && h.on && (await calls()).slice(c4).includes('listen:uk-UA') && h.focus !== 'srIn' && h.kb, JSON.stringify(h));
+  await shot(page, '85-search-mic-trip');
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(200);
+  await app(page, () => { window.__app.search.closeSearch(); window.__app.guide.stopTrip(); }); await sleep(300);
+  // з) інша помилка розпізнавача — повідомлення, і кнопку мікрофона ховаємо до перезапуску
+  await page.click('#srBar span'); await sleep(250); await page.click('#search [data-sr="mic"]'); await sleep(150);
+  await emitN('stt', { state: 'error', code: 'err5' }); await sleep(300); h = await head();
+  await app(page, () => window.__app.search.closeSearch()); await sleep(150); await page.click('#srBar span'); await sleep(250); const h3 = await head();
+  ok(`51.17 інша помилка («err5») — «${h.msg.slice(0, 60)}…», мікрофон сховано до перезапуску (і в новому пошуку його немає)`, /Мікрофон не спрацював \(err5\)/.test(h.msg) && !h.mic && !h3.mic, JSON.stringify({ h, h3 }));
+  ok('прохід 51а без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // и) браузер без розпізнавання — кнопок мікрофона немає ніде
+  { const { page, ctx, errors } = await newPage(false, { viewport: { width: 393, height: 800 }, before: pg => pg.addInitScript(() => { try { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; } catch (_) {} window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; }) });
+    await sleep(500);
+    const nb = await app(page, () => !!document.querySelector('#srBar .sb-mic'));
+    await page.click('#srBar'); await sleep(300);
+    const nm = await app(page, () => { const m = document.querySelector('#search .sr-mic'); return !!m && !m.hidden; });
+    ok(`51.18 браузер без розпізнавання голосу — мікрофона немає ні на плашці, ні в пошуку`, !nb && !nm, JSON.stringify({ nb, nm }));
+    ok('прохід 51б без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+} catch (e) { ok('прохід 51 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
