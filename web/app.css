@@ -48,23 +48,26 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 #attr{position:absolute;right:8px;bottom:calc(var(--bh,150px) + 4px);font-size:var(--fs-xxs);line-height:18px;min-width:18px;text-align:center;color:var(--ink-2);background:color-mix(in srgb,var(--panel) 72%,transparent);padding:0 4px;border-radius:9px;white-space:nowrap;opacity:.65;z-index:3;cursor:pointer}
 #attr.open{opacity:1;font-size:var(--fs-xxs);padding:2px 8px}
 
-/* ---- верх: маневр і шторка ---- */
+/* ---- верх: маневр і шторка ----
+   (п. 21) Остаточні значення в базі: компактна плашка (1.0.18: картка маневру ~62 px замість ~84) і більший рядок подій (1.1.26).
+   Тло й тінь — у «прозорих плашках» нижче; вулиця (п. 14) — у рядку .man-text під компактною плашкою. */
 #top{position:absolute;left:10px;right:10px;top:calc(var(--st) + 8px);display:flex;flex-direction:column;z-index:5}
-.man{display:flex;align-items:center;gap:12px;background:var(--man);color:var(--man-ink);border-radius:var(--rad-l) var(--rad-l) 0 0;padding:10px 14px 10px 10px;box-shadow:var(--shadow);min-height:84px}
-.man-ico{flex:none;width:64px;height:64px;border-radius:var(--rad-m);background:#232a31;display:grid;place-items:center}
-.man-ico svg{width:46px;height:46px}
-.man-main{flex:1;min-width:0}
-.man-dist{font:800 44px/1 var(--f-num);color:var(--amber);letter-spacing:.01em}
+.man{position:relative;display:flex;align-items:center;gap:10px;color:var(--man-ink);border-radius:var(--rad-l) var(--rad-l) 0 0;padding:6px 10px 6px 6px;min-height:0}
+.man-ico{flex:none;width:50px;height:50px;border-radius:var(--rad-s);display:grid;place-items:center}
+.man-ico svg{width:36px;height:36px}
+.man-main{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
+.man-dist{font:800 32px/1 var(--f-num);color:var(--amber);letter-spacing:.01em;flex:none}
 .man-text{font-size:var(--fs-base);line-height:1.25;color:#fff;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.man-then{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--man-2);font-size:var(--fs-xxs);border-left:1px solid #2b333b;padding-left:10px}
-.man-then svg{width:26px;height:26px}
-.man.info .man-dist{font-size:24px;color:#fff}
+.man-then{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--man-2);font-size:10px;border-left:1px solid #2b333b;padding-left:8px}
+.man-then svg{width:22px;height:22px}
+.man.info .man-dist{font-size:20px;color:#fff}
 .man.off{background:#5a1d1f}
-.strip{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:6px 12px;border-radius:0 0 var(--rad-l) var(--rad-l);background:var(--panel);color:var(--ink-2);box-shadow:var(--shadow);text-align:left;font-size:var(--fs-s);transition:background .25s}
+.strip{display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:7px 12px;border-radius:0 0 var(--rad-l) var(--rad-l);background:var(--panel);color:var(--ink-2);text-align:left;font-size:var(--fs-l);transition:background .25s}
 .strip.alone{border-radius:var(--rad-m)}
-.strip-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--line)}
-.strip-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.strip-counts{flex:none;display:flex;gap:6px;font:700 var(--fs-m)/1 var(--f-num)}
+.strip-dot{flex:none;width:11px;height:11px;border-radius:50%;background:var(--line)}
+/* довге повідомлення («Повітряна тривога: Харківська область») в один рядок не влазить — переносимо на другий, а не обрізаємо (1.1.26) */
+.strip-text{flex:1;min-width:0;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.16;overflow:hidden;text-overflow:clip}
+.strip-counts{flex:none;display:flex;gap:6px;font:700 var(--fs-base)/1 var(--f-num)}
 .strip-counts i{font-style:normal;display:inline-flex;align-items:center;gap:3px}
 .strip-counts i::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
 .strip[data-level="none"] .c-red{color:var(--red)} .strip[data-level="none"] .c-yellow{color:#c99700} .strip[data-level="none"] .c-green{color:var(--green)}
@@ -83,18 +86,24 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 .rb.on{background:var(--ink);color:var(--panel)}
 .rb.off{color:var(--ink-2)}
 .rb.rec.on{background:var(--red);color:#fff}
-#zoom{position:absolute;right:10px;bottom:calc(var(--bh,150px) + 14px);display:flex;flex-direction:column;gap:9px;z-index:4}
+#zoom{position:absolute;right:10px;bottom:calc(var(--bh,150px) + 30px);display:flex;flex-direction:column;gap:9px;z-index:4}
 #zoom .rb{font-size:26px}
 #bCenter.need{background:var(--amber);color:var(--amber-ink)}
 
-/* ---- швидкість ---- */
-#speed{position:absolute;left:10px;bottom:calc(var(--bh,150px) + 14px);width:104px;height:104px;border-radius:50%;background:var(--panel);box-shadow:var(--shadow);border:5px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:4}
-#speed b{font:800 46px/.9 var(--f-num);font-variant-numeric:tabular-nums}
-#speed span{font-size:11px;color:var(--ink-2)}
-#speed.over{border-color:var(--red)} #speed.over b{color:var(--red)}
+/* ---- швидкість ----
+   (п. 21) Круг швидкості, знак обмеження, кружечок GPS, камера й вибір швидкості — тут, остаточними значеннями (раніше їх
+   переписували в 1.1.4, 1.1.22, 1.1.24, 1.1.26 — до 15 правил #speed). Тло й тінь — у «прозорих плашках» нижче; телефон набік,
+   широкий планшет і сітка 1.1.28 — у своїх @media нижче. Круг 110 px (1.1.26: на 20 % більший за 92), стоїть над рівною лівою
+   частиною нижньої плашки (--bl — її висота зліва; рахує ui.js: якщо над плашкою кнопки «без GPS» чи «Нова версія» — круг над ними).
+   Знак обмеження й кружечок GPS — ліворуч від круга, притиснуті до краю (1.1.24): праворуч нічого не стирчить. */
+#speed{position:absolute;left:34px;bottom:calc(var(--bl,var(--bh,150px)) + 24px);width:110px;height:110px;border-radius:50%;border:6px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:4;cursor:pointer}
+#speed b{font:800 48px/.9 var(--f-num);font-variant-numeric:tabular-nums}
+#speed span{font-size:var(--fs-xs);color:var(--ink-2)}
+/* червоний — перевищення понад 20 км/год (штраф за КУпАП ст. 122); без GPS — червоно-помаранчевий (1.1.4) */
+#speed.over{border-color:var(--red);border-width:7px;box-shadow:0 0 0 3px rgba(229,72,77,.25),var(--shadow)} #speed.over b{color:var(--red)}
 #speed.est{border-style:dashed;border-color:var(--amber)}
-#speed.wide b{font-size:36px}
-#cam{position:absolute;left:124px;bottom:calc(var(--bh,150px) + 26px);background:var(--panel);box-shadow:var(--shadow);border-radius:var(--rad-m);padding:6px 10px 6px 6px;display:flex;align-items:center;gap:8px;z-index:4;font:700 20px/1 var(--f-num)}
+#speed.wide b{font-size:37px} #speed.d3 b{font-size:42px} #speed.d4 b{font-size:32px}
+#cam{position:absolute;left:156px;bottom:calc(var(--bl,var(--bh,150px)) + 38px);border-radius:var(--rad-m);padding:6px 10px 6px 6px;display:flex;align-items:center;gap:8px;z-index:4;font:700 20px/1 var(--f-num)}
 #cam .sign{width:38px;height:38px;border-radius:50%;border:5px solid var(--red);display:grid;place-items:center;background:#fff;color:#111;font-size:var(--fs-l)}
 #cam small{display:block;font:400 11px/1.1 var(--f-ui);color:var(--ink-2)}
 
@@ -111,10 +120,10 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 #tbShape{position:absolute;inset:0;width:100%;height:100%;z-index:-1;overflow:visible;pointer-events:none}
 .tb-fill{fill:var(--panel)} .tb-edge{fill:none;stroke:none}
 /* ліворуч, урівень із кнопками: час прибуття, під ним — скільки лишилось (кожне окремим коротким рядком: місце вузьке й невисоке) */
-.tb-main{align-self:end;min-width:0;height:calc(67px + var(--sb));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:5px 3px calc(var(--sb) + 4px);text-align:center}
-.tb-main b{font:800 21px/1 var(--f-num);font-variant-numeric:tabular-nums}
+.tb-main{align-self:end;min-width:0;height:calc(86px + var(--sb));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 3px calc(var(--sb) + 5px);text-align:center}
+.tb-main b{font:800 28px/1 var(--f-num);font-variant-numeric:tabular-nums}
 #remain{display:flex;flex-direction:column;align-items:center;gap:0;max-width:100%}
-#remain span{display:block;max-width:100%;font:700 13.5px/1.12 var(--f-num);color:var(--ink);letter-spacing:.01em;white-space:nowrap}
+#remain span{display:block;max-width:100%;font:700 var(--fs-l)/1.12 var(--f-num);color:var(--ink);letter-spacing:.01em;white-space:nowrap}
 #remain i{display:none}                    /* роздільник « · » лишається в тексті (для озвучення й перевірок), на екрані його не видно */
 #remain:empty{display:none}
 /* кнопки «без GPS» — одразу над кнопками плашки, лівіше виступу зі стрілкою */
@@ -300,9 +309,8 @@ body[data-theme="night"]{
 }
 .man,.strip,.rb,#speed,#cam,#bottom,.chip,.nudge button{-webkit-backdrop-filter:none;backdrop-filter:none}
 #panel,.toast,#pick{-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
-.man{background:rgba(var(--man-rgb),var(--gm));box-shadow:none}
+.man{background:rgba(var(--man-rgb),var(--gm))}
 .man-ico{background:rgba(255,255,255,.10)}
-.strip{box-shadow:none}
 .strip[data-level="none"]{background:rgba(var(--glass-rgb),var(--ga));border:1px solid var(--edge);border-top:0}
 .strip.alone[data-level="none"]{border-top:1px solid var(--edge)}
 .strip[data-level="red"]{background:rgba(229,72,77,var(--gc))}
@@ -364,11 +372,9 @@ body[data-theme="night"]{
 .ly-box svg{width:20px;height:20px}
 #pick .btn.sm svg{width:20px;height:20px}
 /* ---- «На маршрут» і швидкість від водія ---- */
-.man{position:relative}
-.man-snap{flex:none;display:flex;align-items:center;gap:6px;min-height:52px;padding:0 14px;border:0;border-radius:var(--rad-m);background:var(--amber);color:#1b1300;font:600 var(--fs-l) var(--f-ui)}
+.man-snap{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:0;border-radius:var(--rad-m);background:var(--amber);color:#1b1300;font:600 var(--fs-base) var(--f-ui)}
 .man-snap svg{width:22px;height:22px}
-#speed{cursor:pointer}
-#spdPop{position:absolute;left:14px;bottom:calc(var(--bh,150px) + 130px);z-index:6;width:min(280px,calc(100vw - 28px));padding:10px;border-radius:var(--rad-l);
+#spdPop{position:absolute;left:14px;bottom:calc(var(--bl,var(--bh,150px)) + 150px);z-index:6;width:min(280px,calc(100vw - 28px));padding:10px;border-radius:var(--rad-l);
   background:rgba(var(--glass-rgb),var(--gs));border:1px solid var(--edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .spd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .spd-grid button{min-height:var(--h-btn);border:0;border-radius:var(--rad-s);background:rgba(var(--glass2-rgb),.7);color:var(--ink);font:800 var(--fs-xl) var(--f-num)}
@@ -379,7 +385,6 @@ body[data-theme="night"]{
   #top{right:auto;width:46%}
   #panel{left:auto;width:46%;top:calc(var(--st) + 6px);border-radius:var(--rad-l) 0 0 0}
   #bottom{left:auto;width:46%}
-  #speed{bottom:14px}#cam{bottom:26px}#zoom{right:calc(46% + 10px);bottom:14px}#rail{right:calc(46% + 10px);top:calc(var(--st) + 10px)}
   #attr{bottom:4px;right:calc(46% + 8px)}
   #panel{bottom:calc(var(--bh,150px) - 14px)}   /* панель закінчується над нижньою плашкою — кнопки внизу форми не ховаються під неї */
 }
@@ -561,24 +566,12 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
   .lab-top{border-bottom:0;border-right:1px solid var(--line)}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-/* компактна верхня плашка (1.0.18): картка маневру ~62 px замість ~84, шторка 30 замість 38; порожня шторка під карткою ховається */
-.man{min-height:0;padding:6px 10px 6px 6px;gap:10px}
-.man-ico{width:50px;height:50px;border-radius:var(--rad-s)}
-.man-ico svg{width:36px;height:36px}
-.man-main{display:flex;align-items:center;gap:10px}
-.man-dist{font-size:32px;flex:none}
+/* компактна верхня плашка (1.0.18) — тепер у базі вгорі (п. 21); тут — вулиця (п. 14), «інфо» й порожня шторка */
 .man-text{font-size:var(--fs-xl);font-weight:600;line-height:1.2;margin-top:0;flex:1;min-width:0}   /* (п. 14) вулиця — крупніше й жирніше (було 15 px звичайним) */
 .man.info .man-main{display:block}
-.man.info .man-dist{font-size:20px}
 .man.info .man-text{font-size:var(--fs-s);margin-top:2px}
-.man-then{padding-left:8px;font-size:10px}
-.man-then svg{width:22px;height:22px}
-.man-snap{min-height:44px;padding:0 12px;font-size:var(--fs-base)}
-.strip{min-height:30px;padding:4px 12px;font-size:var(--fs-xs);gap:7px}
-.strip-counts{font-size:var(--fs-xs)}
-.strip-dot{width:8px;height:8px}
 #top.nostrip .man{border-radius:var(--rad-m)}
-.strip.alone.calm{width:auto;max-width:100%;align-self:flex-start;min-height:28px;padding:3px 12px;font-size:var(--fs-xs)}
+.strip.alone.calm{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
 .ev.dim{opacity:.7}
 .ev .meta .ev-d{font-weight:700;color:var(--ink)}
 .evm.far{opacity:.7}
@@ -620,12 +613,10 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
   .q-grid{grid-template-columns:repeat(3,1fr);gap:6px}
   .q-tile{min-height:72px} .q-l{font-size:var(--fs-xs)} .q-s{font-size:var(--fs-xxs)}
 }
-/* адаптивність (1.0.19): «Моє місце» не налазить на ⓘ; рядок втрати GPS — достатньо високий для пальця */
-#zoom{bottom:calc(var(--bh,150px) + 30px)}
+/* адаптивність (1.0.19): «Моє місце» не налазить на ⓘ (відступ — у #zoom угорі); рядок втрати GPS — достатньо високий для пальця */
 @media (orientation:landscape) and (max-height:520px){
   #rail{right:10px;top:calc(var(--st) + 10px)}
-  #zoom{bottom:30px}
-  #spdPop{bottom:126px;max-height:calc(100% - var(--st) - 136px);overflow:auto}
+  #spdPop{overflow:auto}
 }
 /* меню точки: не залазить на кнопку швидких налаштувань; на коротких екранах опускається на спідометр (він під ним на час вибору) */
 #pick{max-height:calc(100% - var(--st) - var(--th,140px) - var(--bh,150px) - 208px);overflow:auto}
@@ -893,11 +884,10 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 @media (orientation:landscape) and (max-height:520px){ #repSheet{left:auto;width:calc(46% - 16px)} .rep-ic{width:64px;height:64px} .rep-ic svg{width:44px;height:44px} }
 .vp-scope{font-weight:700;font-size:var(--fs-s);color:var(--ink-2);margin:0 2px 10px;letter-spacing:.01em}
 .vp-empty{color:var(--ink-2);line-height:1.4}
-/* спідометр (1.1.4): червоний — перевищення понад 20 км/год (штраф за КУпАП ст. 122); без GPS — червоно-помаранчевий; знак 50 у населеному пункті */
-#speed{position:absolute}
-#speed.over{border-color:var(--red);border-width:6px;box-shadow:0 0 0 3px rgba(229,72,77,.25),var(--shadow)}
+/* спідометр (1.1.4): знак 50 у населеному пункті; перевищення без GPS — червоно-помаранчевий (сам круг — у розділі «швидкість») */
 #speed.over.est{border-style:dashed;border-color:var(--red) var(--amber) var(--red) var(--amber)}
-#spdLim{text-shadow:none;position:absolute;top:-8px;right:-8px;width:34px;height:34px;border-radius:50%;background:#fff;border:4px solid var(--red);color:#111;font:800 var(--fs-s)/26px var(--f-num);text-align:center;font-style:normal}
+/* знак обмеження — завжди, коли воно діє (а не лише при перевищенні), як справжній знак; над кругом ліворуч (1.1.24) — цифр не закриває навіть «100» */
+#spdLim{text-shadow:none;position:absolute;top:-36px;right:auto;left:-29px;width:58px;height:58px;border-radius:50%;background:#fff;border:6px solid var(--red);color:#111;font:800 23px/46px var(--f-num);text-align:center;font-style:normal;box-shadow:0 2px 6px rgba(0,0,0,.28)}
 #spdLim[hidden]{display:none}
 /* «Події» на весь екран (1.1.4): лише події — без нижньої панелі й картки маневру; унизу «Назад» */
 #panel.full{top:calc(var(--st) + 4px);bottom:0;left:0;right:0;width:auto;z-index:20;border-radius:var(--rad-l) var(--rad-l) 0 0}
@@ -961,26 +951,13 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .vlog div{padding:2px 0;line-height:1.35}
 .vlog i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink)}
 /* ---- 1.1.7: нижня панель GPS · Події · Рейс · Місця · Мітки ---- */
-/* ---- 1.1.22: кружечок GPS — біля круга швидкості, праворуч унизу (як знак обмеження праворуч угорі) ---- */
-#spdGps{position:absolute;right:-30px;bottom:-8px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;padding:0;border:3px solid currentColor;background:var(--panel);
+/* ---- 1.1.22: кружечок GPS — біля круга швидкості (з 1.1.24 — ліворуч унизу, як знак обмеження ліворуч угорі) ---- */
+#spdGps{position:absolute;right:auto;left:-29px;bottom:-10px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;padding:0;border:3px solid currentColor;background:var(--panel);
   box-shadow:0 2px 6px rgba(0,0,0,.28);text-shadow:none;color:var(--ink-2)}
-#spdGps svg{width:22px;height:22px;filter:none}
+#spdGps svg{width:26px;height:26px;filter:none}
 #spdGps.g-ok{color:#2f9e62}
 #spdGps.g-bad{color:#fff;background:var(--red);border-color:var(--red)}
 #spdGps:active{transform:scale(.93)}
-#cam{left:152px}                                    /* попередження про камеру — правіше, щоб не лягало на кружечок GPS */
-/* (1.1.24) Знак обмеження й кружечок GPS — ЛІВОРУЧ від круга швидкості (ліворуч угорі й ліворуч унизу), притиснуті до краю екрана:
-   праворуч від круга нічого не стирчить — корисної карти зайнято менше. Сам круг трохи посунуто праворуч, щоб їм було місце.
-   Круг трохи менший (92 замість 104) і стоїть нижче: одразу над рівною лівою частиною нижньої плашки (--bl — її висота зліва;
-   рахує ui.js: якщо над плашкою стоять кнопки «без GPS» чи «Нова версія» — круг над ними). */
-#speed{left:28px;width:92px;height:92px;bottom:calc(var(--bl,var(--bh,150px)) + 14px)}
-#speed b{font-size:40px} #speed.wide b{font-size:31px} #speed.d3 b{font-size:35px} #speed.d4 b{font-size:27px}
-#spdGps{right:auto;left:-24px}
-#cam{left:128px;bottom:calc(var(--bl,var(--bh,150px)) + 22px)}
-#spdPop{bottom:calc(var(--bl,var(--bh,150px)) + 118px)}
-/* телефон набік (плашка — права колонка) і широкий планшет (плашка по центру): круг швидкості — у лівому нижньому куті екрана */
-@media (orientation:landscape) and (max-height:520px){ #speed{bottom:14px} #cam{bottom:22px} #spdPop{bottom:118px} }
-@media (min-width:1010px) and (min-height:521px){ #speed{bottom:calc(var(--sb) + 14px)} #cam{bottom:calc(var(--sb) + 22px)} #spdPop{bottom:calc(var(--sb) + 118px)} }
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
 #tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:var(--rad-s);transition:background .2s,color .2s}
 #tabs .tc svg{width:27px;height:27px}
@@ -1025,8 +1002,6 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 #aim .aim-bar.aim-low{top:auto;bottom:calc(var(--sb) + 8px)}
 .aim-bar .btn .aim-n{flex:none;display:grid;place-items:center;min-width:28px;height:28px;margin-left:4px;padding:0 6px;border-radius:14px;background:var(--amber-ink);color:var(--amber);font:800 var(--fs-l)/1 var(--f-num);font-style:normal}
 #aim .aim-bar .btn[data-aim="here"]{flex:1.5;white-space:nowrap}
-/* знак обмеження в населеному пункті — завжди, коли воно діє (а не лише при перевищенні): більший, як справжній знак */
-#spdLim{top:-30px;right:auto;left:-24px;width:48px;height:48px;border-width:5px;font:800 var(--fs-xl)/38px var(--f-num);box-shadow:0 2px 6px rgba(0,0,0,.28)}   /* над кругом, лівіше (1.1.24; раніше правіше) — цифр швидкості не закриває навіть «100» */
 #spdLim.pop{animation:limpop .6s ease-out}
 @keyframes limpop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}}
 
@@ -1162,12 +1137,9 @@ body.pts-on #pick{z-index:14}   /* картка точки — поверх пл
   #quick,#wherePop,#pick,#toasts{left:0;right:0;margin-inline:auto;width:min(640px,calc(100% - 20px))}
   #routePick,#repSheet,.aim-bar{left:0;right:0;margin-inline:auto;width:min(720px,calc(100% - 16px))}
 }
-/* широкий планшет: нижня плашка вужча за екран — круг швидкості опускаємо в кут; «Моє місце» (1.1.21) — не в самому куті,
-   а вище: під пальцем, не на ⓘ і не біля смуги жестів; над ним — повзунок нахилу */
-@media (min-width:1010px) and (min-height:521px){
-  #speed{bottom:calc(var(--sb) + 14px)} #cam{bottom:calc(var(--sb) + 26px)} #zoom{bottom:calc(var(--sb) + 96px)} #attr{bottom:calc(var(--sb) + 4px)}
-  #spdPop{bottom:calc(var(--sb) + 130px)}
-}
+/* широкий планшет: нижня плашка вужча за екран — круг швидкості, камера й «Моє місце» — у кутах (їхні місця — в @media 1.1.26 і 1.1.28
+   нижче); підпис карти — над смугою жестів */
+@media (min-width:1010px) and (min-height:521px){ #attr{bottom:calc(var(--sb) + 4px)} }
 
 /* ---- 1.1.19: тип карти — кнопка справа вгорі, під швидкими налаштуваннями; з 1.1.20 — один дотик: схема ↔ супутник ---- */
 /* 1.1.22: не кругла мініатюра, а перемикач із двох значків — складена карта (схема) і супутник над Землею; увімкнений підсвічено */
@@ -1192,8 +1164,9 @@ body[data-theme="night"].mapsat .maplibregl-canvas{filter:brightness(.8) saturat
 #tilt:not(.drag) .tl-thumb{transition:bottom .18s ease-out,transform .12s,color .12s}
 #tilt.flat .tl-dn,#tilt.max .tl-up{opacity:.28}      /* на краю: далі нікуди */
 /* вузький екран і телефон набік (плашка — права колонка): виступи й «Рейс» вужчі, щоб кнопкам лишилось місце */
-@media (max-width:340px){ #tabbar{--s:42px;--r:60px} #tripbar{--s2:42px} .tb-main b{font-size:20px} #remain span{font-size:var(--fs-xs)} #tabs .badge{left:auto;right:0} }
-@media (orientation:landscape) and (max-height:520px){ #tabbar{--s:42px;--r:60px;--up:34px} #tripbar{--s2:42px;--up2:34px} .tb-main b{font-size:20px} #remain span{font-size:var(--fs-xs)} #tabs .badge{left:auto;right:0} }
+/* (п. 21) виступи, «Рейс» і шрифти плашки на вузькому екрані й набік — у @media 1.1.26 і 1.1.28 нижче; тут лишилось лише це */
+@media (max-width:340px){ #tabs .badge{left:auto;right:0} }
+@media (orientation:landscape) and (max-height:520px){ #tabs .badge{left:auto;right:0} }
 
 /* ---- 1.1.22: «Мітки» — позначки попереду на маршруті (список у вікні) ---- */
 .rep-near{margin:2px 0 10px}
@@ -1411,9 +1384,6 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
    «Рейс» і далі рівно посередині: місце під час = одна кнопка + виступ (ті самі формули, інші числа). */
 #tabbar{--s:58px;--r:78px;--up:50px}
 #tripbar{--s2:58px;--up2:50px}
-.tb-main{height:calc(86px + var(--sb));gap:2px;padding:6px 3px calc(var(--sb) + 5px)}
-.tb-main b{font-size:28px}
-#remain span{font-size:var(--fs-l);line-height:1.12}
 #tabs{padding:10px 0 calc(var(--sb) + 8px)}
 #tabs button{height:68px;font-size:var(--fs-s);gap:3px;font-weight:600;color:var(--ink)}   /* (п. 14) підписи вкладок — жирніше й темніше */
 #tabs button svg{width:30px;height:30px}
@@ -1434,23 +1404,9 @@ body.jv-on :is(#top,#bottom,#speed,#cam,#spdPop,#rail,#zoom,#bCenter,#toasts .to
 .tl-end.tl-up{top:1px} .tl-end.tl-dn{bottom:1px}
 #tilt.flat .tl-dn,#tilt.max .tl-up{opacity:.2}
 #tilt.drag .tl-thumb{transform:scale(1.2);color:var(--amber)}
-/* Круг швидкості: 110 замість 92 (на 20 % більший), цифри, знак обмеження й кружечок GPS — так само; стоїть вище над плашкою */
-#speed{left:34px;width:110px;height:110px;border-width:6px;bottom:calc(var(--bl,var(--bh,150px)) + 24px)}
-#speed b{font-size:48px} #speed.wide b{font-size:37px} #speed.d3 b{font-size:42px} #speed.d4 b{font-size:32px}
-#speed span{font-size:var(--fs-xs)}
-#speed.over{border-width:7px}
-#spdLim{top:-36px;left:-29px;width:58px;height:58px;border-width:6px;font:800 23px/46px var(--f-num)}
-#spdGps{left:-29px;bottom:-10px;width:52px;height:52px} #spdGps svg{width:26px;height:26px}
-#cam{left:156px;bottom:calc(var(--bl,var(--bh,150px)) + 38px)}
-#spdPop{bottom:calc(var(--bl,var(--bh,150px)) + 150px)}
-/* Рядок подій під маневром: більший шрифт і щільніше тло — читається на ходу й на супутниковій карті */
-.strip{min-height:42px;padding:7px 12px;font-size:var(--fs-l);gap:9px}
-/* довге повідомлення (наприклад «Повітряна тривога: Харківська область») більшим шрифтом в один рядок не влазить — переносимо на другий, а не обрізаємо */
-.strip-text{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.16;overflow:hidden;text-overflow:clip}
-.strip-counts{font-size:var(--fs-base)}
-.strip-dot{width:11px;height:11px}
+/* Круг швидкості (110 замість 92), знак обмеження, кружечок GPS, камера й вибір швидкості — у розділі «швидкість» угорі (п. 21) */
+/* Рядок подій під маневром: більший шрифт (розмір — у базі вгорі, п. 21) і щільніше тло — читається на ходу й на супутниковій карті */
 .strip[data-level="none"]{color:var(--ink)}
-.strip.alone.calm{min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
 .strip[data-level="red"]{background:rgba(229,72,77,max(var(--gc),.9))}
 .strip[data-level="yellow"]{background:rgba(246,189,22,max(var(--gc),.9))}
 .strip[data-level="green"]{background:rgba(47,158,98,max(var(--gc),.9))}

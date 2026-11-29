@@ -7792,9 +7792,11 @@ if (run('56')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
 // (п. 21) Правка вигляду без зміни поведінки (шкала розмірів і кольорів): ті самі екрани в тих самих станах на трьох розмірах —
 // знімок <екран>-<стан>.png і обчислені стилі кожного видимого елемента <екран>-<стан>.css.json. Час на сторінці стоїть
 // (setFixedTime), анімації й переходи вимкнено, повідомлення прибрано (крім стану «без GPS») — щоб два прогони збігались до пікселя.
-// Порівняти теки «до» й «після»: python3 tools/look_diff.py <до> <після> [<звіт>] (Pillow, numpy).
-if (process.env.LOOK && run('look')) for (const sc of [{ n: 'x393', w: 393, h: 800, title: 'телефон 393×800' }, { n: 'S10', w: 360, h: 670, title: 'S10 360×670' }, { n: 'tab', w: 1000, h: 540, dpr: 1, title: 'планшет набік 1000×540' }]
-  .filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+// Порівняти теки «до» й «після»: python3 tools/look_diff.py <до> <після> [<звіт>] [<до-2>] (Pillow, numpy).
+// Ще два екрани — лише коли названі в SCR (land, wide): телефон набік і широкий планшет мають свої правила розкладки.
+if (process.env.LOOK && run('look')) for (const sc of [{ n: 'x393', w: 393, h: 800, title: 'телефон 393×800' }, { n: 'S10', w: 360, h: 670, title: 'S10 360×670' }, { n: 'tab', w: 1000, h: 540, dpr: 1, title: 'планшет набік 1000×540' },
+  { n: 'land', w: 670, h: 360, extra: 1, title: 'телефон набік 670×360' }, { n: 'wide', w: 1272, h: 702, dpr: 1, extra: 1, title: 'широкий планшет 1272×702' }]
+  .filter(x => process.env.SCR ? process.env.SCR.split(',').includes(x.n) : !x.extra)) try {
   const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr, googleDefault: true, before: pg => pg.clock.setFixedTime(new Date('2026-11-29T10:00:00+02:00')) });
   await page.addStyleTag({ content: '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important}' });
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
