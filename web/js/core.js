@@ -1,6 +1,6 @@
 // Ядро: шина подій, журнал, налаштування, сховище, геометрія, форматування.
 import { UA_RINGS } from './ua_border.js';
-export const VERSION = { web: 68, name: '1.1.41' };
+export const VERSION = { web: 69, name: '1.1.42' };
 
 /* ---------- шина подій ---------- */
 const handlers = {};
@@ -15,10 +15,24 @@ export const bus = {
   }
 };
 
+/* (1.1.40) Ключі й коди — окремо від налаштувань (localStorage «reis.keys»): не потрапляють у файл перенесення даних,
+   у журнал і в загальний обʼєкт налаштувань. Читаються й пишуться так само — S.apiKey, S.alertsToken, S.repKey. */
+export const SECRET_KEYS = ['apiKey', 'alertsToken', 'repKey'];
+const SEC_LS = 'reis.keys';
+let secrets = {};
+try { const v = JSON.parse(localStorage.getItem(SEC_LS) || '{}'); if (v && typeof v === 'object') secrets = v; } catch (_) {}
+const saveSecrets = () => { try { localStorage.setItem(SEC_LS, JSON.stringify(secrets)); } catch (_) {} };
+
 /* ---------- журнал діагностики ---------- */
 const LOG = [];
+// (1.1.40) У журнал (екран «Діагностика», «Скопіювати журнал») ключі й коди не потрапляють: ні те, що записано в налаштуваннях,
+// ні схоже на ключ Claude чи токен в адресі.
+function redact(s) {
+  for (const k of SECRET_KEYS) { const v = String(secrets[k] || '').trim(); if (v.length >= 6 && s.includes(v)) s = s.split(v).join('•••'); }
+  return s.replace(/sk-ant-[A-Za-z0-9_-]{6,}/g, 'sk-ant-•••').replace(/([?&](?:token|key|api_key)=)[^&\s"']+/gi, '$1•••');
+}
 export function log(level, msg) {
-  const line = { t: Date.now(), level, msg: String(msg) };
+  const line = { t: Date.now(), level, msg: redact(String(msg)) };
   LOG.push(line); if (LOG.length > 400) LOG.shift();
   if (level === 'err') console.error(line.msg);
   const a = handlers.log; if (a) for (const fn of a.slice()) { try { fn(line); } catch (_) {} }
@@ -40,7 +54,7 @@ const DEFAULTS = {
   mapMode: 'auto', offlineWifi: true, mapStops: true, mapStopTypes: { ...BASE_STOPS },
   truck: { height: 4.0, width: 2.55, length: 16.5, weight: 20, axle: 11.5, hazmat: false, vmax: 90 }, truckV: 1,
   stopKm: 30, aheadH: 3, nearKm: 100, vehicle: 'truck', routeMode: 'free', routeModeV: 2, keepChosen: true, offMode: 'auto', accUse: 'auto', ttsRate: 1, ttsVoice: 'system', mic: 'auto', hgvBan: 'ask', repShare: true, repTopic: '', glass: 'high', roughMapV: 2, routeCats: true, heatExempt: false, mapEvents: false, mapHazards: false, mapVerified: false, layersDefV: 1, passed: 'hide', rough: true, roughMap: false,
-  apiKey: '', model: 'claude-sonnet-5-5',
+  model: 'claude-sonnet-5-5',
   routeUrl: 'https://valhalla1.openstreetmap.de',
   styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
   // 1.1.19: тип карти — 'scheme' (звичайна: офлайн-файл або онлайн-схема) чи 'sat' (супутникові знімки, лише з інтернетом)
@@ -51,15 +65,26 @@ const DEFAULTS = {
   gyroAlt: false,
   // звідки брати супутникові знімки (у «Налаштування → Джерела» можна вписати іншу адресу, напр. з ключем ArcGIS)
   satUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  alertsToken: '',
   channels: [],            // [{name:'channel', region:'kharkiv'|'all', on:true}]
-  onboarded: false
+  onboarded: false,
+  // (1.1.40) «Лабораторія → Захист сторінки (CSP)»: вмикає js/csp.js до завантаження решти сторінки (діє після перезапуску)
+  csp: false,
+  // (1.1.40) «Безпечний шлях»: готувати «Мої проїзди» в телефоні — так; надсилати групі — лише після згоди на екрані «Безпечний шлях»
+  safePrep: true, safeSend: false, safeConsent: null, safeAsked: 0
 };
+/** (1.1.40) Значення налаштування за замовчуванням (для перенесення даних: що відоме й якого типу). */
+export const defaultOf = k => structuredClone(DEFAULTS[k]);
+export const settingKeys = () => Object.keys(DEFAULTS);
 export const TRUCK_MAX_T = 20;                       // найважча фура в парку — 20 т
 let settings = structuredClone(DEFAULTS);
 try {
   const raw = JSON.parse(localStorage.getItem('reis.settings') || '{}');
   settings = { ...settings, ...raw, truck: { ...DEFAULTS.truck, ...(raw.truck || {}) } };
+  // (1.1.40) ключ Claude і токен тривог, що лежали в загальних налаштуваннях, — переносимо в окреме сховище
+  if (SECRET_KEYS.some(k => k in raw)) {
+    for (const k of SECRET_KEYS) { if (raw[k] && !secrets[k]) secrets[k] = String(raw[k]); delete settings[k]; }
+    saveSecrets(); localStorage.setItem('reis.settings', JSON.stringify(settings));
+  }
   // 1.1.10: у нас фури не важчі за 20 т — збережені 40 т (старе значення за замовчуванням) стають 20 т
   settings.truck.weight = Math.min(+settings.truck.weight || TRUCK_MAX_T, TRUCK_MAX_T);
   if ((raw.truckV || 0) < 1 && raw.truck) { settings.truckV = 1; localStorage.setItem('reis.settings', JSON.stringify(settings)); }
@@ -75,7 +100,9 @@ try {
   }
 } catch (_) {}
 export const S = new Proxy(settings, {
+  get(o, k) { return SECRET_KEYS.includes(k) ? String(secrets[k] || '') : o[k]; },
   set(o, k, v) {
+    if (SECRET_KEYS.includes(k)) { secrets[k] = String(v == null ? '' : v); saveSecrets(); bus.emit('settings', k); return true; }
     o[k] = v;
     try { localStorage.setItem('reis.settings', JSON.stringify(o)); } catch (_) {}
     bus.emit('settings', k);
@@ -278,6 +305,10 @@ export const pad2 = n => String(n).padStart(2, '0');
 export const fmtClock = d => pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 export const fmtMS = sec => Math.floor(sec / 60) + ':' + pad2(Math.floor(sec % 60));
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// (1.1.40) випадкова частина — з crypto.getRandomValues (Math.random передбачуваний: за кількома id можна вгадати наступні)
+export function rand36(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); let s = ''; for (const x of b) s += (x % 36).toString(36); return s; }
+export const uid = () => Date.now().toString(36) + rand36(8);
+/** Ключ чи код на екрані: «••••7f2a» (останні 4 знаки) або порожньо. */
+export const maskKey = v => { v = String(v || '').trim(); return v ? '••••' + v.slice(-4) : ''; };
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
