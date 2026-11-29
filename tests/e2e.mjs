@@ -6135,6 +6135,12 @@ if (run('50')) try {
     const c0 = await chips();
     ok(`50.8а під плашкою пошуку — «Мабуть, сюди»: ${c0.t.join(' | ')} (п'ять рейсів о цій порі — першим; чотири ввечері — другим; два рейси — ще не пропонуємо)`, c0.shown && c0.below >= -2 && c0.t.length === 2 && c0.t[0] === A.label && c0.t[1] === B.label, JSON.stringify(c0));
     await shot(page, '82-sug-map');
+    // телефон набік: кнопки в лівій колонці, ніщо не накладається
+    await page.setViewportSize({ width: 670, height: 360 }); await sleep(700);
+    const cl = await chips(), lay = await page.evaluate(layoutCheck), fit = await app(page, () => { const el = document.getElementById('srSug'), t = document.getElementById('top').getBoundingClientRect(); return [...el.querySelectorAll('.sg')].every(x => { const r = x.getBoundingClientRect(); return r.left >= t.left - 1 && r.right <= t.right + 1; }); });
+    ok(`50.8а2 телефон набік (670×360): кнопки «Мабуть, сюди» в межах верхньої колонки, нічого не накладається`, cl.shown && fit && lay.length === 0, JSON.stringify({ cl, fit, lay }));
+    await shot(page, '82-sug-map-land');
+    await page.setViewportSize({ width: 393, height: 800 }); await sleep(500);
     const sg = await app(page, ([A, B]) => { const S = window.__app.search.ctx, m = new Date(); m.setHours(8, 15, 0, 0); const e = new Date(m); e.setHours(18, 10);
       const at = (h, d) => { const x = new Date(m); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.getTime(); };
       const save = window.__app.route.getTrips().slice(); window.__app.route.getTrips().length = 0;
