@@ -732,14 +732,14 @@ body[data-theme="night"] .vp-lv{color:#9fb6d0}
 #photoView .pv-x{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(var(--st) + 12px);width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;z-index:2}
 #photoView .pv-x svg{width:26px;height:26px}
 /* ---- вибір варіанта маршруту (1.1.1): карта з обома варіантами зверху, шторка внизу ---- */
-#routePick{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:9;padding:12px 12px 10px;border-radius:22px;
+#routePick{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:9;padding:12px 12px 10px;border-radius:var(--rad-l);
   background:rgba(var(--glass-rgb),var(--gs));border:1px solid var(--edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:qdown .18s ease-out}
-.rp-head{font-size:14px;color:var(--ink-2);margin:0 2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-head{font-size:var(--fs-s);color:var(--ink-2);margin:0 2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-head b{color:var(--ink);font-weight:600}
 .alts.rp-cards{grid-auto-flow:row;grid-template-columns:1fr 1fr;grid-auto-columns:auto;overflow:visible;padding:0;margin:0}
 .alts.rp-cards .alt:only-child{grid-column:1/-1}
 .rp-cards .alt{padding:10px 12px;min-height:104px}
-.rp-cards .alt b{font-size:21px;white-space:nowrap}
+.rp-cards .alt b{font-size:var(--fs-xxl);white-space:nowrap}
 .rp-btns{display:flex;gap:8px;margin-top:10px}
 .rp-btns .btn{min-height:50px;padding:0 12px;flex:1}
 .rp-btns .btn.pri{flex:1.6;gap:6px}
@@ -749,53 +749,53 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 @media (orientation:landscape) and (max-height:520px){
   #routePick{left:auto;width:calc(46% - 16px)}
 }
-@media (max-width:350px){ .rp-cards .alt b{font-size:18px} .rp-btns .btn{padding:0 8px;font-size:14px} }
+@media (max-width:350px){ .rp-cards .alt b{font-size:var(--fs-l)} .rp-btns .btn{padding:0 8px;font-size:var(--fs-s)} }
 .alts{grid-auto-flow:row;grid-template-columns:1fr 1fr;overflow:visible}
 /* плашка оновлення (1.1.1): зелена смуга над нижньою панеллю; під час завантаження — заповнюється */
 #updBar{display:flex;align-items:stretch;gap:6px;margin:0 10px 6px}
 #updBar[hidden]{display:none}
-#updGo{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:12px;background:var(--green);color:#fff;font-weight:700;font-size:15px;text-align:left;
+#updGo{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:var(--rad-s);background:var(--green);color:#fff;font-weight:700;font-size:var(--fs-m);text-align:left;
   text-shadow:none;background-image:linear-gradient(90deg,rgba(255,255,255,.28) var(--p,0%),transparent var(--p,0%))}
 #updBar:not(.busy) #updGo{background-image:none}
 #updGo svg{width:22px;height:22px;flex:none}
 #updGo span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2}
 /* (п. 17) «Немає доступу до місця · Дозволити» — постійна плашка над нижньою панеллю, поки доступу немає (замість «Шукаю GPS…») */
-#noLoc{display:flex;align-items:center;gap:10px;width:calc(100% - 20px);margin:0 10px 6px;min-height:48px;padding:6px 14px;border-radius:12px;background:var(--red);color:#fff;font-weight:700;font-size:15px;text-align:left;pointer-events:auto;box-shadow:var(--shadow);text-shadow:none}
+#noLoc{display:flex;align-items:center;gap:10px;width:calc(100% - 20px);margin:0 10px 6px;min-height:48px;padding:6px 14px;border-radius:var(--rad-s);background:var(--red);color:#fff;font-weight:700;font-size:var(--fs-m);text-align:left;pointer-events:auto;box-shadow:var(--shadow);text-shadow:none}
 #noLoc svg{flex:none;width:24px;height:24px}
 #noLoc span{flex:1;min-width:0;line-height:1.2}
 #bottom:has(#noLoc:not([hidden])) ~ #panel:not(.full){bottom:var(--bh,150px)}
 /* (п. 17) перший запуск: один екран «навіщо місце й сповіщення» поверх усього */
 #onb{position:fixed;inset:0;z-index:60;background:var(--panel);color:var(--ink);overflow-y:auto;display:flex;justify-content:center;padding:calc(var(--st) + 14px) 16px 0}
 .onb-in{width:100%;max-width:520px;display:flex;flex-direction:column;gap:10px;margin:auto 0 0}
-.onb-ico{width:56px;height:56px;border-radius:15px;background:#ffc61a url(icons/icon.svg) center/cover no-repeat;box-shadow:var(--shadow);align-self:center}
-#onb h2{margin:2px 0 0;font:700 21px/1.25 var(--f-ui);text-align:center}
-.onb-item{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--panel-2)}
-.onb-item b{display:block;font-size:17px;margin-bottom:2px}
-.onb-item p{margin:0;font-size:15px;line-height:1.4;color:var(--ink)}
-.onb-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--amber);color:var(--amber-ink)}
+.onb-ico{width:56px;height:56px;border-radius:15px;background:var(--logo) url(icons/icon.svg) center/cover no-repeat;box-shadow:var(--shadow);align-self:center}
+#onb h2{margin:2px 0 0;font:700 var(--fs-xxl)/1.25 var(--f-ui);text-align:center}
+.onb-item{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:var(--rad-m);background:var(--panel-2)}
+.onb-item b{display:block;font-size:var(--fs-l);margin-bottom:2px}
+.onb-item p{margin:0;font-size:var(--fs-m);line-height:1.4;color:var(--ink)}
+.onb-ic{flex:none;width:40px;height:40px;border-radius:var(--rad-s);display:grid;place-items:center;background:var(--amber);color:var(--amber-ink)}
 .onb-ic svg{width:24px;height:24px}
-.onb-ask{margin:2px 2px 0;font-size:15px;line-height:1.4}
-.onb-x{margin:0 2px;font-size:14px;line-height:1.4;color:var(--ink-2)}
+.onb-ask{margin:2px 2px 0;font-size:var(--fs-m);line-height:1.4}
+.onb-x{margin:0 2px;font-size:var(--fs-s);line-height:1.4;color:var(--ink-2)}
 .onb-btns{position:sticky;bottom:0;display:flex;flex-direction:column;gap:8px;margin:2px -16px 0;padding:10px 16px calc(var(--sb) + 14px);background:var(--panel)}
-.onb-btns .btn{width:100%;min-height:56px;font-size:17px}
+.onb-btns .btn{width:100%;min-height:56px;font-size:var(--fs-l)}
 /* (п. 18) «Налаштування → Додатково»: кнопка з підписом, що там лежить */
 .set-more{margin-top:18px}
 .set-more .btn{justify-content:space-between;text-align:left;min-height:64px;padding:8px 14px}
 .set-more .btn span{display:flex;flex-direction:column;gap:2px;min-width:0}
-.set-more .btn b{font-size:16px}
-.set-more .btn small{font-weight:400;font-size:13px;line-height:1.3;color:var(--ink-2)}
+.set-more .btn b{font-size:var(--fs-base)}
+.set-more .btn small{font-weight:400;font-size:var(--fs-xs);line-height:1.3;color:var(--ink-2)}
 .set-more .btn i{flex:none;font:700 28px/1 var(--f-ui);font-style:normal;color:var(--ink-2)}
-.set-svc-hint{margin:4px 2px 6px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--ink)}
-#updX{width:44px;min-height:44px;border-radius:12px;background:var(--panel-2);color:var(--ink-2);display:grid;place-items:center;flex:none}
+.set-svc-hint{margin:4px 2px 6px;padding:10px 12px;border-radius:var(--rad-s);background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--ink)}
+#updX{width:44px;min-height:44px;border-radius:var(--rad-s);background:var(--panel-2);color:var(--ink-2);display:grid;place-items:center;flex:none}
 #updX svg{width:20px;height:20px}
 /* вибір маршруту (1.1.1): А · Б · С кольоровими мітками, кнопки масштабу над шторкою */
 .rp-head{display:flex;align-items:center;gap:6px;min-width:0}
 .rp-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
-.rp-t{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font:800 13px/1 var(--f-num);font-style:normal;color:#fff;background:#2f9e62}
+.rp-t{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font:800 var(--fs-xs)/1 var(--f-num);font-style:normal;color:#fff;background:#2f9e62}
 .rp-t.v{background:#5f6a75}.rp-t.b{background:var(--red)}
 .rp-t svg{width:15px;height:15px;display:block}
 .rp-zoom{position:absolute;right:4px;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:8px}
-.rp-zoom button{width:48px;height:48px;border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font:700 26px/1 var(--f-num);display:grid;place-items:center}
+.rp-zoom button{width:48px;height:var(--h-tap);border-radius:var(--rad-m);background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font:700 26px/1 var(--f-num);display:grid;place-items:center}
 .rp-zoom button svg{width:24px;height:24px}
 @media (orientation:landscape) and (max-height:520px){
   .rp-zoom{right:calc(100% + 10px);bottom:0}                       /* альбомна: кнопки масштабу ліворуч від шторки */
@@ -822,7 +822,7 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 /* (п. 14) габарити фури — дрібним рядком унизу вибраної кнопки «фура» (висота кнопки та сама, ширину назв не забирає) */
 .seg.veh.vehm button:has(.vprof){position:relative;padding-bottom:14px}
 .seg.veh.vehm .vprof{position:absolute;left:2px;right:2px;bottom:4px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:800 12.5px/1 var(--f-num);color:var(--ink-2);letter-spacing:.01em}
-.rp-warn.fold{display:block;width:100%;text-align:left;font:500 14px/1.3 var(--f-ui);color:var(--ink);cursor:default}
+.rp-warn.fold{display:block;width:100%;text-align:left;font:500 var(--fs-s)/1.3 var(--f-ui);color:var(--ink);cursor:default}
 .rp-warn .rw-s{display:none}
 @media (max-height:720px){
   .rp-warn.fold{position:relative;cursor:pointer;min-height:36px;padding-left:9px;padding-right:27px}
@@ -834,7 +834,7 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
   .rp-info .rp-warn.fold:not(.open){flex:1 1 0}
 }
 /* (п. 14) габарити фури на картці рейсу */
-.tprof{display:flex;align-items:center;gap:6px;margin:-4px 0 10px;font:600 15px/1.2 var(--f-ui);color:var(--ink)}
+.tprof{display:flex;align-items:center;gap:6px;margin:-4px 0 10px;font:600 var(--fs-m)/1.2 var(--f-ui);color:var(--ink)}
 .tprof svg{flex:none;width:20px;height:20px;color:var(--ink-2)}
 /* (п. 14) рядок точок і «+ Через» — цілі для пальця 48 px заввишки; рядок вищий лише на 4 px (ціль виступає за нього на 11 px угору й униз) */
 #routePick .rp-head:has(.rp-addv){overflow:visible}
@@ -848,8 +848,8 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 }
 /* Налаштування → Голос (1.1.2) */
 .vlist{gap:6px}
-.vrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:14px;background:var(--panel-2);min-height:56px}
-.vrow b{display:block;font-size:16px}.vrow small{display:block;color:var(--ink-2);font-size:13px;margin-top:2px}
+.vrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:var(--rad-m);background:var(--panel-2);min-height:56px}
+.vrow b{display:block;font-size:var(--fs-base)}.vrow small{display:block;color:var(--ink-2);font-size:var(--fs-xs);margin-top:2px}
 .vdot{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--ink-2)}
 .vrow.on{outline:2px solid var(--amber)}
 .vrow.on .vdot{border-color:var(--amber);background:radial-gradient(circle,var(--amber) 0 5px,transparent 6px)}
@@ -863,53 +863,53 @@ body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibili
 #tabs button.main .mc svg{width:25px;height:25px}
 #gpsChip{display:none!important}
 /* «Маршрут» у дорозі (1.1.4): залишок маршруту на карті, три кнопки */
-.ts-more{margin-left:auto;flex:none;min-height:48px;min-width:48px;padding:0 14px;border-radius:14px;background:var(--panel-2);color:var(--ink);font-size:15px;font-weight:600}   /* (п. 14) ціль для пальця 48 px */
+.ts-more{margin-left:auto;flex:none;min-height:48px;min-width:48px;padding:0 14px;border-radius:var(--rad-m);background:var(--panel-2);color:var(--ink);font-size:var(--fs-m);font-weight:600}   /* (п. 14) ціль для пальця 48 px */
 .ts-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0 4px}
-.ts-kv>div{background:var(--panel-2);border-radius:14px;padding:8px 8px;text-align:center;min-width:0}
-.ts-kv b{display:block;font:800 21px/1.1 var(--f-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ts-kv small{display:block;color:var(--ink-2);font-size:12px;margin-top:2px}
+.ts-kv>div{background:var(--panel-2);border-radius:var(--rad-m);padding:8px 8px;text-align:center;min-width:0}
+.ts-kv b{display:block;font:800 var(--fs-xxl)/1.1 var(--f-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ts-kv small{display:block;color:var(--ink-2);font-size:var(--fs-xxs);margin-top:2px}
 .ts-btns .btn{flex:1 1 40%}
 .ts-btns .btn.pri{flex:1 1 100%;order:3}
 .ts-btns .btn svg{width:18px;height:18px}
 .ts-via{margin:8px 0 2px}
-.ts-via input{width:100%;min-height:48px;border-radius:12px;padding:0 12px;font-size:16px;background:var(--panel-2);color:var(--ink);border:2px solid var(--amber)}
+.ts-via input{width:100%;min-height:var(--h-tap);border-radius:var(--rad-s);padding:0 12px;font-size:var(--fs-base);background:var(--panel-2);color:var(--ink);border:2px solid var(--amber)}
 .ts-sugg{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:34vh;overflow:auto}
-.ts-sugg button{text-align:left;padding:8px 10px;border-radius:10px;background:var(--panel-2)}
-.ts-sugg b{display:block;font-size:15px}.ts-sugg small{color:var(--ink-2);font-size:12px}
-@media (orientation:landscape) and (max-height:520px){ .ts-kv b{font-size:18px} .ts-kv>div{padding:5px} }
+.ts-sugg button{text-align:left;padding:8px 10px;border-radius:var(--rad-s);background:var(--panel-2)}
+.ts-sugg b{display:block;font-size:var(--fs-m)}.ts-sugg small{color:var(--ink-2);font-size:var(--fs-xxs)}
+@media (orientation:landscape) and (max-height:520px){ .ts-kv b{font-size:var(--fs-l)} .ts-kv>div{padding:5px} }
 /* позначки водіїв (1.1.4): помаранчева кнопка-трикутник, шторка з трьома великими кнопками, значки на карті */
-#repSheet{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:12;padding:12px 14px 14px;border-radius:22px;background:#1f2329;color:#f1f3f5;box-shadow:0 -6px 30px rgba(0,0,0,.45)}
-#repSheet .q-head b{font-size:22px}
+#repSheet{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);z-index:12;padding:12px 14px 14px;border-radius:var(--rad-l);background:#1f2329;color:#f1f3f5;box-shadow:0 -6px 30px rgba(0,0,0,.45)}
+#repSheet .q-head b{font-size:var(--fs-xxl)}
 #repSheet .q-x{color:#f1f3f5}
 .rep-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
-.rep-grid button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 2px;color:#f1f3f5;font-weight:700;font-size:15px;line-height:1.15;text-align:center}
+.rep-grid button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 2px;color:#f1f3f5;font-weight:700;font-size:var(--fs-m);line-height:1.15;text-align:center}
 .rep-ic{width:84px;height:84px;border-radius:50%;background:#353b44;display:grid;place-items:center}
 .rep-ic svg{width:58px;height:58px}
-.rep-hint{margin-top:10px;color:#aeb6c0;font-size:13px;text-align:center}
+.rep-hint{margin-top:10px;color:#aeb6c0;font-size:var(--fs-xs);text-align:center}
 .rpm{width:40px;height:40px;border-radius:50%;background:#1f2329;border:2.5px solid #fff;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.35);padding:0}
 .rpm svg{width:30px;height:30px}
 .rpm-crash{border-color:#e5484d}.rpm-police{border-color:#2f6bff}.rpm-transport{border-color:#f59e0b}
-@media (max-width:340px){ .rep-ic{width:72px;height:72px} .rep-ic svg{width:50px;height:50px} .rep-grid button{font-size:14px} }
+@media (max-width:340px){ .rep-ic{width:72px;height:72px} .rep-ic svg{width:50px;height:50px} .rep-grid button{font-size:var(--fs-s)} }
 @media (orientation:landscape) and (max-height:520px){ #repSheet{left:auto;width:calc(46% - 16px)} .rep-ic{width:64px;height:64px} .rep-ic svg{width:44px;height:44px} }
-.vp-scope{font-weight:700;font-size:14px;color:var(--ink-2);margin:0 2px 10px;letter-spacing:.01em}
+.vp-scope{font-weight:700;font-size:var(--fs-s);color:var(--ink-2);margin:0 2px 10px;letter-spacing:.01em}
 .vp-empty{color:var(--ink-2);line-height:1.4}
 /* спідометр (1.1.4): червоний — перевищення понад 20 км/год (штраф за КУпАП ст. 122); без GPS — червоно-помаранчевий; знак 50 у населеному пункті */
 #speed{position:absolute}
 #speed.over{border-color:var(--red);border-width:6px;box-shadow:0 0 0 3px rgba(229,72,77,.25),var(--shadow)}
 #speed.over.est{border-style:dashed;border-color:var(--red) var(--amber) var(--red) var(--amber)}
-#spdLim{text-shadow:none;position:absolute;top:-8px;right:-8px;width:34px;height:34px;border-radius:50%;background:#fff;border:4px solid var(--red);color:#111;font:800 14px/26px var(--f-num);text-align:center;font-style:normal}
+#spdLim{text-shadow:none;position:absolute;top:-8px;right:-8px;width:34px;height:34px;border-radius:50%;background:#fff;border:4px solid var(--red);color:#111;font:800 var(--fs-s)/26px var(--f-num);text-align:center;font-style:normal}
 #spdLim[hidden]{display:none}
 /* «Події» на весь екран (1.1.4): лише події — без нижньої панелі й картки маневру; унизу «Назад» */
-#panel.full{top:calc(var(--st) + 4px);bottom:0;left:0;right:0;width:auto;z-index:20;border-radius:20px 20px 0 0}
+#panel.full{top:calc(var(--st) + 4px);bottom:0;left:0;right:0;width:auto;z-index:20;border-radius:var(--rad-l) var(--rad-l) 0 0}
 #panel.full #panelBody{padding-bottom:calc(var(--sb) + 8px)}
 .pb-back{position:sticky;bottom:0;padding:10px 0 4px;margin-top:10px;background:linear-gradient(transparent,var(--panel) 30%)}
-.pb-back .btn{min-height:52px;font-size:17px;gap:8px}
+.pb-back .btn{min-height:var(--h-btn);font-size:var(--fs-l);gap:8px}
 .pb-back .btn svg{width:20px;height:20px}
-.ev-air{border-radius:16px;padding:12px 14px;margin-bottom:4px;display:flex;flex-direction:column;gap:2px}
-.ev-air b{font:800 20px/1.2 var(--f-ui)}
-.ev-air span{font-size:15px;font-weight:600}
-.ev-air small{font-size:13px;margin-top:4px;font-weight:600}
-.ev-air.on{background:#f6bd16;color:#231a00}
+.ev-air{border-radius:var(--rad-m);padding:12px 14px;margin-bottom:4px;display:flex;flex-direction:column;gap:2px}
+.ev-air b{font:800 var(--fs-xl)/1.2 var(--f-ui)}
+.ev-air span{font-size:var(--fs-m);font-weight:600}
+.ev-air small{font-size:var(--fs-xs);margin-top:4px;font-weight:600}
+.ev-air.on{background:var(--yellow);color:#231a00}
 .ev-air.off{background:rgba(47,158,98,.16);color:var(--ink);border:2px solid #2f9e62}
 .ev-air.none{background:var(--panel-2);color:var(--ink-2)}
 .ev-calm{color:var(--ink-2);line-height:1.4}
@@ -942,7 +942,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 /* низький екран (портрет): чотири кнопки стовпчика трохи менші, щоб не діставати до верхньої плашки */
 @media (orientation:portrait) and (max-height:620px){
   .rp-zoom{gap:6px}
-  .rp-zoom button{width:44px;height:44px}
+  .rp-zoom button{width:44px;height:var(--h-btn-s)}
 }
 /* альбомна: поки відкрито екран маршруту, плашки-повідомлення не заходять під стовпчик кнопок і шторку */
 @media (orientation:landscape) and (max-height:520px){
@@ -954,9 +954,9 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .vwhy{margin-bottom:10px;border-left:6px solid var(--green)}
 .vwhy.bad{border-left-color:var(--yellow)}
 .vwhy b{display:block;font-weight:600;line-height:1.3}
-.vwhy .vw-last{display:block;margin-top:4px;color:var(--ink-2);font-size:13px}
+.vwhy .vw-last{display:block;margin-top:4px;color:var(--ink-2);font-size:var(--fs-xs)}
 .vwhy .btns{margin-top:8px}
-.vlog{margin-top:10px;font-size:13px;color:var(--ink-2)}
+.vlog{margin-top:10px;font-size:var(--fs-xs);color:var(--ink-2)}
 .vlog summary{cursor:pointer;padding:6px 0;font-weight:600;color:var(--ink)}
 .vlog div{padding:2px 0;line-height:1.35}
 .vlog i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink)}
@@ -982,7 +982,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 @media (orientation:landscape) and (max-height:520px){ #speed{bottom:14px} #cam{bottom:22px} #spdPop{bottom:118px} }
 @media (min-width:1010px) and (min-height:521px){ #speed{bottom:calc(var(--sb) + 14px)} #cam{bottom:calc(var(--sb) + 22px)} #spdPop{bottom:calc(var(--sb) + 118px)} }
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
-#tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:10px;transition:background .2s,color .2s}
+#tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:var(--rad-s);transition:background .2s,color .2s}
 #tabs .tc svg{width:27px;height:27px}
 #tabRep.has{color:#2f9e62}
 #tabRep.has .tc{background:rgba(47,158,98,.16)}
@@ -999,18 +999,18 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .rep-ic{background:rgba(var(--glass2-rgb),.72)}
 .rep-hint{color:var(--ink-2)}
 .rpm{position:relative}
-.rpm-t{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:4px;white-space:nowrap;font:700 11px/1 var(--f-num);padding:3px 6px;border-radius:8px;
+.rpm-t{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:4px;white-space:nowrap;font:700 var(--fs-xxs)/1 var(--f-num);padding:3px 6px;border-radius:8px;
   background:rgba(var(--glass-rgb),.9);color:var(--ink);border:1px solid var(--edge);pointer-events:none;letter-spacing:.2px}
-.rpq{min-width:210px;padding:8px 10px 10px;border-radius:18px;background:rgba(var(--glass-rgb),.95);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--shadow);text-align:center}
-.rpq b{display:block;font:700 17px/1.2 var(--f-ui);margin:2px 0 8px}
+.rpq{min-width:210px;padding:8px 10px 10px;border-radius:var(--rad-l);background:rgba(var(--glass-rgb),.95);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--shadow);text-align:center}
+.rpq b{display:block;font:700 var(--fs-l)/1.2 var(--f-ui);margin:2px 0 8px}
 .rpq div{display:flex;gap:8px}
-.rpq button{flex:1;min-height:52px;border-radius:14px;font:800 18px var(--f-ui);color:#fff}
+.rpq button{flex:1;min-height:var(--h-btn);border-radius:var(--rad-m);font:800 var(--fs-l) var(--f-ui);color:#fff}
 .rpq-y{background:#2f9e62}.rpq-n{background:#e5484d}
 #aim{position:absolute;inset:0;z-index:13;pointer-events:none}
 #aim[hidden]{display:none}
-.aim-bar{pointer-events:auto;position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:20px;color:var(--ink);
+.aim-bar{pointer-events:auto;position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:var(--rad-l);color:var(--ink);
   background:rgba(var(--glass-rgb),var(--gs));border:1px solid var(--edge);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
-.aim-t{display:flex;gap:10px;align-items:center;font:600 15px/1.3 var(--f-ui)}
+.aim-t{display:flex;gap:10px;align-items:center;font:600 var(--fs-m)/1.3 var(--f-ui)}
 .aim-ic{flex:none;width:42px;height:42px}.aim-ic svg{width:42px;height:42px}
 .aim-bar .row{display:flex;gap:8px;margin-top:10px}
 .aim-bar .btn{flex:1;min-height:50px;display:flex;align-items:center;justify-content:center;gap:6px}
@@ -1023,10 +1023,10 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 @media (orientation:landscape) and (max-height:520px){ .aim-bar{left:auto;width:calc(46% - 16px)} }
 /* (п. 19, 29.11) «Мітки»: панель «Де я зараз / Сюди» — унизу, під великим пальцем (на місці шторки «Мітки»); на першій кнопці — відлік */
 #aim .aim-bar.aim-low{top:auto;bottom:calc(var(--sb) + 8px)}
-.aim-bar .btn .aim-n{flex:none;display:grid;place-items:center;min-width:28px;height:28px;margin-left:4px;padding:0 6px;border-radius:14px;background:var(--amber-ink);color:var(--amber);font:800 17px/1 var(--f-num);font-style:normal}
+.aim-bar .btn .aim-n{flex:none;display:grid;place-items:center;min-width:28px;height:28px;margin-left:4px;padding:0 6px;border-radius:14px;background:var(--amber-ink);color:var(--amber);font:800 var(--fs-l)/1 var(--f-num);font-style:normal}
 #aim .aim-bar .btn[data-aim="here"]{flex:1.5;white-space:nowrap}
 /* знак обмеження в населеному пункті — завжди, коли воно діє (а не лише при перевищенні): більший, як справжній знак */
-#spdLim{top:-30px;right:auto;left:-24px;width:48px;height:48px;border-width:5px;font:800 19px/38px var(--f-num);box-shadow:0 2px 6px rgba(0,0,0,.28)}   /* над кругом, лівіше (1.1.24; раніше правіше) — цифр швидкості не закриває навіть «100» */
+#spdLim{top:-30px;right:auto;left:-24px;width:48px;height:48px;border-width:5px;font:800 var(--fs-xl)/38px var(--f-num);box-shadow:0 2px 6px rgba(0,0,0,.28)}   /* над кругом, лівіше (1.1.24; раніше правіше) — цифр швидкості не закриває навіть «100» */
 #spdLim.pop{animation:limpop .6s ease-out}
 @keyframes limpop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}}
 
@@ -1034,8 +1034,8 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
    1.1.9 — шість квадратиків; 1.1.20 — усі одинадцять галочок карти тут; 1.1.22 — плитки компактні (по чотири в ряд),
    замість кружечків — мінізображення, «Готово» — маленький квадрат у куті: список із відстанями видно одразу. */
 .pl-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(77px,1fr));grid-auto-rows:55px;gap:6px;margin:0 0 6px}
-.pl-chip{position:relative;min-height:52px;padding:5px 2px 5px;border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-  background:rgba(var(--glass2-rgb),.55);color:var(--ink);font:700 12.5px/1.12 var(--f-ui);border:2px solid transparent;text-align:center;min-width:0}
+.pl-chip{position:relative;min-height:52px;padding:5px 2px 5px;border-radius:var(--rad-s);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  background:rgba(var(--glass2-rgb),.55);color:var(--ink);font:700 var(--fs-xxs)/1.12 var(--f-ui);border:2px solid transparent;text-align:center;min-width:0}
 .pl-chip.on{border-color:var(--blue,#2f6bff);background:rgba(var(--glass2-rgb),.85)}
 .pl-chip:not(.on){opacity:.66}
 .pl-chip span:last-of-type{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1043,16 +1043,16 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .pl-ic.pic{display:grid;place-items:center}
 .pl-ic.pic svg{display:block;width:17px;height:17px;filter:none}
 .pl-ic.pic.sh{box-shadow:0 0 0 2.5px #06b6d4}                                    /* у точки є душ — бірюзовий обідок, як на карті */
-.pl-ic.vp{display:grid;place-items:center;background:#f5a524;color:#3d2500;font-size:15px;line-height:1;text-shadow:none}
+.pl-ic.vp{display:grid;place-items:center;background:var(--amber);color:#3d2500;font-size:var(--fs-m);line-height:1;text-shadow:none}
 .pl-ic.cam{width:25px;height:25px;box-shadow:none;background:none}
 .pl-ic.cam svg{display:block;width:25px;height:25px}
 .pl-ic.rep{width:27px;height:25px;border-radius:0;box-shadow:none;background:none}
 .pl-ic.rep svg{display:block;width:27px;height:27px;margin-top:-1px}
-.pl-ic.hz{display:grid;place-items:center;width:auto;min-width:27px;height:22px;padding:0 3px;border-radius:5px;background:#fff;border:2px solid var(--red);color:#b4161b;font:700 12px/1 var(--f-ui);box-shadow:none}
+.pl-ic.hz{display:grid;place-items:center;width:auto;min-width:27px;height:22px;padding:0 3px;border-radius:5px;background:#fff;border:2px solid var(--red);color:#b4161b;font:700 var(--fs-xxs)/1 var(--f-ui);box-shadow:none}
 .pl-ck{position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:var(--blue,#2f6bff);color:#fff;display:grid;place-items:center}
 .pl-ck svg{width:11px;height:11px}
 .pl-all{display:flex;gap:6px;margin:0 0 10px 0}
-.pl-all .btn{flex:1;min-height:38px;padding:4px 6px;font-size:14px}
+.pl-all .btn{flex:1;min-height:38px;padding:4px 6px;font-size:var(--fs-s)}
 .pl-how{margin-top:12px}
 /* (1.1.24) «Готово» — та сама жовта галочка з тінню на КОЖНІЙ панелі, завжди на тому самому місці: праворуч унизу, під великим пальцем.
    Закриває панель (назад на карту). Хрестика вгорі немає. Висоти в списку не займає; рядок, що саме проходить під нею, відсуває
@@ -1064,7 +1064,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 #panel:not(.full) #panelBody{padding-bottom:96px}
 #panelBody .dodge{padding-right:72px}
 #panelBody .item.dodge,#panelBody .pl-row.dodge,#panelBody .vp-row.dodge,#panelBody .tp-row.dodge,#panelBody .rep-row.dodge{padding-right:76px}
-.pl-ok{flex:none;width:54px;height:54px;border-radius:16px;display:grid;place-items:center;pointer-events:auto;
+.pl-ok{flex:none;width:54px;height:54px;border-radius:var(--rad-m);display:grid;place-items:center;pointer-events:auto;
   background:var(--amber);color:var(--amber-ink);box-shadow:0 4px 14px rgba(0,0,0,.38),0 0 0 2px rgba(var(--glass-rgb),.9)}
 .pl-ok svg{width:30px;height:30px;stroke-width:2.6}
 .pl-ok:active{transform:scale(.94)}
@@ -1073,39 +1073,39 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 /* над кнопками щось стоїть (кнопки «без GPS», «Нова версія», «прийняти GPS») — це окремі кнопки на прозорому, тож невисока панель
    (форма «Рейс» із побудованим маршрутом) під них не заходить */
 #bottom:has(.nudge:not([hidden]),#updBar:not([hidden]),#bAcceptGps:not([hidden])) ~ #panel:not(.full){bottom:var(--bh,150px)}
-.pl-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:14px;background:rgba(var(--glass2-rgb),.55);color:var(--ink);text-align:left;min-height:56px}
+.pl-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:var(--rad-m);background:rgba(var(--glass2-rgb),.55);color:var(--ink);text-align:left;min-height:56px}
 .pl-row .grow{min-width:0}
-.pl-row b{display:block;font:700 16px/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pl-row small{display:block;color:var(--ink-2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-row b{display:block;font:700 var(--fs-base)/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-row small{display:block;color:var(--ink-2);font-size:var(--fs-xxs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-d{flex:none;text-align:right}
-.pl-d b{font:800 16px var(--f-num);color:var(--ink)}
+.pl-d b{font:800 var(--fs-base) var(--f-num);color:var(--ink)}
 .pl-list{display:flex;flex-direction:column;gap:6px}
 
 /* 1.1.10: попередження на шторці вибору маршруту — для фури проїзду немає / точку перенесено на основну дорогу */
 /* (1.1.39) «Звірити з Google Maps» під кнопками готового рейсу */
 /* (п. 26) «Чому такий порядок» у «Деталях»: рядок на варіант — номер, дороги, «сервер 34 · клас 22 · 36 % · 5 пов.» */
-.rwhy{margin:2px 0 8px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent);font-size:13px;line-height:1.35;color:var(--ink-2)}
+.rwhy{margin:2px 0 8px;padding:8px 10px;border-radius:var(--rad-s);background:color-mix(in srgb,var(--ink) 6%,transparent);font-size:var(--fs-xs);line-height:1.35;color:var(--ink-2)}
 .rwhy-t{font-weight:700;color:var(--ink);margin-bottom:2px}
-.rwhy-n{font-size:12px;margin-bottom:3px}
+.rwhy-n{font-size:var(--fs-xxs);margin-bottom:3px}
 .rwhy-r{padding:3px 0;overflow-wrap:anywhere}.rwhy-r b{color:var(--ink)}.rwhy-r em{display:block;padding-left:1.25em;font-style:normal;font-variant-numeric:tabular-nums}
 .rwhy-r.on{color:var(--ink);font-weight:600}.rwhy-r.off{opacity:.8}
-.gm-cmp{display:flex;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}.gm-cmp .muted{flex:1 1 180px;min-width:0;font-size:13px;line-height:1.3}
-.rp-warn{margin:6px 0 2px;padding:8px 10px;border-radius:12px;font:500 14px/1.3 var(--f-ui);background:rgba(var(--glass2-rgb),.7);color:var(--ink)}
+.gm-cmp{display:flex;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}.gm-cmp .muted{flex:1 1 180px;min-width:0;font-size:var(--fs-xs);line-height:1.3}
+.rp-warn{margin:6px 0 2px;padding:8px 10px;border-radius:var(--rad-s);font:500 var(--fs-s)/1.3 var(--f-ui);background:rgba(var(--glass2-rgb),.7);color:var(--ink)}
 .rp-warn.red{border:2px solid var(--red);background:rgba(var(--glass-rgb),.92)}
 .rp-warn.red b{color:var(--red)}
-.rp-warn.soft{border:2px solid var(--yellow)} .rp-warn.soft.mild{border:0;color:var(--ink-2);font-size:13px}
-.card.softcard{margin-top:8px;border:2px solid var(--yellow);font-size:14px;line-height:1.35} .card.softcard.mild{border:0;color:var(--ink-2)}
+.rp-warn.soft{border:2px solid var(--yellow)} .rp-warn.soft.mild{border:0;color:var(--ink-2);font-size:var(--fs-xs)}
+.card.softcard{margin-top:8px;border:2px solid var(--yellow);font-size:var(--fs-s);line-height:1.35} .card.softcard.mild{border:0;color:var(--ink-2)}
 .alts.rp-cards .alt:nth-child(3):last-child{grid-column:1/-1;min-height:0}
 .alts.rp-cards{max-height:max(118px,calc(100vh - var(--st) - 330px));overflow-y:auto;overscroll-behavior:contain}   /* три картки на малому екрані — прокручуються, шторка не вилазить за екран */
 /* (1.1.31) три варіанти маршруту (як у Google) — у три стовпчики, усі видно одразу; четвертий («через заборону для фур») — сіткою 2×2 */
 .alts.n3:not(.rr-cards){grid-template-columns:repeat(3,minmax(0,1fr))}
 .alts.n3:not(.rr-cards) .alt{padding:9px 9px}
-.alts.n3:not(.rr-cards) .alt b{font-size:19px;white-space:normal}
-.alts.n3:not(.rr-cards) .alt span{font-size:14px}
-.alts.n3:not(.rr-cards) .alt small{font-size:12.5px}
-.alts.n3:not(.rr-cards) .alt .fl i{font-size:12px;padding:2px 5px}
+.alts.n3:not(.rr-cards) .alt b{font-size:var(--fs-xl);white-space:normal}
+.alts.n3:not(.rr-cards) .alt span{font-size:var(--fs-s)}
+.alts.n3:not(.rr-cards) .alt small{font-size:var(--fs-xxs)}
+.alts.n3:not(.rr-cards) .alt .fl i{font-size:var(--fs-xxs);padding:2px 5px}
 .alts.rp-cards.n3:not(.rr-cards) .alt:nth-child(3):last-child{grid-column:auto;min-height:0}
-@media (max-width:350px){ .alts.n3:not(.rr-cards) .alt b{font-size:17px} }
+@media (max-width:350px){ .alts.n3:not(.rr-cards) .alt b{font-size:var(--fs-l)} }
 
 /* 1.1.11: камера в списку шарів — тим самим значком, що й на карті */
 .sdot.cam{width:22px;height:22px;border:0;background:none;box-shadow:none;padding:0}
