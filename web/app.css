@@ -1559,7 +1559,8 @@ body.trip-on #bSearch{display:grid}
 .sr-wait,.sr-empty,.sr-err{padding:18px 20px;color:var(--ink-2);font-size:15px;line-height:1.4}
 .sr-err{color:var(--red)}
 /* знайдене місце на карті — картка над нижньою плашкою */
-#srCard{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 10px);z-index:9;padding:12px;border-radius:20px;background:var(--panel);box-shadow:var(--shadow)}
+#srCard{position:absolute;left:8px;right:8px;bottom:calc(var(--bh,150px) + 10px);z-index:9;padding:12px;border-radius:20px;background:var(--panel);box-shadow:var(--shadow);
+  max-height:calc(100% - var(--bh,150px) - var(--st,0px) - 20px);overflow-y:auto;overscroll-behavior:contain}   /* (1.1.40) «Зберегти як…» на низькому екрані — гортається, ✕ не виходить за край */
 #srCard[hidden]{display:none}
 .src-t{display:flex;align-items:flex-start;gap:10px}
 .src-pin{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--red);color:#fff}

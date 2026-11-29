@@ -101,8 +101,10 @@ export function parseQuery(raw) {
   const byPop = (a, b) => (b.pop || 0) - (a.pop || 0);
   // карта летить лише в місто чи селище від 20 тисяч — і не в те, де людина й так є (до 20 км від якоря GPS чи свіжого місця):
   // у Львові «Львівська» не тягне карту в центр Львова
+  // «цілком» — саме назва, українською чи російською («Київ», «Киев»): «Стри» чи «Тернопіл» — ще не місто (normName їх зрівнює)
   const A = ctxM.anchor(), here = c => A && A.c >= 0.8 && hav(A, c) < 20000;
-  const flyOf = c => c && c.kind !== 'v' && (c.pop || 0) >= FLY_POP && !here(c) ? c : null;
+  const key = s => String(s || '').toLowerCase().replace(/[ʼ'’`]/g, '').replace(/ё/g, 'е').replace(/[-\s]+/g, ' ').trim();
+  const flyOf = (c, cand) => c && c.kind !== 'v' && (c.pop || 0) >= FLY_POP && !here(c) && (key(cand) === key(c.label) || (!!c.alt && key(cand) === key(c.alt))) ? c : null;
   for (let k = Math.min(3, words.length); k >= 1; k--) {
     const cand = words.slice(0, k).join(' '); if (cand.replace(/[^\p{L}]/gu, '').length < 3) continue;
     const rest = words.slice(k);
@@ -112,10 +114,12 @@ export function parseQuery(raw) {
     const town = sr.city && normName(sr.city.label) === normName(cand) && sr.city.kind !== 'v' ? sr.city : full.filter(p => p.kind !== 'v').sort(byPop)[0] || null;
     // кома одразу після назви: «Зелена, Центральна 3»
     const cut = (() => { let s = String(raw).trim(), n = 0; const re = /[^\s,]+/g; let m; while ((m = re.exec(s))) { if (++n === k) return s.slice(m.index + m[0].length); } return ''; })();
-    const comma = /^\s*,/.test(cut);
-    if (!rest.length) { const main = town || (sr.city && normName(sr.city.label) === normName(cand) ? sr.city : full.slice().sort(byPop)[0]); return { kind: 'place', cands: full, city: main, fly: flyOf(town) }; }
+    const comma = /^\s*,/.test(cut), mine = !!sr.city && normName(sr.city.label) === normName(cand);
+    if (!rest.length) { const main = town || (mine ? sr.city : full.slice().sort(byPop)[0]); return { kind: 'place', cands: full, city: main, fly: flyOf(town, cand) }; }
+    // населений пункт, який водій сам показав на карті («Показати на карті»), — далі вулиця чи номер саме в ньому
+    if (mine) return { kind: 'inCity', city: sr.city, rest: rest.join(' '), fly: null };
     const onlyHouse = rest.every(w => HOUSE_RE.test(w) || /^[\p{L}]$/u.test(w));
-    if (town && (!onlyHouse || comma)) return { kind: 'inCity', city: town, rest: rest.join(' '), fly: flyOf(town) };
+    if (town && (!onlyHouse || comma)) return { kind: 'inCity', city: town, rest: rest.join(' '), fly: flyOf(town, cand) };
     if (!town && comma && !onlyHouse) { const v = sr.city && normName(sr.city.label) === normName(cand) ? sr.city : full.slice().sort(byPop)[0]; return { kind: 'inCity', city: v, rest: rest.join(' '), fly: null }; }
     if (onlyHouse && !comma) return { kind: 'addr', settle: full.slice(0, 2) };
     break;
@@ -150,7 +154,7 @@ export const searchOpen = () => sr.open;
 function schedule() { clearTimeout(timer); clearTimeout(flyT); sr.typedAt = Date.now(); render(); timer = setTimeout(run, 150); }
 // згори списку: до двох прежніх адрес з історії й улюблені за своєю назвою («Склад») — без мережі
 function topRows(raw) {
-  if (sr.ctx) return [];
+  if (sr.ctx || sr.pick || sr.setFor) return [];             // місце для іншого екрана чи адреса дому — без підказок з історії
   const out = ctxM.histMatch(raw, 2).map(h => ({ lat: h.lat, lon: h.lon, label: h.label, sub: h.sub || t('srHistSub'), city: h.city || '', hist: true, n: h.n }));
   const toks = normName(raw).split(/[\s,]+/).filter(Boolean);
   for (const f of favs.list()) {
@@ -505,7 +509,7 @@ export function initSearch() {
   sug.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = (sug._list || [])[+(b.dataset.sg ?? b.dataset.sgx)]; if (!s) return;
     if (b.dataset.sgx != null) { ctxM.sugNo(s); toast(t('srSugHidden', s.label), '', 3000); sugRender(true); return; }
     routeTo({ lat: s.lat, lon: s.lon, label: s.label, sub: s.sub || '' }); });
-  bus.on('trips', () => sugRender(true)); bus.on('sug', () => sugRender(true)); bus.on('settings', () => sugRender(true));
+  bus.on('trips', () => sugRender(true)); bus.on('sug', () => sugRender(true)); bus.on('settings', k => { if (k === 'sugHide' || k === 'home' || k === 'work') sugRender(true); });
   setInterval(() => sugRender(true), 120000); setTimeout(() => sugRender(true), 1200);
   bus.on('trip', syncTrip); bus.on('arrived', syncTrip); syncTrip();
   setInterval(syncTrip, 2000);

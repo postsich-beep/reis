@@ -4568,7 +4568,8 @@ if (run('37')) try {
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   await emitN('loc', { prov: 'gps', lat: 49.8397, lon: 24.0297, acc: 5, spd: 0, t: Date.now() }); await sleep(700);   // я у Львові
   const rows = () => app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, d: (it.querySelector('.sr-d') || {}).textContent || '' })));
-  const ask = async q => { await page.fill('#srIn', q); await page.waitForFunction(() => !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2, null, { timeout: 8000 }).catch(() => {}); await sleep(500); return rows(); };
+  // (1.1.40) перед запитом до сервера тепер пауза 0,5 с (було 0,32) — чекаємо, доки пошук саме цього тексту дороблено
+  const ask = async q => { await page.fill('#srIn', q); await page.waitForFunction(q => { const s = window.__app.search && window.__app.search.sr; return (!s || (s.doneQ === q && s.doneSeq === s.seq)) && !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2; }, q, { timeout: 8000 }).catch(() => {}); await sleep(500); return rows(); };
   await page.click('#srBar'); await sleep(300);
   const r1 = await ask('рядова');
   ok(`я у Львові, шукаю «рядова» — спершу вулиця у Львові, далі від ближчого до дальшого: ${r1.map(r => (r.s.split(',')[0] || r.t) + ' ' + r.d).join(' → ')}`,
@@ -6077,12 +6078,12 @@ if (run('50')) try {
     const res = await app(page, async () => { await (await import('/js/places.js')).load(); const Q = window.__app.search.parseQuery;
       const streets = ['Довженка', 'Шевченка', 'Франка', 'Бандери', 'Городоцька', 'Стрийська', 'Зелена', 'Наукова', 'Володимира Великого', 'Личаківська', 'Пасічна', 'Хмельницького', 'Сихівська', 'Чорновола', 'Кульпарківська', 'Любінська', 'Виговського', 'Патона', 'Шухевича', 'Мазепи', 'Грінченка', 'Миколайчука', 'Липинського', 'Хуторівка', 'Рядова', 'Садова', 'Лісова', 'Центральна', 'Незалежності', 'Соборна', 'Грушевського', 'Лесі Українки', 'Перемоги', 'Миру', 'Київська', 'Львівська', 'Вокзальна', 'Заводська', 'Промислова', 'Богдана Хмельницького', 'Героїв УПА', 'Сахарова', 'Княгині Ольги', 'Антоновича', 'Петлюри', 'Червоної Калини', 'Вернадського', 'Трускавецька', 'Замарстинівська', 'Варшавська', 'Щирецька', 'Конюшинна', 'Луганська', 'Дністерська', 'Тернопільська', 'Некрасова', 'Мечникова', 'Пекарська', 'Зубрівська', 'Кавалерідзе'];
       const jumps = [], six = [];
-      for (const s of streets) { let hit = null; for (let n = 3; n <= s.length && !hit; n++) { const p = s.slice(0, n); if (p.endsWith(' ')) continue; const q = Q(p); if (q && q.fly) hit = p + ' → ' + q.fly.label; } if (hit) jumps.push(s + ': ' + hit);
+      for (const s of streets) { let hit = null; for (let n = 3; n <= s.length && !hit; n++) { const p = s.slice(0, n); if (p.endsWith(' ')) continue; const q = Q(p); if (q && q.fly) hit = p + ' → ' + q.fly.label + (q.fly.alt && q.fly.alt !== q.fly.label ? ' / ' + q.fly.alt : ''); } if (hit) jumps.push(s + ': ' + hit);
         const w = Q(s + ' 6'); if (w && w.kind === 'inCity') six.push(s + ' 6 → ' + w.city.label); }
-      const full = ['Київ', 'Стрий', 'Львів', 'Дрогобич', 'Довжанськ', 'Горлівка', 'Самбір', 'Городок', 'Довжанка'].map(c => { const q = Q(c); return c + ':' + (q && q.fly ? 'летить' : 'ні'); });
+      const full = ['Київ', 'Киев', 'Стрий', 'Стри', 'Тернопіл', 'Львів', 'Дрогобич', 'Довжанськ', 'Горлівка', 'Самбір', 'Городок', 'Довжанка'].map(c => { const q = Q(c); return c + ':' + (q && q.fly ? 'летить' : 'ні'); });
       return { n: streets.length, jumps, six, full }; });
     ok(`50.1б 60 назв вулиць на повному довіднику (26 тис. рядків), GPS у Львові: карта полетить лише на ${res.jumps.length} (≤ 6; у 1.1.39 — 48), і то після паузи на повній назві міста: ${res.jumps.join('; ')}`, res.n === 60 && res.jumps.length <= 6, JSON.stringify(res));
-    ok(`50.2б «назва 6» ніде не стає «містом + рештою» (${res.six.length}); повні назви: ${res.full.join(', ')}`, res.six.length === 0 && /Київ:летить/.test(res.full.join()) && /Стрий:летить/.test(res.full.join()) && /Городок:ні/.test(res.full.join()) && /Довжанка:ні/.test(res.full.join()), JSON.stringify(res));
+    ok(`50.2б «назва 6» ніде не стає «містом + рештою» (${res.six.length}); летить лише на назву цілком (у Львові — не у Львів): ${res.full.join(', ')}`, res.six.length === 0 && ['Київ:летить', 'Киев:летить', 'Стрий:летить', 'Стри:ні', 'Тернопіл:ні', 'Львів:ні', 'Городок:ні', 'Довжанка:ні'].every(x => res.full.includes(x)) && res.jumps.every(j => { const [, p, c] = /: (.+) → (.+)$/.exec(j); return c.split(' / ').includes(p); }), JSON.stringify(res));
     ok('прохід 50д без помилок JS', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
