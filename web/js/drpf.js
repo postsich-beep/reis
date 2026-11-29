@@ -123,7 +123,7 @@ export const PF_DEFAULTS = {
   // (п. 31, 29.11, змінює правило 27.11 — Олексій затвердив) «був?» без відповіді: телефон відчув ДВА повороти поспіль, і вони збіглися з двома
   // контрольними поворотами рейсу поспіль попереду — за боком, кутом і відстанню між ними (і збіг такий один) — це підтвердження, позначка
   // доганяє сама. Відстань: із шиною модуля — за пробігом (±15 % + 40 м), без неї — за часом у русі проти розрахункового часу ділянки.
-  pair: true, pairAhead: 4, pairOdoK: 0.15, pairOdoM: 40, pairTLo: 0.6, pairTHi: 1.7, pairTS: 8,
+  pair: true, pairHold: 'none', pairAhead: 4, pairOdoK: 0.15, pairOdoM: 40, pairTLo: 0.6, pairTHi: 1.7, pairTS: 8,
   // (п. 39) швидкість із шини фури (модуль): busK — наскільки кожна гіпотеза вірить, що шина бреше (розкид поправки, частка)
   busSig: 0.012,
 };
@@ -532,9 +532,9 @@ export class RouteTracker {
     const fit = (x, R) => !!x && x.sgn === Math.sign(R) && Math.abs(Math.abs(R) - Math.abs(x.ang)) <= Math.max(25, 0.45 * Math.abs(R));
     const mkEng = far => ({ t, from: e, v0: this.est.v, far, waited: G.state === 'wait' ? t - G.since : 0, tArr: G.state === 'wait' ? G.since : null });
     let restore = null;
-    // (п. 31) «був?» уже блимає (схоже, фура за цим поворотом): поворот телефона не зараховуємо цьому повороту на ходу — чекаємо, поки
-    // він скінчиться: тоді видно, чи він разом із попереднім — пара поворотів рейсу далі (pairCheck), чи справді цей (onGyroTurn)
-    const askHold = o.pair && o.gStrict && !!this.ask && this.ask.d === c.d && (this.ask.why === 'next' || this.ask.why === 'turn') && t - this.ask.t < 120;
+    // (п. 31) pairHold: 'next' / 'all' — поки «був?» блимає, поворот телефона цьому повороту на ходу не зараховувати (чекати, чи це пара далі).
+    // На стенді (25 сценаріїв × 3) це нічого не дало, а з «телефон крутили в руці» — шкодило (349 → 1138 м), тож типово вимкнено ('none')
+    const askHold = o.pair && o.gStrict && o.pairHold !== 'none' && !!this.ask && this.ask.d === c.d && (this.ask.why === 'next' || (o.pairHold === 'all' && this.ask.why === 'turn')) && t - this.ask.t < 120;
     if (c.sgn) {
       let g = c.sgn * u; const gr = c.sgn * rot, A = Math.abs(c.ang);
       if (!this.eng && !G.handled && !askHold) {
