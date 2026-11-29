@@ -42,7 +42,8 @@ export function initOfferUi() {
     if (e && (e.why === 'no' || (e.why === 'timeout' && !(e.offer && e.offer.def)))) toast(t('rrStayToast'), '', 6000);
   });
   // (1.1.37) самі перебудували після з'їзду: новий шлях звідси чи повернення на вибраний рейс
-  bus.on('autoRoute', e => { if (e) toast(e.kind === 'chosen' ? t('autoBack') : t('autoNew', e.km), 'green', 6000); });
+  // (ідея 9) новий шлях довший за той, яким їхали, — кажемо, на скільки пізніше прибуття: «+N хв»
+  bus.on('autoRoute', e => { if (e) toast((e.kind === 'chosen' ? t('autoBack') : t('autoNew', e.km)) + (e.extra >= 1 ? ' ' + t('autoLater', e.extra) : ''), e.extra >= 1 ? 'yellow' : 'green', e.extra >= 1 ? 9000 : 6000); });
   bus.on('autoFail', e => toast(t(e && e.net ? 'autoNet' : 'autoFail'), e && e.net ? 'yellow' : 'red', 8000));
   bus.on('choiceEnd', e => {
     if (!e) return;

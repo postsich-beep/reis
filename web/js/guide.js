@@ -3,6 +3,7 @@ import { bus, log, S, RouteIndex, hav, clamp, db } from './core.js';
 import { pos, setRoute, holdRejoin } from './nav.js';
 import { speak, stopSpeak, online } from './platform.js';
 import { buildRoute, viasOf, setVias, viaSlot, VIA_MAX } from './route.js';
+import { gateAhead, scoreRoutes, loopsAt } from './gates.js';
 import { t } from './i18n.js';
 
 export const g = {
@@ -24,6 +25,7 @@ let offerT = 0, offerSeq = 0, offAsked = false, onSince = 0, lastOfferEnd = 0, c
 // S.offMode = 'ask' — як було в 1.1.28: спитати й чекати, без відповіді нічого не міняти.
 export const AUTO_SECS = 6, AUTO_STREAK_MS = 180000, AUTO_BACK_S = 120;
 let autoAt = 0, autoBusy = false, wasOff = 0, lastOnT = 0;
+let lastOnEta = 0, lastOnAt = 0;                         // (ідея 9) час прибуття, коли востаннє йшли рейсом із GPS
 const offAuto = () => S.offMode !== 'ask';
 // Чи схожий з'їзд на справжній. Підміна GPS (нею глушать) кидає точку на кілометри за мить — від такого місця рейс не перебудовуємо:
 // підміну бачили останні 10 хв, або від рейсу «від'їхали» швидше, ніж їздять (понад 45 м/с від останньої миті на рейсі).
@@ -114,7 +116,22 @@ function chosenOf(route) {
   const e = route.coords[route.coords.length - 1]; out.push([e[0], e[1]]);
   return out;
 }
-// Точки вздовж вибраного маршруту попереду: перша — за 3 км від найближчої до нас, далі кожні ~40 км (не більше 12)
+/* (п. 29, 29.11) «Ворота» вибраного варіанта — у самому рейсі (trip.gates: точка, курс, клас дороги, біля старту чи фінішу). Поки вони
+   попереду й не дають гака, перебудова в дорозі веде крізь них — тими самими хорошими дорогами, а не так, як вибере сервер (раніше шлях
+   Стрийською губився на першому ж з'їзді: точки «назад на рейс» стоять раз на 3 км, далі вирішував сервер). Пройдені — позначаємо. */
+export const GATE_PASS_M = 60;
+const gatesFrom = r => (r && Array.isArray(r.gp) ? r.gp : []).slice(0, 2).map(x => ({ lat: x.lat, lon: x.lon, brg: x.brg, cls: x.cls, end: x.end }));
+function gatesAheadOf(tr, from) {
+  if (!tr || !Array.isArray(tr.gates) || !tr.gates.length || !g.passedA || !from || from.lat == null) return [];
+  return tr.gates.filter(G => gateAhead(G, from, tr.b));
+}
+const gatePt = G => ({ lat: G.lat, lon: G.lon, brg: G.brg, rad: 40, cls: G.cls });
+// Точки «через» для шляху звідси: ворота біля старту — перед контрольними точками, що лишились, біля фінішу — після них
+function gateThrough(tr, from) {
+  const gs = gatesAheadOf(tr, from); if (!gs.length) return null;
+  return [...gs.filter(G => G.end === 'a').map(gatePt), ...viasOf(tr).slice(g.passedN), ...gs.filter(G => G.end !== 'a').map(gatePt)];
+}
+// Точки вздовж вибраного маршруту попереду: перша — за 3 км від найближчої до нас, далі кожні ~40 км (не більше 12); (п. 29) і ворота, що попереду
 function throughChosen() {
   const ch = g.trip && g.trip.chosen; if (!ch || ch.length < 2 || pos.lat == null) return null;
   const idx = new RouteIndex(ch), l = idx.locate(pos, null);
@@ -123,7 +140,12 @@ function throughChosen() {
   const n = Math.min(12, Math.max(1, Math.ceil((end - start) / 40000))), pts = [];
   for (let i = 0; i < n; i++) { const d = start + (end - start) * i / n, p = idx.at(d); pts.push({ lat: p.lat, lon: p.lon, brg: p.brg, d }); }
   for (const v of viasOf(g.trip).slice(g.passedN)) { const lv = idx.locate(v, null); if (lv && lv.d > l.d) pts.push({ lat: v.lat, lon: v.lon, d: lv.d }); }
-  return pts.sort((a, b) => a.d - b.d).map(({ lat, lon, brg }) => ({ lat, lon, brg }));
+  for (const G of gatesAheadOf(g.trip, pos)) {
+    const lg = idx.locate(G, null); if (!lg || lg.off > 150 || lg.d <= l.d + 100) continue;
+    for (let k = pts.length - 1; k >= 0; k--) if (pts[k].brg != null && Math.abs(pts[k].d - lg.d) < 250) pts.splice(k, 1);   // точка рейсу впритул до воріт — зайва
+    pts.push({ ...gatePt(G), d: lg.d });
+  }
+  return pts.sort((a, b) => a.d - b.d).map(({ d, ...p }) => p.brg == null ? { lat: p.lat, lon: p.lon } : p);
 }
 // (1.1.28) Стартуємо не з точки А: підводимо до неї, а далі ведемо ТИМ САМИМ рейсом, який водій побачив і вибрав, — крізь точки на його
 // лінії (перша за 3 км від А, далі кожні ~40 км). Раніше ділянку А → Б сервер рахував заново, і вона могла виявитись іншим варіантом.
@@ -145,6 +167,8 @@ export async function startTrip(trip, opts = {}) {
   g.trip = trip; g.active = true; g.arrived = false; g.reroutePending = null; lastOfferEnd = 0; autoAt = 0; wasOff = 0; lastOnT = 0; holdRejoin(0);
   let route = trip.route;
   if (!trip.chosen) trip.chosen = chosenOf(route);
+  trip.gates = gatesFrom(route);                           // (п. 29) ворота вибраного варіанта — у рейс
+  lastOnEta = 0;
   // Стартуємо не з точки А — ведемо до неї від поточного місця (крім випадку, коли водій уже їде цим маршрутом).
   if (!opts.onRoute && pos.lat != null && pos.mode === 'gps' && hav(pos, trip.a) > 400 && online()) {
     try { route = await buildLead(pos.spd > 2 ? pos.hdg : null); }
@@ -276,6 +300,7 @@ export function confirmChoice(i) {
   if (it.kind === 'free') tr.free = true; else delete tr.free;
   tr.soft = ['alt', 'only', 'chosen'].includes(r.soft) ? (r.soft === 'only' ? 'only' : 'chosen') : null;
   tr.chosen = chosenOf(r);
+  tr.gates = gatesFrom(r);                                 // (п. 29) водій сам вибрав інший варіант — відтепер його ворота
   log('info', 'новий маршрут затверджено: ' + it.kind + ', ' + Math.round(r.dist / 1000) + ' км');
   lastReroute = Date.now();
   applyRoute(r); say(t('rrNewVoice'), { urgent: true });
@@ -310,23 +335,41 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
   try {
     const heading = hdg != null ? hdg : pos.mode === 'gps' && pos.spd > 2 ? pos.hdg : null, from = { lat: pos.lat, lon: pos.lon };
     const through = freshOnly || force || S.keepChosen === false ? null : throughChosen();
-    const F = await buildRoute(tr, { from, heading, skipA: g.passedA, skipVia: g.passedN });
+    // (п. 29) шлях звідси — теж крізь ворота вибраного варіанта, поки вони попереду (крім «з'їхали вдруге поспіль»: водій їде по-своєму)
+    const gThr = freshOnly && !force ? null : gateThrough(tr, from);
+    let F = null;
+    if (gThr) {
+      try { F = await buildRoute(tr, { from, heading, through: gThr });
+        if (gThr.some(p => p.cls && loopsAt(F, [p.lat, p.lon]))) { log('info', 'з\'їзд: шлях крізь ворота — з розворотом біля воріт, будую без них'); F = null; } }
+      catch (e) { log('warn', 'шлях звідси крізь ворота: ' + e.message); F = null; }
+      if (!F && alive()) await new Promise(r => setTimeout(r, 1100));
+      else if (F) log('info', `з'їзд: шлях звідси — крізь ворота (${gThr.filter(p => p.cls).map(p => p.cls).join(', ')})`);
+    }
+    if (!F) F = await buildRoute(tr, { from, heading, skipA: g.passedA, skipVia: g.passedN });
     let pick = F, kind = 'fresh';
     if (through && alive()) {
       await new Promise(r => setTimeout(r, 1100));                     // публічний сервер — не частіше запиту на секунду
       try {
-        const C = await buildRoute(tr, { from, heading, through }), extra = C.time - F.time;
+        const C = await buildRoute(tr, { from, heading, through });
+        // (п. 29) «повернення» і «новий шлях» — тією самою оцінкою, що й під час побудови (клас доріг і повороти; квадрати карти вже в пам'яті).
+        // Немає даних карти — як раніше, часом.
+        let extra = C.time - F.time, how = 'за часом';
+        try { const ix = await scoreRoutes([F, C], from, tr.b, { ms: 2000 }); if (ix && F.gate && C.gate && F.gate.score != null && C.gate.score != null) { extra = C.gate.score - F.gate.score; how = 'за оцінкою'; } } catch (_) {}
         if (extra <= Math.max(AUTO_BACK_S, 0.03 * F.time)) { pick = C; kind = 'chosen'; }
-        log('info', `з'їзд: шлях звідси ${Math.round(F.dist / 1000)} км / ${Math.round(F.time / 60)} хв, повернення на вибраний рейс ${extra >= 0 ? '+' : '−'}${Math.round(Math.abs(extra) / 60)} хв — ${kind === 'chosen' ? 'повертаю на вибраний' : 'веду новим шляхом'}`);
+        log('info', `з'їзд: шлях звідси ${Math.round(F.dist / 1000)} км / ${Math.round(F.time / 60)} хв, повернення на вибраний рейс ${extra >= 0 ? '+' : '−'}${Math.round(Math.abs(extra) / 60)} хв (${how}) — ${kind === 'chosen' ? 'повертаю на вибраний' : 'веду новим шляхом'}`);
       } catch (e) { log('warn', 'повернення на вибраний маршрут: ' + e.message); }
     }
     if (alive()) {
       if (kind === 'fresh') tr.chosen = chosenOf(pick);
       holdRejoin(0);
+      // (ідея 9 з розбору навігаторів: на Sygic скаржаться, що перебудова посеред дороги веде гіршим шляхом) — сама перебудова дала шлях
+      // довший за той, яким їхали, — кажемо на картці, на скільки: «+N хв до прибуття» (час прибуття тоді, коли востаннє були на рейсі)
+      const extraMin = lastOnEta && Date.now() - lastOnAt < 20 * 60000 ? Math.round((Date.now() + pick.time * 1000 - lastOnEta) / 60000) : null;
       say(t(kind === 'chosen' ? 'voiceRejoin' : 'voiceAuto'));           // спершу про перебудову, далі — перша підказка нового шляху
       applyRoute(pick); autoAt = Date.now(); ok = true;
       if (pick.truckFail) bus.emit('truckFail', pick);
-      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000) });
+      if (extraMin != null) log('info', `перебудова: прибуття ${extraMin >= 0 ? '+' : '−'}${Math.abs(extraMin)} хв проти того, яким їхали`);
+      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin });
     }
   } catch (e) {
     log('warn', 'перебудова після з\'їзду: ' + e.message);
@@ -375,6 +418,8 @@ async function reroute(lead = false, fresh = false, force = false) {
     let r = null;
     if (through) { try { r = await buildRoute(g.trip, { from: pos, heading, through }); } catch (e) { log('warn', 'повернення на вибраний маршрут: ' + e.message); } }
     if (!r && lead) r = await buildLead(heading);                       // підведення до А — тим самим вибраним рейсом
+    // (п. 29) новий шлях (і через контрольну точку водія) — крізь ворота вибраного варіанта, поки вони попереду
+    if (!r && pos.lat != null) { const gThr = gateThrough(g.trip, pos); if (gThr) { try { r = await buildRoute(g.trip, { from: pos, heading, through: gThr }); } catch (e) { log('warn', 'новий шлях крізь ворота: ' + e.message); } } }
     if (!r) r = await buildRoute(g.trip, { from: pos.lat != null ? pos : viasOf(g.trip)[g.passedN] || g.trip.a, heading, skipA: lead ? false : g.passedA, skipVia: pos.lat != null ? g.passedN : g.passedN + 1 });
     if (fresh) g.trip.chosen = chosenOf(r);
     if (g.active) {
@@ -449,6 +494,8 @@ function update() {
 
   const d = pos.rd == null ? 0 : pos.rd;
   if (g.route.aD != null && d >= g.route.aD - 80) g.passedA = true;
+  // (п. 29) ворота проїхали — далі перебудова крізь них не веде
+  if (Array.isArray(g.trip.gates)) for (const G of g.trip.gates) if (!G.passed && (pos.mode === 'gps' || pos.onRoute) && hav(pos, G) < GATE_PASS_M) { G.passed = true; log('info', `ворота (${G.cls}) проїхали`); saveActive(); }
   { const ds = g.route.viaDs || (g.route.viaD != null ? [g.route.viaD] : []); let ch = false;
     ds.forEach((vd, k) => { if (vd != null && !viaDone[k] && d >= vd - 80) { viaDone[k] = true; ch = true; } });
     if (ch) viaPassed(viaBase + viaDone.filter(Boolean).length); }
@@ -466,6 +513,7 @@ function update() {
   let rt = curLen > 0 ? cur.time * clamp(g.distNext / curLen, 0, 1) : 0;
   for (let k = i + 1; k < mans.length; k++) rt += mans[k].time;
   g.remTime = rt; g.eta = now + rt * 1000;
+  if (pos.onRoute && pos.mode === 'gps') { lastOnEta = g.eta; lastOnAt = now; }
 
   if (pos.onRoute) {
     if (i !== lastManI) {                                   // щойно проїхали маневр: «далі N кілометрів»
