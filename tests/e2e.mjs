@@ -6282,9 +6282,14 @@ if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   await page.click(`#rvList .rv-row[data-i="${iB}"]`); await sleep(900); await shot(page, `58-${sc.n}-break`);
   // г) фільтр «Обмеження»
   await page.click('#rv [data-rvf="lim"]'); await sleep(300); const s5 = await rvst();
-  ok(`[${T}] фільтр «Обмеження»: ${s5.rows.map(x => x.k).join(', ')} (кнопки: ${s5.chips.join(' | ')})`, s5.filter === 'lim' && s5.rows.length === 5 && s5.rows.slice(1, -1).every(x => ['limit', 'tight', 'warn', 'kyiv', 'wx', 'air'].includes(x.k)), JSON.stringify(s5.rows.map(x => x.k)));
-  await page.click('#rv [data-rvf="all"]'); await sleep(300);
+  ok(`[${T}] фільтр «Обмеження»: ${s5.rows.map(x => x.k).join(', ')} (кнопки: ${s5.chips.join(' | ')})`, s5.filter === 'lim' && s5.rows.length === s5.items.filter(x => ['limit', 'tight', 'warn', 'kyiv', 'wx', 'air'].includes(x.k)).length + 2 && s5.rows.filter(x => ['limit', 'tight'].includes(x.k)).length === 3 && s5.rows.slice(1, -1).every(x => ['limit', 'tight', 'warn', 'kyiv', 'wx', 'air'].includes(x.k)), JSON.stringify(s5.rows.map(x => x.k)));
+  const dl = (await rvst()).dots;
+  await page.click('#rv [data-rvf="all"]'); await sleep(300); const s6 = await rvst();
+  ok(`[${T}] на карті — точки лише вибраного: «Обмеження» ${dl}, «Усе» ${s6.dots}`, dl === s5.rows.length - 2 && s6.dots === s6.items.length - 2, String(dl));
   const rd = await readCheck(page, '#rv', '#rvList');
+  if (tab) { await app(page, () => { window.__app.S.theme = 'night'; window.__app.map.applyTheme(); }); await sleep(400); await shot(page, '58-tab-night');
+    const rdn = await readCheck(page, '#rv', '#rvList'); await app(page, () => { window.__app.S.theme = 'day'; window.__app.map.applyTheme(); }); await sleep(300);
+    ok(`[${T}] уночі огляд теж читається ${rdn.length ? '— ' + rdn.join('; ') : ''}`, !rdn.length, rdn.join(' | ')); }
   ok(`[${T}] огляд читається: написи не дрібніші 12 px, не обрізані, не перекриті, контраст ≥ 3:1 ${rd.length ? '— ' + rd.join('; ') : ''}`, !rd.length, rd.join(' | '));
   // д) «Прогнати»: позначка їде вздовж рейсу з прискоренням, список підсвічує; без голосу й без ведення
   await page.click(`#rvList .rv-row[data-i="0"]`); await sleep(500);
@@ -6316,6 +6321,16 @@ if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
   // ж) у мережу огляд нічого не шле (крім знімків супутника після «Фініш згори»)
   const extR = EXT.slice(ext0).filter(u => !/server\.arcgisonline\.com/.test(u)), satBefore = EXT.slice(ext0, ext1).filter(u => /arcgisonline/.test(u)).length;
   ok(`[${T}] за весь огляд — жодного запиту в мережу (маршрут ${routeReqs.length - rq0}, пошук ${geoReqs.length - geo0}, інше: ${extR.length}); знімки супутника — лише після «Фініш згори» (до того — ${satBefore})`, extR.length === 0 && routeReqs.length === rq0 && geoReqs.length === geo0 && satBefore === 0, JSON.stringify(extR.slice(0, 5)));
+  // ж2) спека, тривога й ворота — лише коли програма вже знає їх для рейсу (тут підставляємо так, ніби вони вже прийшли): список перераховується сам
+  const wx1 = await app(page, async () => { const A = window.__app, v = A.review.rv, c = v.route.coords, n = c.length;
+    v.route.heat = { maxT: 31, first: { d: 12000, when: Date.now() + 900e3, temp: 31, town: 'Тестове' }, at: Date.now() };
+    v.route.gate = { cls: 'primary', end: 'b', p: [c[n - 12][0], c[n - 12][1]] };
+    v.trip.regions = [{ id: 'kharkiv', d: 0 }, { id: 'poltava', d: 15000 }]; A.feed.feed.air = { ...(A.feed.feed.air || {}), poltava: true };
+    A.bus.emit('feed', A.feed.feed); await new Promise(r => setTimeout(r, 200));
+    return v.items.filter(x => ['wx', 'air', 'gate'].includes(x.k)).map(x => ({ k: x.k, d: Math.round(x.d), title: x.title })); });
+  ok(`[${T}] спека, тривога й ворота на рейсі — у списку на своїх місцях: ${wx1.map(x => `${x.k}@${(x.d / 1000).toFixed(1)} «${x.title}»`).join(', ')}`,
+    wx1.some(x => x.k === 'wx' && x.d === 12000 && /Спека до \+31/.test(x.title)) && wx1.some(x => x.k === 'air' && x.d === 15000 && /Полтавськ/.test(x.title)) && wx1.some(x => x.k === 'gate' && x.d > 25000 && /до фінішу/.test(x.title)), JSON.stringify(wx1));
+  await page.click('#rv [data-rvf="lim"]'); await sleep(300); await shot(page, `58-${sc.n}-limits`); await page.click('#rv [data-rvf="all"]'); await sleep(200);
   // з) «Готово» — назад на шторку вибору маршруту; варіанти знову на карті
   await page.click('#rv .pl-ok'); await sleep(700);
   const d1 = await app(page, () => ({ open: window.__app.review.rv.open, pick: !document.getElementById('routePick').hidden, alts: (window.__app.map.map.getSource('route-alts')._data.features || []).length, top: getComputedStyle(document.getElementById('top')).visibility, rvSrc: !!window.__app.map.map.getSource('rv-pts'), clean: document.body.classList.contains('map-clean') }));
@@ -6345,6 +6360,19 @@ if (run('58')) for (const sc of [{ n: 'tab', w: 1000, h: 540, dpr: 1, title: 'п
     await page.click('#rv .pl-ok'); await sleep(600);
     const a2 = await app(page, () => ({ open: window.__app.review.rv.open, arch: !document.getElementById('panel').hidden && !!document.querySelector('#panelBody .arch') }));
     ok(`[${T}] «Архів рейсів» → око — огляд збереженого рейсу (${a1.items.length} рядків, рейс на карті: поза ${ra.out} з ${ra.n}); «Готово» — назад в архів`, a1.open && a1.items.length >= 8 && ra.out === 0 && !a2.open && a2.arch, JSON.stringify({ a2, ra }));
+  }
+  if (!tab) {
+    // м) довгий рейс (10 год за планом): перерви кожні 4,5 год — перша за 18 хв (уже 4 год 12 хв за кермом); «Легкова» — без обмежень для фур
+    const lg = await app(page, ([cs, n]) => { const A = window.__app, mk = (costing, time) => ({ id: 't-rv-' + costing, a: { lat: cs[0][0], lon: cs[0][1], label: 'Старт' }, b: { lat: cs[n - 1][0], lon: cs[n - 1][1], label: 'Фініш' }, costing,
+      route: { coords: cs, costing, mans: [{ type: 1, ins: 'Рушайте', street: 'М-03', streets: ['М-03'], i0: 0, i1: n - 1, len: 26800, time }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time } });
+      const t0 = performance.now(); A.review.openReview(mk('truck', 36000)); const ms = Math.round(performance.now() - t0);
+      const br = A.review.rv.items.filter(x => x.k === 'brk').map(x => Math.round(x.t / 60)), kv1 = document.querySelector('#rv .rv-kv').textContent.replace(/\s+/g, ' ');
+      A.review.closeReview('again'); A.review.openReview(mk('auto', 1800));
+      const car = { lim: A.review.rv.items.filter(x => ['limit', 'tight', 'warn'].includes(x.k)).length, kv: document.querySelector('#rv .rv-kv').textContent.replace(/\s+/g, ' ').trim(), go: !!document.querySelector('#rv [data-rv="go"]') };
+      A.review.closeReview('again'); return { ms, br, kv1, car }; }, [coords, coords.length]);
+    ok(`[${T}] рейс на 10 год за планом: перерви за ${lg.br.join(', ')} хв (кожні 4,5 год, перша — коли закінчаться 4,5 год з уже проїханими 4 год 12 хв); огляд відкрито за ${lg.ms} мс`,
+      lg.br.length === 3 && Math.abs(lg.br[0] - 18) <= 1 && Math.abs(lg.br[1] - 288) <= 1 && Math.abs(lg.br[2] - 558) <= 1, JSON.stringify(lg));
+    ok(`[${T}] «Легкова»: обмежень для фур не рахуємо (${lg.car.lim}), у зведенні «${lg.car.kv}»; без «Поїхали», якщо відкрито не з плану рейсу`, lg.car.lim === 0 && /Легкова/.test(lg.car.kv) && !lg.car.go, JSON.stringify(lg.car));
   }
   ok(`[${T}] прохід 58 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();

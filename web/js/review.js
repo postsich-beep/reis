@@ -37,7 +37,7 @@ import { t } from './i18n.js';
 export const RV_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
 export const RV = { SPEEDS: [20, 50, 100, 200], SPEED0: 50, DRIVE_S: 4.5 * 3600, BREAK_NEAR_M: 30000, BREAK_OFF_M: 3000, VP_OFF_M: 3000, FUEL_OFF_M: 300, PARK_OFF_M: 800, FUEL_WIN_M: 25000, PARK_WIN_M: 5000, ROAD_MIN_M: 1500 };
 /** Стан огляду (для перевірок — window.__app.review.rv). */
-export const rv = { open: false, trip: null, route: null, idx: null, tp: null, items: [], cur: -1, filter: 'all', from: '', opts: null, tall: false, sat: false, run: null, stats: null };
+export const rv = { open: false, trip: null, route: null, idx: null, tp: null, cps: null, items: [], cur: -1, filter: 'all', from: '', opts: null, tall: false, sat: false, run: null, stats: null };
 export const rvIsOpen = () => rv.open;
 
 /* ---------- плановий час уздовж рейсу ---------- */
@@ -133,7 +133,8 @@ export function buildItems(trip, route) {
   const idx = rv.idx, total = idx.total, items = [], truck = truckTrip(trip);
   items.push({ k: 'start', d: 0, ...at(0), title: trip.a && trip.a.label || t('rvStart'), sub: t('rvStart') });
   // контрольні повороти — ті самі, що на карті без GPS
-  for (const c of controlPoints(headingProfile(idx))) {
+  if (!rv.cps) rv.cps = controlPoints(headingProfile(idx));          // рахуємо раз на огляд: на рейсі в 1000 км це десятки мілісекунд
+  for (const c of rv.cps) {
     const m = manNear(route, c.d), side = t(c.ang > 0 ? 'cpRight' : 'cpLeft');
     const title = c.sgn === 0 ? t('rvTurnComplex') : t(c.cls === 'red' ? 'cpRed' : 'cpYellow', side);
     items.push({ k: 'turn', lvl: c.cls, d: c.d, ...at(c.d), ang: c.ang, sgn: c.sgn, title: title[0].toUpperCase() + title.slice(1), sub: [m ? m.ins.replace(/\.$/, '') : '', Math.abs(c.ang) + '°'].filter(Boolean).join(' · ') });
@@ -220,7 +221,7 @@ function flyItem(it) {
 /* ---------- на карті: точки списку, вибрана, позначка «Прогнати», знімок супутника ---------- */
 let selMk = null, runMk = null, mapHooked = false;
 function geo() {
-  return { type: 'FeatureCollection', features: rv.items.filter(x => x.k !== 'start' && x.k !== 'finish').map(x => ({ type: 'Feature', properties: { i: x.i, c: DOT[x.k === 'turn' ? 'turn' + x.lvl : x.k] || '#5a6470', s: x.k === 'turn' ? 0 : 1 }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) };
+  return { type: 'FeatureCollection', features: shown().filter(x => x.k !== 'start' && x.k !== 'finish').map(x => ({ type: 'Feature', properties: { i: x.i, c: DOT[x.k === 'turn' ? 'turn' + x.lvl : x.k] || '#5a6470', s: x.k === 'turn' ? 0 : 1 }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) };
 }
 let layT = 0, layN = 0;
 function layersOn() {
@@ -399,7 +400,8 @@ function frame(now) {
   const p = rv.idx.at(r.d);
   if (runMk) runMk.setLngLat([p.lon, p.lat]).setRotation(p.brg);
   const m = mapM.map;
-  if (m && !mapM.view.down && now - (r.cam || 0) > 60) { r.cam = now; hold(); m.easeTo({ center: [p.lon, p.lat], duration: 0, offset: offsetFor(freeRect()) }); }
+  // карта за позначкою; водій торкнувся карти (роздивляється) — 2,5 с не смикаємо
+  if (m && !mapM.view.down && Date.now() - (mapM.view.touchT || 0) > 2500 && now - (r.cam || 0) > 60) { r.cam = now; hold(); m.easeTo({ center: [p.lon, p.lat], duration: 0, offset: offsetFor(freeRect()) }); }
   // список: що зараз під позначкою (останнє, до якого доїхали)
   const L = shown(); let hi = -1; for (const x of L) { if (x.d <= r.d + 30) hi = x.i; else break; }
   if (hi !== r.hi) { const o = rowOf(r.hi); if (o) o.classList.remove('run'); r.hi = hi; const n = rowOf(hi); if (n) { n.classList.add('run'); scrollTo(n); } }
@@ -441,9 +443,10 @@ function finishTop() {
 export function openReview(trip, opts = {}) {
   const route = trip && trip.route; if (!route || !route.coords || route.coords.length < 2) return false;
   if (rv.open) closeReview('again');
-  Object.assign(rv, { open: true, trip, route, idx: indexOfRoute(route) || new RouteIndex(route.coords), from: opts.from || '', opts, cur: -1, filter: 'all', tall: false, sat: false, run: null });
+  Object.assign(rv, { open: true, trip, route, idx: indexOfRoute(route) || new RouteIndex(route.coords), cps: null, from: opts.from || '', opts, cur: -1, filter: 'all', tall: false, sat: false, run: null, fkey: '' });
   rv.tp = timeProfile(route, rv.idx);
   rv.items = buildItems(trip, route);
+  rv.fkey = (trip.regions || []).filter(r => feed.air && feed.air[r.id]).map(r => r.id).join() + '|' + (feed.items || []).filter(x => x.src === 'wx').length;
   const pk = $('routePick'); if (pk && !pk.hidden && !pk.dataset.mode) pk.hidden = true;
   if (currentPanel()) closePanel();
   { const q = $('quick'); if (q) q.hidden = true; const pi = $('pick'); if (pi) pi.hidden = true; }
@@ -470,7 +473,8 @@ export function closeReview(why = 'done') {
   if (why === 'go' && o.onGo) o.onGo();
   else if (why !== 'again' && o.onDone) o.onDone();
 }
-function rebuild() {
+/** Перерахувати список (довідник проблемних місць довантажився, з'явилась тривога чи погода на рейсі…). */
+export function rebuild() {
   if (!rv.open) return;
   const key = rv.items[rv.cur] && rv.items[rv.cur].key;
   rv.items = buildItems(rv.trip, rv.route);
@@ -483,7 +487,7 @@ function onClick(e) {
   const row = e.target.closest('.rv-row');
   if (row) { if (rv.run) runStop(); select(+row.dataset.i, { scroll: false }); return; }
   const f = e.target.closest('[data-rvf]');
-  if (f) { rv.filter = f.dataset.rvf; listSync(); layersOn(); return; }
+  if (f) { rv.filter = f.dataset.rvf; listSync(); const L = $('rvList'); if (L) L.scrollTop = 0; scrollTo(rowOf(rv.cur)); posSync(); layersOn(); return; }
   const b = e.target.closest('[data-rv]'); if (!b) return;
   const k = b.dataset.rv;
   if (k === 'zin' || k === 'zout') { hold(); mapM.zoomBy(k === 'zin' ? 1 : -1); hold(); }
@@ -501,6 +505,8 @@ function onClick(e) {
 }
 export function init() {
   bus.on('hazards', rebuild); bus.on('vplaces', rebuild); bus.on('stopsdb', rebuild);
+  // стрічка подій: перераховуємо, лише коли змінились тривоги в областях рейсу чи погода (стрічка оновлюється часто)
+  bus.on('feed', () => { if (!rv.open) return; const k = (rv.trip.regions || []).filter(r => feed.air && feed.air[r.id]).map(r => r.id).join() + '|' + (feed.items || []).filter(x => x.src === 'wx').length; if (k !== rv.fkey) { rv.fkey = k; rebuild(); } });
   bus.on('trip', () => { if (rv.open && g.active) closeReview('again'); });
   let wasSide = null;
   window.addEventListener('resize', () => { if (!rv.open) return; const s = side(); if (s !== wasSide) { wasSide = s; render(); requestAnimationFrame(fitAll); } });
