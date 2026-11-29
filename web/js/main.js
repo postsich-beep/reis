@@ -36,6 +36,7 @@ import * as uiJourney from './ui_journey.js';
 import { initOfferUi } from './ui_offer.js';
 import { initSearch } from './ui_search.js';
 import { initObdUi } from './ui_obd.js';
+import { initOnboard } from './ui_onboard.js';
 import * as obd from './obd.js';
 import * as safe from './safe.js';
 import * as backup from './backup.js';
@@ -60,6 +61,7 @@ async function boot() {
   stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init();
   P.nativeReady(); P.startLocation(); P.keepAwake(S.keepAwake !== false);
   resumeTrip().catch(() => false).then(() => journey.afterResume());   // (1.1.25) рейс не відновлено — недописаний пройдений шлях завершуємо й питаємо, чи зберегти
+  initOnboard();                          // (п. 17) перший запуск — екран «навіщо місце»; немає доступу — плашка «Дозволити»
   const b = document.getElementById('boot');
   setTimeout(() => b.classList.add('gone'), 500); setTimeout(() => b.remove(), 1200);
   if ('serviceWorker' in navigator && !P.isNative && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

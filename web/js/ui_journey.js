@@ -43,11 +43,11 @@ async function listClick(e) {
   const op = e.target.closest('[data-jopen]'); if (op) jvOpen(op.dataset.jopen);
 }
 definePanel('journeys', {
-  title: () => t('jrTitle'), back: 'settings',
+  title: () => t('jrTitle'), back: 'archive', tab: 'trip',          // (п. 20.7) поїздки — поруч з «Архівом рейсів», а не в «Налаштуваннях»
   render(body) { body.innerHTML = listHtml(); body.onclick = listClick; body.oninput = null; body.onfocusin = null; },
   update(body) { body.innerHTML = listHtml(); }
 });
-/** Кнопка в «Налаштуваннях»: «Архів поїздок» із кількістю. */
+/** Кнопка «Архів поїздок» із кількістю — згори в «Архіві рейсів» (п. 20.7; до 1.1.40 — у «Налаштуваннях»). */
 export const journeysBtnHtml = () => `<div class="btns jr-entry"><button class="btn wide" data-act="journeys">${ICON.archive}<span>${t('jrTitle')}</span>${jr.list.length ? `<i>${jr.list.length}</i>` : ''}</button></div>`;
 
 /* ---------- одна поїздка на карті ---------- */

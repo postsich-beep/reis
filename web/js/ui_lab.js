@@ -12,8 +12,9 @@ import { drawStops } from './map.js';
 import { sim, start as simStart, stop as simStop, setLost, setSpoof, setSpeed } from './sim.js';
 import * as rough from './rough.js';
 import { track, trackKm, exportGpx, clearTrack } from './track.js';
-import { journeysBtnHtml } from './ui_journey.js';
-import { $, ICON, RL, toast, definePanel, openPanel, refresh, esc, toggleRow } from './ui_base.js';
+import { vp, adOn as vpAdOn, adStats } from './vplaces.js';
+import { noLoc } from './ui_onboard.js';
+import { $, ICON, RL, toast, definePanel, openPanel, refresh, esc, toggleRow, currentPanel } from './ui_base.js';
 import { locState, lostReason, nextCp, cpWhat } from './ui.js';
 import { t } from './i18n.js';
 import { micName } from './chat.js';
@@ -55,7 +56,7 @@ function labHtml() {
   h += `<div class="sec">${t('labRough')}</div><div class="muted" style="margin:0 2px 8px">${t('labRoughHint')}</div><div class="list">${toggleRow('rough', t('tg_rough'), t('tgd_rough'), S.rough)}${toggleRow('roughMap', t('tg_roughMap'), t('tgd_roughMap'), S.roughMap)}</div><div id="roughBox">${roughHtml()}</div>`;
   h += `<div class="sec">${t('labTest')}</div><div id="simBox">${simHtml()}</div>`;
   h += `<div class="sec">${t('labSoon')}</div><div class="list">${SOON.map(k => toggleRow(k, t('soon_' + k), t('soond_' + k), false, t('soon'))).join('')}</div>`;
-  h += `<div class="sec">${t('labMore')}</div><div class="btns"><button class="btn" data-go="settings">${t('settings')}</button><button class="btn" data-go="channels">${t('channels')}</button></div>
+  h += `<div class="sec">${t('labMore')}</div><div class="btns"><button class="btn" data-go="settings">${t('settings')}</button>${svcOk() ? `<button class="btn" data-go="setSvc">${t('setSvc')}</button>` : ''}<button class="btn" data-go="channels">${t('channels')}</button></div>
     <div class="btns"><button class="btn" data-go="gps">GPS</button><button class="btn" data-go="diag">${t('diag')}</button><button class="btn" data-go="about">${t('about')}</button></div>`;
   return h;
 }
@@ -150,79 +151,94 @@ function micHtml() {
   else if (i.onDevice) h += `<div class="btns" style="margin-top:0"><button class="btn sm wide" data-act="micLang">${t('micLang')}</button></div>` + note('micLangHint');
   return h;
 }
+/* (п. 18) «Налаштування» — один екран основного: тема, звук і голос, фура, офлайн-карта, «Зійшли з рейсу», вікно поверх. Решта —
+   «Додатково» (кнопка внизу). Ключ Claude, модель, токен тривог і адреси серверів — «Службові»: лише через Лабораторію (на логотипі
+   два дотики, на другому тримати 3 с) → «Службові». Поля й обробники ті самі (id не мінялись) — це той самий екран, лише інший набір
+   розділів: 'settings' — основне, 'setMore' — додатково, 'setSvc' — службове. */
+const svcOk = () => (P.appInfo() || {}).store !== 'play';        // (п. 18, 54) у збірці для Google Play службових полів немає зовсім
+const setView = () => { const c = currentPanel(); return c === 'setMore' ? 'more' : c === 'setSvc' ? 'svc' : 'main'; };
 function settingsHtml() {
   const tr = S.truck, num = (id, label, v, step = '0.1', max = '') => `<label>${label}<input id="${id}" type="number" inputmode="decimal" step="${step}"${max ? ` max="${max}"` : ''} value="${v}"></label>`;
   const tog = k => toggleRow(k, t('set_' + k), t('setd_' + k), S[k]);
   const styleOn = STYLES.find(x => x[1] === S.styleUrl);
-  return `${logoHtml()}
-  ${journeysBtnHtml()}
-  ${trailHtml()}
-  <div class="sec">${t('secScreen')}</div>
-  <div class="muted" style="margin:0 2px 6px">${t('setTheme')}</div>
-  ${seg('theme', [['auto', t('themeAuto'), S.theme === 'auto'], ['day', t('themeDay'), S.theme === 'day'], ['night', t('themeNight'), S.theme === 'night']])}
-  <div class="muted" style="margin:-4px 2px 10px">${t('themeHint')}</div>
-  <div class="muted" style="margin:0 2px 6px">${t('setPassed')}</div>
-  ${seg('passed', [['hide', t('passed_hide'), S.passed !== 'grey'], ['grey', t('passed_grey'), S.passed === 'grey']])}
+  const view = setView();
+  if (view === 'svc' && !svcOk()) return '';
+  if (view === 'svc') return [
+    `<div class="muted set-svc-hint">${t('setSvcHint')}</div>`,
+    `<div class="sec">Claude</div><div class="form">
+    <label class="full">${t('setKey')}<input id="s_apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(S.apiKey)}" placeholder="sk-ant-…"></label>
+    <label class="full">${t('setModel')}<select id="s_model">${['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'].map(m => `<option ${S.model === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
+  <div class="muted" style="margin-top:6px">${t('setKeyHint')}</div>`,
+    `<div class="muted" id="keySaved" style="margin-top:4px">${S.apiKey ? esc(t('keySaved', maskKey(S.apiKey))) : ''}</div>`,
+    `<div class="sec">${t('setSources')}</div><div class="form">
+    <label class="full">${t('setAlertsToken')}<input id="s_alertsToken" type="password" autocomplete="off" spellcheck="false" value="${esc(S.alertsToken)}"></label>
+    <label class="full">${t('setRouteUrl')}<input id="s_routeUrl" autocomplete="off" value="${esc(S.routeUrl)}"></label>
+    <label class="full">${t('setStyleUrl')}<input id="s_styleUrl" autocomplete="off" value="${esc(S.styleUrl)}"></label>
+    <label class="full">${t('setSatUrl')}<input id="s_satUrl" autocomplete="off" value="${esc(S.satUrl)}"></label></div>`,
+    adStatsHtml()                                                  // (п. 24) лічильники реклами в цьому телефоні
+  ].join('\n');
+  if (view === 'more') return [
+    `<div class="sec">${t('secScreen')}</div>
   <div class="muted" style="margin:0 2px 6px">${t('setGlass')}</div>
   ${seg('glass', [['low', t('glass_low'), S.glass === 'low'], ['mid', t('glass_mid'), S.glass === 'mid'], ['high', t('glass_high'), S.glass === 'high'], ['max', t('glass_max'), S.glass === 'max']])}
   <div class="muted" style="margin:-4px 2px 10px">${t('glassHint')}</div>
   <div class="muted" style="margin:0 2px 6px">${t('setMapStyle')}</div>
   ${offlineActive() ? `<div class="muted" style="margin:0 2px 10px">${t('styleOffNote')}</div>` : seg('style', STYLES.map(([k, u]) => [k, t('style_' + k), S.styleUrl === u]))}
-  <div class="list">${tog('view3d')}${tog('autoCenter')}${tog('keepAwake')}${toggleRow('pip', t('set_pip'), t(P.pipCapable() ? 'setd_pip' : P.isNative ? 'setd_pipOld' : 'setd_pipWeb'), S.pip !== false)}${tog('routeCats')}</div>
-
-  <div class="sec">${t('secPoints')}</div>
-  <div id="ptsSec">${pointsHtml()}</div>
-
-  <div class="sec">${t('secOffline')}</div>
-  <div id="offSec">${offlineHtml()}</div>
-
-  <div class="sec">${t('secSound')}</div>
+  <div class="muted" style="margin:0 2px 6px">${t('setPassed')}</div>
+  ${seg('passed', [['hide', t('passed_hide'), S.passed !== 'grey'], ['grey', t('passed_grey'), S.passed === 'grey']])}
+  <div class="list">${tog('view3d')}${tog('autoCenter')}${tog('keepAwake')}${tog('routeCats')}</div>`,
+    `<div class="sec">${t('secPoints')}</div>
+  <div id="ptsSec">${pointsHtml()}</div>`,
+    `<div class="sec">${t('secMic')}</div>
+  <div id="micSec">${micHtml()}</div>`,
+    `<div class="sec">${t('secNotify')}</div>
+  <div class="list">${tog('popups')}${tog('notify')}${tog('repShare')}</div>`,
+    repKeyHtml(),                                                  // код групи — одразу під «Обмін позначками»
+    `<div class="sec">${t('setAhead')}</div><div class="form">
+    ${num('s_aheadH', t('setAheadH'), S.aheadH, '0.5')}${num('s_nearKm', t('setNearKm'), S.nearKm, '10')}${num('s_stopKm', t('setStopKm'), S.stopKm, '5')}</div>
+  <div class="muted" style="margin-top:6px">${t('setNearHint')}</div>`,
+    trailHtml(),                                                   // «Пройдений шлях»: «Безпечний шлях» («Архів поїздок» — у «Рейс → Архів рейсів»)
+    P.isNative ? `<div class="sec">${t('secPerm')}</div><div class="btns" style="margin-top:0"><button class="btn" data-act="appset">${t('openAppSettings')}</button><button class="btn" data-act="locset">${t('openLocSettings')}</button></div><div class="muted" style="margin-top:6px">${t('appSettingsHint')}</div>` : '',
+    dataHtml(),                                                    // «Перенесення даних»: «Зберегти дані у файл / Завантажити»
+    `<div class="btns"><button class="btn sm" data-act="resetLearn">${t('resetLearn')}</button><button class="btn sm" data-act="clearFeed">${t('clearFeed')}</button></div>`
+  ].join('\n');
+  return [
+    logoHtml(),
+    `<div class="sec">${t('setTheme')}</div>
+  ${seg('theme', [['auto', t('themeAuto'), S.theme === 'auto'], ['day', t('themeDay'), S.theme === 'day'], ['night', t('themeNight'), S.theme === 'night']])}
+  <div class="muted" style="margin:-4px 2px 10px">${t('themeHint')}</div>`,
+    `<div class="sec">${t('secSound')}</div>
   <div class="list">${tog('voice')}${tog('vibrate')}${tog('cpSound')}</div>
   <div class="sec">${t('secVoice')}</div>
   <div id="voiceSec">${voiceHtml()}</div>
   <div class="muted" style="margin:10px 2px 6px">${t('setRate')}</div>
   ${seg('rate', RATES.map(([k, r]) => [k, t('rate_' + k), Math.abs((S.ttsRate || 1) - r) < 0.05]))}
-  <div class="btns" style="margin-top:0"><button class="btn wide" data-act="testVoice">${t('testVoice')}</button></div>
-  <div class="sec">${t('secMic')}</div>
-  <div id="micSec">${micHtml()}</div>
-
-  <div class="sec">${t('secNotify')}</div>
-  <div class="list">${tog('popups')}${tog('notify')}${tog('repShare')}</div>
-  ${repKeyHtml()}
-
-  <div class="sec">${t('setTruck')}</div><div class="form">
+  <div class="btns" style="margin-top:0"><button class="btn wide" data-act="testVoice">${t('testVoice')}</button></div>`,
+    `<div class="sec">${t('setTruck')}</div><div class="form">
     ${num('tr_height', t('trHeight'), tr.height)}${num('tr_width', t('trWidth'), tr.width, '0.05')}${num('tr_length', t('trLength'), tr.length)}${num('tr_weight', t('trWeight'), tr.weight, '0.5', TRUCK_MAX_T)}${num('tr_axle', t('trAxle'), tr.axle, '0.5')}${num('tr_vmax', t('trVmax'), tr.vmax, '5')}
     <label>${t('trHazmat')}<select id="tr_hazmat"><option value="0" ${tr.hazmat ? '' : 'selected'}>${t('no')}</option><option value="1" ${tr.hazmat ? 'selected' : ''}>${t('yes')}</option></select></label></div>
   <div class="muted" style="margin-top:6px">${t('setTruckHint')}</div>
   <div class="muted" style="margin:12px 2px 6px">${t('setHgvBan')}</div>
   ${seg('hgvBan', [['avoid', t('hgv_avoid'), S.hgvBan === 'avoid'], ['ask', t('hgv_ask'), (S.hgvBan || 'ask') === 'ask'], ['go', t('hgv_go'), S.hgvBan === 'go']])}
   <div class="muted" id="hgvHint" style="margin:-4px 2px 10px">${t('hgvHint_' + (S.hgvBan || 'ask'))}</div>
-  <div class="list" style="margin-top:8px">${tog('heatExempt')}</div>
-  <div class="muted" style="margin:12px 2px 6px">${t('setOffMode')}</div>
+  <div class="list" style="margin-top:8px">${tog('heatExempt')}</div>`,
+    `<div class="sec">${t('secOffline')}</div>
+  <div id="offSec">${offlineHtml()}</div>`,
+    `<div class="sec">${t('secTripRun')}</div>
+  <div class="muted" style="margin:0 2px 6px">${t('setOffMode')}</div>
   ${seg('offMode', [['auto', t('offMode_auto'), S.offMode !== 'ask'], ['ask', t('offMode_ask'), S.offMode === 'ask']])}
   <div class="muted" id="offHint" style="margin:-4px 2px 10px">${t('offHint_' + (S.offMode === 'ask' ? 'ask' : 'auto'))}</div>
-
-  <div class="sec">${t('setAhead')}</div><div class="form">
-    ${num('s_aheadH', t('setAheadH'), S.aheadH, '0.5')}${num('s_nearKm', t('setNearKm'), S.nearKm, '10')}${num('s_stopKm', t('setStopKm'), S.stopKm, '5')}</div>
-  <div class="muted" style="margin-top:6px">${t('setNearHint')}</div>
-
-  <div class="sec">Claude</div><div class="form">
-    <label class="full">${t('setKey')}<input id="s_apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(S.apiKey)}" placeholder="sk-ant-…"></label>
-    <label class="full">${t('setModel')}<select id="s_model">${['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'].map(m => `<option ${S.model === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
-  <div class="muted" style="margin-top:6px">${t('setKeyHint')}</div>
-  <div class="muted" id="keySaved" style="margin-top:4px">${S.apiKey ? esc(t('keySaved', maskKey(S.apiKey))) : ''}</div>
-
-  ${P.isNative ? `<div class="sec">${t('secPerm')}</div><div class="btns" style="margin-top:0"><button class="btn" data-act="appset">${t('openAppSettings')}</button><button class="btn" data-act="locset">${t('openLocSettings')}</button></div><div class="muted" style="margin-top:6px">${t('appSettingsHint')}</div>` : ''}
-
-  ${dataHtml()}
-
-  <div class="sec">${t('setSources')}</div><div class="form">
-    <label class="full">${t('setAlertsToken')}<input id="s_alertsToken" type="password" autocomplete="off" spellcheck="false" value="${esc(S.alertsToken)}"></label>
-    <label class="full">${t('setRouteUrl')}<input id="s_routeUrl" autocomplete="off" value="${esc(S.routeUrl)}"></label>
-    <label class="full">${t('setStyleUrl')}<input id="s_styleUrl" autocomplete="off" value="${esc(S.styleUrl)}"></label>
-    <label class="full">${t('setSatUrl')}<input id="s_satUrl" autocomplete="off" value="${esc(S.satUrl)}"></label></div>
-  <div class="btns"><button class="btn sm" data-act="resetLearn">${t('resetLearn')}</button><button class="btn sm" data-act="clearFeed">${t('clearFeed')}</button></div>
-  <div class="btns"><button class="btn sm wide" data-act="about">${t('about')} · ${VERSION.name}</button></div>`;
+  <div class="list">${toggleRow('pip', t('set_pip'), t(P.pipCapable() ? 'setd_pip' : P.isNative ? 'setd_pipOld' : 'setd_pipWeb'), S.pip !== false)}</div>`,
+    `<div class="btns set-more"><button class="btn wide" data-act="setMore"><span><b>${t('setMore')}</b><small>${t('setMoreHint')}</small></span><i aria-hidden="true">›</i></button></div>
+  <div class="btns"><button class="btn sm wide" data-act="about">${t('about')} · ${VERSION.name}</button></div>`
+  ].join('\n');
+}
+/** (п. 24) «Службові» → реклама: скільки разів рекламне місце показано в цьому телефоні (нікуди не надсилається). */
+function adStatsHtml() {
+  const ads = vp.list.filter(p => p.ad), st = adStats();
+  return `<div class="sec">${t('adStatsSec')}</div>` + (ads.length ? `<div class="list">${ads.map(p => { const r = st[p.id] || {};
+    return `<div class="item"><div class="grow"><div class="t">${esc(p.name)}${vpAdOn(p) ? '' : ' · ' + esc(t('vpAdUntil', p.ad.until || ''))}</div><div class="muted">${esc(t('adStatsRow', r.card || 0, r.list || 0, r.voice || 0, r.route || 0, r.cx || 0))}</div></div></div>`; }).join('')}</div>`
+    : `<div class="muted">${t('adStatsNone')}</div>`);
 }
 // «Номери будинків без мережі»: що є на сервері, що вже в телефоні, кнопки «завантажити / зупинити / видалити»
 const addrMB = b => (b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ','), addrNum = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -247,7 +263,7 @@ async function addrPackFill() {
   if (i.err && !i.busy) txt += ' ' + t('addrPackErr', i.err);
   st.textContent = txt; pr.innerHTML = prog; bt.innerHTML = btns;
 }
-definePanel('settings', {
+const settingsPanel = {
   title: () => t('settings'),
   render(body) {
     body.innerHTML = settingsHtml();
@@ -288,6 +304,7 @@ definePanel('settings', {
         return;
       }
       const a = b.dataset.act;
+      if (a === 'setMore') { openPanel('setMore'); return; }
       if (a === 'journeys') { openPanel('journeys'); return; }
       if (a === 'repKeyShow' || a === 'repKeyNew') { repKeyAct(a, b); return; }
       if (a === 'spMy' || a === 'spDel') { trailAct(a); return; }
@@ -327,7 +344,11 @@ definePanel('settings', {
       }
     };
   }
-});
+};
+definePanel('settings', settingsPanel);
+// (п. 18) той самий екран — «Додатково» (назад — у «Налаштування») і «Службові» (назад — у Лабораторію)
+definePanel('setMore', { ...settingsPanel, title: () => t('setMore'), back: 'settings' });
+definePanel('setSvc', { ...settingsPanel, title: () => t('setSvcTitle'), back: 'lab' });
 
 /* =====================  TELEGRAM-КАНАЛИ  ===================== */
 function channelsHtml() {
@@ -376,7 +397,7 @@ function gpsHtml() {
   const d = debugState(), rows = [];
   if (locState.known) rows.push([t('gpsPhoneLoc'), locState.enabled ? t('on') : t('off')]);
   if (locState.known && locState.fine === false) rows.push([t('gpsPerm'), t('gpsOnlyCoarse')]);
-  rows.push([t('gpsMode'), pos.mode === 'gps' ? t('gpsOk') : pos.mode === 'dr' ? t('gpsDr') : pos.mode === 'approx' ? t('gpsApprox') : t('gpsWait')]);
+  rows.push([t('gpsMode'), pos.mode === 'gps' ? t('gpsOk') : pos.mode === 'dr' ? t('gpsDr') : pos.mode === 'approx' ? t('gpsApprox') : noLoc() ? t('noLocChip') : t('gpsWait')]);
   if (pos.lat != null) rows.push([t('gpsPos'), pos.lat.toFixed(5) + ', ' + pos.lon.toFixed(5)]);
   if (pos.acc != null) rows.push([t('gpsAcc'), '±' + pos.acc + ' ' + t('m')]);
   rows.push([t('gpsSats'), pos.sats ? t('gpsSatsVal', pos.sats.used, pos.sats.vis) + (pos.sats.cn0 != null ? ' · ' + Math.round(pos.sats.cn0) + ' dB-Hz' : '') : locState.listening ? t('gpsSatsNone') : t('gpsNetNo')]);

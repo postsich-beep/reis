@@ -1,6 +1,6 @@
 // Ядро: шина подій, журнал, налаштування, сховище, геометрія, форматування.
 import { UA_RINGS } from './ua_border.js';
-export const VERSION = { web: 70, name: '1.1.42' };
+export const VERSION = { web: 71, name: '1.1.43' };
 
 /* ---------- шина подій ---------- */
 const handlers = {};
@@ -98,6 +98,8 @@ try {
     Object.assign(settings, { mapStops: true, mapStopTypes: { ...BASE_STOPS }, mapVerified: false, mapEvents: false, mapHazards: false, roughMap: false, layersDefV: 1 });
     localStorage.setItem('reis.settings', JSON.stringify(settings));
   }
+  // (п. 17) Екран першого запуску (навіщо місце й сповіщення) — лише на новому телефоні: хто вже їздив із «Рейсом», його не бачить
+  if (!('onboarded' in raw) && Object.keys(raw).length) { settings.onboarded = true; localStorage.setItem('reis.settings', JSON.stringify(settings)); }
 } catch (_) {}
 export const S = new Proxy(settings, {
   get(o, k) { return SECRET_KEYS.includes(k) ? String(secrets[k] || '') : o[k]; },
