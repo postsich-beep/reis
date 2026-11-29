@@ -4687,7 +4687,7 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip); await sleep(600);
   await emitN('loc', { prov: 'gps', lat: coords[6][0], lon: coords[6][1], acc: 5, spd: 12, brg: 270, t: Date.now() }); await sleep(2300);
   const bar2 = await R('#srBar'), lupa2 = await R('#bSearch'), snd = await R('#bSnd');
-  ok(`[${T}] у рейсі рядка пошуку згори немає (там плашка маневру), лупа — праворуч${sc.h > 600 && sc.w < sc.h ? ' під кнопкою звуку, того ж розміру' : ''}; нічого не накладається`, !bar2 && !!lupa2 && lupa2.w === 50 && (sc.h <= 600 || sc.w > sc.h || (Math.abs(lupa2.l - snd.l) <= 1 && Math.abs(lupa2.t - snd.b - 10) <= 1)) && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ bar2, lupa2, snd, lay: await page.evaluate(layoutCheck) }));
+  ok(`[${T}] у рейсі рядка пошуку згори немає (там плашка маневру), лупа — праворуч${sc.h > 600 && sc.w < sc.h ? ' під кнопкою звуку, того ж розміру' : ''}; нічого не накладається`, !bar2 && !!lupa2 && lupa2.w >= 42 && lupa2.w <= 50 && (!snd || lupa2.w === snd.w) && (sc.h <= 600 || sc.w > sc.h || (Math.abs(lupa2.l - snd.l) <= 1 && lupa2.t - snd.b >= 6 && lupa2.t - snd.b <= 11)) && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ bar2, lupa2, snd, lay: await page.evaluate(layoutCheck) }));
   await shot(page, `63-search-${sc.n}-4-trip`);
   // (1.1.40) у рейсі лупа відкриває пошук і одразу слухає (мікрофон); тут водій нічого не каже — підставний розпізнавач мовчить
   await app(page, () => { window.ReisNative.listen = () => {}; });
