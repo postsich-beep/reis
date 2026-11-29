@@ -10,7 +10,7 @@ import { feed, strip, vote, markSeen, regionsAhead, setRouteContext, pollTelegra
 import { chat, send, voiceOnce, toggleLive, clearChat, errorText, micLine } from './chat.js';
 import { hasKey } from './ai.js';
 import * as favs from './favs.js';
-import { geocode, rankPlaces, reverse, buildRoute, softVariant, regionsAlong, newTrip, saveTrip, deleteTrip, getTrips, tripTitle, oblastName, mainRoads, viaVillages, viasOf, viaSlot, VIA_MAX } from './route.js';
+import { geocode, rankPlaces, reverse, buildRoute, softVariant, regionsAlong, newTrip, saveTrip, deleteTrip, getTrips, tripTitle, oblastName, mainRoads, viaVillages, viasOf, viaSlot, VIA_MAX, orderText } from './route.js';
 import { view, setFollow, zoomBy, previewRoute, previewAlts, fitRoutes, freeView, showRoute, showPick, prefetchRoute, applyTheme, ROUTE_COLORS, flyTo } from './map.js';
 import * as mapM from './map.js';
 import { hz, load as loadHazards, routeCats, hazardsAlong, hazardText, kyivOnRoute, indexOf as indexOfRoute } from './roads.js';
@@ -21,6 +21,7 @@ import { off, offlineActive } from './offline.js';
 import { autoOn as addrAutoOn, waitsWifi as addrWaitsWifi } from './addr.js';
 import { sdb, TYPES, F, nearbyRows, alongRoute, brandOf } from './stopsdb.js';
 import * as places from './places.js';
+import * as searchCtx from './searchctx.js';
 import { exportGpx, track, trackKm } from './track.js';
 import { jvIsOpen, jvClose } from './ui_journey.js';
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation } from './vplaces.js';
@@ -243,7 +244,8 @@ function railState() {
   const qb = $('bQuick');
   // (1.1.28) звук має власну кнопку під типом карти — на кнопці швидких налаштувань лишився тільки знак запису треку
   qb.innerHTML = ICON.quick + (S.rec ? '<i class="q-badge rec"></i>' : '');
-  const sbar = $('srBar'); if (!sbar.dataset.k) { sbar.dataset.k = '1'; sbar.innerHTML = ICON.search + `<span>${t('srBar')}</span>`; $('bSearch').innerHTML = ICON.search; $('bSearch').setAttribute('aria-label', t('srBtn')); }
+  // (1.1.40) праворуч на плашці — мікрофон: одне касання відкриває пошук і одразу слухає
+  const sbar = $('srBar'); if (!sbar.dataset.k) { sbar.dataset.k = '1'; sbar.innerHTML = ICON.search + `<span>${t('srBar')}</span>` + (P.canListen() ? `<i class="sb-mic" role="button" aria-label="${t('srMicAria')}">${ICON.mic}</i>` : ''); sbar.classList.toggle('has-mic', P.canListen()); $('bSearch').innerHTML = ICON.search; $('bSearch').setAttribute('aria-label', t('srBtn')); }
   const sb = $('bSnd'), on = !!S.voice;
   if (sb.dataset.on !== String(on)) { sb.dataset.on = String(on); sb.innerHTML = on ? ICON.vol : ICON.mute; sb.classList.toggle('off', !on);
     sb.setAttribute('aria-pressed', String(on)); sb.setAttribute('aria-label', t(on ? 'sndBtnOn' : 'sndBtnOff')); }
@@ -861,7 +863,8 @@ async function pickKind(veh, mode) {
 // Варіанти маршруту карточками (до трьох): час, кілометри, головні дороги, обмеження для фури
 function altCardsHtml(force = false) {
   const rs = plan.routes || []; if (rs.length < 2 && !force) return '';
-  const truck = plan.trip && plan.trip.costing !== 'auto';
+  // (п. 28) червоні місця рахуємо й для «Фура: як Google» (costing auto + free); для «Легкової» — ні
+  const truck = plan.trip && (plan.trip.costing !== 'auto' || !!plan.trip.free) && S.vehicle !== 'auto';
   const best = Math.min(...rs.map(r => r.time)), vil = rs.map(r => viaVillages(r, rs[0]));
   return `<div class="alts n${Math.min(4, rs.length)}">` + rs.map((r, i) => {
     const red = truck ? hazardsAlong(r).filter(h => h.level === 'red').length : 0;
@@ -944,7 +947,7 @@ let rrTick = 0, rrFitN = -1;
 function rrCardsHtml(c) {
   const best = Math.min(...c.routes.map(x => x.r.time)), vil = c.routes.map(x => viaVillages(x.r, (c.routes.find(o => o.kind === x.kind) || x).r));
   return `<div class="alts rp-cards rr-cards n${Math.min(4, c.routes.length)}">` + c.routes.map((x, i) => {
-    const r = x.r, truck = r.costing === 'truck', red = truck ? hazardsAlong(r).filter(h => h.level === 'red').length : 0;
+    const r = x.r, truck = r.costing === 'truck' || x.kind === 'free', red = truck ? hazardsAlong(r).filter(h => h.level === 'red').length : 0;
     const flags = [r.truckFail ? `<i class="bad">${t('rrNoTruck')}</i>` : '', truck && ['alt', 'only', 'chosen', 'go'].includes(r.soft) ? `<i class="warn">${t('altSoft')}</i>` : '', red ? `<i class="bad">${t('altLimits', red)}</i>` : '', vil[i] ? `<i class="warn">${t('altVillage')}</i>` : '', r.time === best && c.routes.length > 1 && !vil[i] ? `<i class="good">${t('altFastest')}</i>` : ''].join('');
     return `<button class="alt${i === c.sel ? ' on' : ''}" data-rrv="${i}" aria-pressed="${i === c.sel}"><em class="rr-kind ${x.kind}">${t('rrKind_' + x.kind)}</em><b>≈ ${fmtDur(r.time)}</b><span>${fmtDist(r.dist)}</span><small>${esc(mainRoads(r).join(', ') || t('altLocal'))}</small>${flags ? `<span class="fl">${flags}</span>` : ''}</button>`;
   }).join('') + `</div>`;
@@ -1255,6 +1258,12 @@ export function gmapsDirUrl(tr) {
   const p = x => (+x.lat).toFixed(6) + ',' + (+x.lon).toFixed(6), vias = viasOf(tr).filter(v => v && v.lat != null);
   return 'https://www.google.com/maps/dir/?api=1&origin=' + p(tr.a) + '&destination=' + p(tr.b) + (vias.length ? '&waypoints=' + encodeURIComponent(vias.slice(0, 9).map(p).join('|')) : '') + '&travelmode=driving';
 }
+// (п. 26) «Чому такий порядок»: по рядку на кожен варіант цієї побудови (і відкинутий четвертий) — «сервер 34 · клас 22 · 36 % · 5 пов.»
+function orderWhyHtml() {
+  const e = plan.routes.length && plan.routes[0].orderLog; if (!e || !e.rows || e.rows.length < 2) return '';
+  const sel = plan.routes[plan.sel], selN = sel && sel.orderN ? sel.orderN - 1 : -1;
+  return `<div class="rwhy"><div class="rwhy-t">${t('whyTitle')}</div>${e.rows.map((w, i) => `<div class="rwhy-r${w.shown ? '' : ' off'}${i === selN ? ' on' : ''}"><b>${w.n}.</b> <span>${esc(w.roads || t('altLocal'))}${/^ворота/.test(w.src) ? ' · ' + t('whyGate') : ''}${w.shown ? '' : ' · ' + t('whyHidden')}</span> <em>${esc(orderText(w))}</em></div>`).join('')}</div>`;
+}
 function planSumHtml() {
   const tr = plan.trip, r = tr.route, alt = r.alt;
   const warn = alt ? `<div class="card" style="margin-top:8px;border:2px solid var(--yellow)"><div style="font-weight:600">${t('detourTitle', fmtDist(r.dist), fmtDist(alt.dist))}</div>
@@ -1263,7 +1272,7 @@ function planSumHtml() {
     : r.truckFail ? `<div class="card" style="margin-top:8px;border:2px solid var(--red)"><div style="font-weight:700;color:var(--red)">${t('truckFailTitle')}</div><div class="muted" style="margin-top:4px">${t('truckFailText')}</div></div>`
     : r.costing === 'auto' ? (S.vehicle === 'auto' ? '' : `<div class="card softcard"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`)
     : softWarnHtml(r, 'card softcard') || (r.snapped ? `<div class="muted" style="margin-top:8px">${t('truckSnapped')}</div>` : '');
-  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${summaryHtml(tr)}${offlineHtml()}</div>${warn}
+  return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${summaryHtml(tr)}${offlineHtml()}</div>${warn}
     <div class="btns"><button class="btn dark" data-act="go">${ICON.go}${t('go')}</button><button class="btn" data-act="save">${t('saveLater')}</button></div>
     <div class="gm-cmp"><button class="btn sm" data-act="gmaps">${t('gmCompare')}</button><span class="muted">${t('gmCompareHint')}</span></div>
     ${truckHtml(r, 0, d => Date.now() + d / Math.max(1, r.dist) * r.time * 1000)}`;
@@ -1281,14 +1290,15 @@ const ADDR = /\d|вул|просп|пров|пл\.|бульв|шосе|ул\.|у
 async function findPlaces(q) {
   await places.load();
   // (1.1.30) міста — від більшого до меншого, решта — від найближчого (rankPlaces)
-  const mc = mapM.map && mapM.map.getCenter ? mapM.map.getCenter() : null, ref = pos.lat != null ? pos : mc ? { lat: mc.lat, lon: mc.lng } : null;
+  // (1.1.40) «найближчого» — до того, де людина (якір: GPS, останнє місце, домашній район), а не до середини карти
+  const ref = searchCtx.anchor(), opt = { home: searchCtx.homeArea(), hist: searchCtx.histList() };
   const local = places.search(q, 8);
-  if (local.length >= 5 && !ADDR.test(q)) return rankPlaces(local, q, ref);
-  if (q.length < 3 || !P.online()) return rankPlaces(local, q, ref);
+  if (local.length >= 5 && !ADDR.test(q)) return rankPlaces(local, q, ref, opt);
+  if (q.length < 3 || !P.online()) return rankPlaces(local, q, ref, opt);
   let remote = [];
-  try { remote = await geocode(q, ref); } catch (e) { log('warn', 'пошук: ' + e.message); }
+  try { remote = await geocode(q, ref, { box: !!ref && local.every(l => l.m !== 3), addr: ADDR.test(q) }); } catch (e) { log('warn', 'пошук: ' + e.message); }
   const near = (a, b) => Math.abs(a.lat - b.lat) < 0.02 && Math.abs(a.lon - b.lon) < 0.03;
-  return rankPlaces(local.concat(remote.filter(r => !local.some(l => near(l, r)))), q, ref).slice(0, 9);
+  return rankPlaces(local.concat(remote.filter(r => !local.some(l => near(l, r)))), q, ref, opt).slice(0, 9);
 }
 // (1.1.29) «Їхати сюди» з пошуку: старт — моє місце, фініш — знайдене місце; рейс одразу прокладається (з вибором варіанта й виду рейсу)
 export function routeTo(p) {

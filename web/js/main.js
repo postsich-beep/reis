@@ -11,6 +11,7 @@ import * as track from './track.js';
 import * as sim from './sim.js';
 import * as weather from './weather.js';
 import * as roads from './roads.js';
+import * as hzwarn from './hzwarn.js';
 import * as rough from './rough.js';
 import * as showers from './showers.js';
 import * as offline from './offline.js';
@@ -48,7 +49,7 @@ async function boot() {
   try { mapM.initMap(); } catch (e) { log('err', 'карта не запустилась: ' + (e && e.message)); }
   bus.on('offlineReady', () => { if (mapM.map) mapM.applyMapSource(); });
   bus.on('offlineBad', () => { if (mapM.map) mapM.applyMapSource(); });
-  nav.start(); guide.init(); poi.init(); track.init(); journey.init(); weather.init(); roads.init(); rough.init();
+  nav.start(); guide.init(); poi.init(); track.init(); journey.init(); weather.init(); roads.init(); hzwarn.init(); rough.init();
   initUI(); initLab(); lab.initLabApp(); uiJourney.initJourneyUi(); initOfferUi(); initSearch(); initObdUi(); pipWin.init();
   await route.loadTrips();
   await feed.init();
@@ -60,5 +61,5 @@ async function boot() {
   setTimeout(() => b.classList.add('gone'), 500); setTimeout(() => b.remove(), 1200);
   if ('serviceWorker' in navigator && !P.isNative && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.__app = { bus, S, P, core, favs, obd, roads, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
+window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
 boot().catch(e => log('err', 'запуск: ' + (e && e.stack || e)));

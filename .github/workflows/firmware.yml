@@ -1,0 +1,159 @@
+# Прошивка модуля «Рейс» (firmware/): тести ядра, наскрізний тест із веб-частиною, збірка трьох образів, перевірка
+# «лише прийом», файли .bin у випуск firmware-v<версія>. Веб-частину й APK не чіпає (їх випускає build.yml).
+# Випуск прошивки — лише з main і лише коли в firmware/src/board.h нова версія (REIS_FW_VERSION). Він НЕ стає «latest»:
+# телефони беруть оновлення веб-частини з releases/latest — прошивка туди потрапляти не повинна.
+name: Прошивка модуля
+
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/**', 'tests/fw-roundtrip.mjs', 'web/js/obd.js', '.github/workflows/firmware.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: Тести, збірка, випуск прошивки
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версія прошивки (з firmware/src/board.h)
+        id: v
+        run: |
+          V=$(sed -n 's/^#define REIS_FW_VERSION "\([0-9.]*\)".*/\1/p' firmware/src/board.h)
+          if [ -z "$V" ]; then echo "::error::у firmware/src/board.h немає REIS_FW_VERSION"; exit 1; fi
+          echo "ver=$V" >> "$GITHUB_OUTPUT"
+          echo "git=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+          echo "Прошивка $V, коміт ${GITHUB_SHA::8}"
+
+      - name: Тести ядра (gcc, без заліза)
+        run: make -C firmware/test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Наскрізний тест (симулятор шини → фільтр → пакети → web/js/obd.js → 24 показання)
+        run: node tests/fw-roundtrip.mjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Кеш PlatformIO (платформа й тулчейн — кілька ГБ)
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: PlatformIO
+        run: pip install "platformio==6.2.0"
+
+      - name: Збірка (supermini, devkit16, sim)
+        working-directory: firmware
+        env:
+          PLATFORMIO_BUILD_FLAGS: -DREIS_GIT=0x${{ steps.v.outputs.git }}
+        run: pio run
+
+      - name: Лише прийом — у звичайних образах немає передачі в шину
+        working-directory: firmware
+        run: |
+          NM=$(ls ~/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm 2>/dev/null || ls ~/.platformio/packages/toolchain-xtensa-esp-elf/bin/*-elf-nm | grep -v gcc-nm | head -1)
+          for e in supermini devkit16; do
+            if "$NM" .pio/build/$e/firmware.elf | grep -qw twai_node_transmit; then
+              echo "::error::$e: в образі є twai_node_transmit — модуль міг би передавати в шину"; exit 1
+            fi
+            echo "$e: twai_node_transmit немає — лише прийом"
+          done
+          # імітатор передає навмисно; якщо й у ньому символа немає — перевірка вище нічого не перевіряє
+          if ! "$NM" .pio/build/sim/firmware.elf | grep -qw twai_node_transmit; then
+            echo "::error::sim: немає twai_node_transmit — перевірка «лише прийом» зламалась"; exit 1
+          fi
+          echo "sim: twai_node_transmit є (імітатор для стола)"
+
+      - name: Розмір образів
+        working-directory: firmware
+        run: |
+          python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os
+          slot = {'supermini': 0x1E0000, 'devkit16': 0x640000, 'sim': 0x1E0000}
+          print('| образ | байтів | слот | заповнено |'); print('|---|---|---|---|')
+          bad = []
+          for e, s in slot.items():
+              n = os.path.getsize(f'.pio/build/{e}/firmware.bin'); p = n * 100 / s
+              print(f'| {e} | {n:,} | {s:,} | {p:.1f} % |'.replace(',', ' '))
+              if p > 90: bad.append(e)
+          if bad: raise SystemExit('образ займає понад 90 % слота: ' + ', '.join(bad))
+          EOF
+
+      - name: Файли
+        working-directory: firmware
+        run: |
+          V=${{ steps.v.outputs.ver }}; mkdir -p ../out
+          for e in supermini devkit16 sim; do
+            cp .pio/build/$e/firmware.bin         ../out/reis-fw-$e-$V.bin           # для оновлення по повітрю
+            cp .pio/build/$e/firmware.factory.bin ../out/reis-fw-$e-$V-factory.bin   # перша прошивка по Type-C (адреса 0x0)
+          done
+          ls -la ../out
+
+      # Підпис для оновлення по повітрю: лише коли в секретах є FW_SIGN_KEY (ECDSA P-256, firmware/src/ota_key.h).
+      # Без ключа випуск усе одно буде — прошивку ставлять по Type-C; по повітрю модуль непідписаний образ не прийме.
+      - name: Підпис образів (якщо є ключ)
+        env:
+          FW_SIGN_KEY: ${{ secrets.FW_SIGN_KEY }}
+        run: |
+          if [ -z "$FW_SIGN_KEY" ]; then echo "::notice::ключа підпису FW_SIGN_KEY немає — образи без підпису (оновлення по повітрю вимкнене)"; exit 0; fi
+          pip install cryptography
+          umask 077; K=$(mktemp); printf '%s\n' "$FW_SIGN_KEY" > "$K"
+          TOOL=~/.platformio/packages/framework-arduinoespressif32/tools/bin_signing.py
+          V=${{ steps.v.outputs.ver }}
+          for e in supermini devkit16; do python3 "$TOOL" --bin out/reis-fw-$e-$V.bin --key "$K" --out out/reis-fw-$e-$V-signed.bin; done
+          rm -f "$K"
+
+      - name: Контрольні суми
+        run: (cd out && sha256sum *.bin > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Чи є вже такий випуск
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "firmware-v${{ steps.v.outputs.ver }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "exists=1" >> "$GITHUB_OUTPUT"
+            echo "::warning::випуск firmware-v${{ steps.v.outputs.ver }} уже є — нового не роблю; щоб випустити, підніміть REIS_FW_VERSION у firmware/src/board.h"
+          else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
+
+      # на гілці (запуск вручну) — лише файли збірки, без випуску
+      - name: Файли збірки (гілка)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reis-fw-${{ steps.v.outputs.ver }}-${{ steps.v.outputs.git }}
+          path: out/
+          retention-days: 14
+
+      - name: Випуск прошивки
+        if: github.ref == 'refs/heads/main' && steps.rel.outputs.exists == '0'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: firmware-v${{ steps.v.outputs.ver }}
+          name: Прошивка модуля ${{ steps.v.outputs.ver }}
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            Прошивка модуля «Рейс» ${{ steps.v.outputs.ver }} (коміт ${{ steps.v.outputs.git }}). Модуль лише слухає шину — у машину нічого не передає.
+            **Перша прошивка** — по Type-C із браузера, файл `…-factory.bin` за адресою 0x0 (докладно — firmware/README.md).
+            Super Mini (донгл і модуль у прикурювач) — `reis-fw-supermini-…`; повнорозмірна N16R8 — `reis-fw-devkit16-…`;
+            `reis-fw-sim-…` — імітатор шини, лише для стола (передає в шину), у машину не ставити.
+            На залізі не перевірено — порядок перевірки на столі: firmware/BENCH.md.
+          files: |
+            out/*.bin
+            out/SHA256SUMS

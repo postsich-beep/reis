@@ -247,7 +247,10 @@ async function newPage(native, opts = {}) {
   // (1.1.39) Вид рейсу за замовчуванням тепер «як Google». Старі перевірки написані під «Фура: суворо» — для них водій «уже вибрав суворо»
   // (routeModeV 2 — вибір зроблено, застосунок його не чіпає). opts.googleDefault — як на телефоні, де вид рейсу ще не вибирали.
   if (!opts.baseLayers) await page.addInitScript(g => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify({ layersDefV: 1, mapStops: true,
-    mapStopTypes: { food: true, fuel: true, park: true, motel: true, cam: true, shower: true }, mapVerified: true, mapEvents: true, mapHazards: true, ...(g ? {} : { routeMode: 'strict', routeModeV: 2 }) })); } catch (_) {} }, !!opts.googleDefault);
+    mapStopTypes: { food: true, fuel: true, park: true, motel: true, cam: true, shower: true }, mapVerified: true, mapEvents: true, mapHazards: true, ...(g ? {} : { routeMode: 'strict', routeModeV: 2 }),
+    // (1.1.40) кнопки «Мабуть, сюди» під плашкою пошуку з'являються після трьох рейсів в одне місце — старі проходи будують їх десятками
+    // до тієї самої «Полтави», тож для них кнопки сховано (S.sugHide); проходи 50 і 51 їх вмикають
+    sugHide: true })); } catch (_) {} }, !!opts.googleDefault);
   if (opts.oldSettings) await page.addInitScript(o => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify(o)); } catch (_) {} }, opts.oldSettings);
   if (opts.motion) await page.addInitScript(m => { try { localStorage.setItem('reis.motion', JSON.stringify(m)); } catch (_) {} }, opts.motion);
   if (native) await page.addInitScript(({ tg, air, offline }) => {
@@ -639,11 +642,11 @@ if (run('1')) try {
   await page.click('#panelBody .seg.veh [data-kind="free"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
   const rqF = routeReqs[routeReqs.length - 1], pickF = await app(page, () => ({ warn: (document.querySelector('#routePick .rp-warn') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), free: !!window.__app.S && window.__app.S.routeMode === 'free' && window.__app.S.vehicle === 'truck' }));
   ok('«Фура: як Google» — той самий рейс дорогами загального користування: сервер обмежень для фур не рахує (costing auto) і (1.1.39) дороги вибирає, як для легковика, — обмежувач фури йому НЕ передаємо (він змушував обминати швидкі траси)', rqF.costing === 'auto' && rqF.costing_options && rqF.costing_options.auto && rqF.costing_options.auto.top_speed === undefined && rqF.costing_options.auto.use_highways === 1 && pickF.free, JSON.stringify({ costing: rqF.costing, opt: rqF.costing_options, S: pickF.free }));
-  ok(`…і на екрані вибору маршруту чесно сказано: «${pickF.warn.slice(0, 100)}…»`, /Рейс «як Google»/.test(pickF.warn) && /як у Google Maps/.test(pickF.warn) && /обмеження для фур .* не враховано/.test(pickF.warn) && /стежте за знаками самі/.test(pickF.warn), pickF.warn);
+  ok(`…і на екрані вибору маршруту чесно сказано: «${pickF.warn.slice(0, 100)}…»`, /Рейс «як Google»/.test(pickF.warn) && /як у Google Maps/.test(pickF.warn) && /обмеження для фур .* не врахову/.test(pickF.warn) && /варіанти з ними нижче/.test(pickF.warn) && /стежте за знаками самі/.test(pickF.warn), pickF.warn);
   await shot(page, '02d-kinds-free');
   await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .seg.veh');
   const k1 = await kinds();
-  ok(`у формі вибрано «як Google», пояснення — жовта рамка: «${k1.hint.slice(0, 80)}…»; у деталях рейсу — те саме попередження`, k1.btns[0].on && !k1.btns[1].on && /free/.test(k1.hintCls) && /Як Google Maps: найшвидший шлях головними дорогами/.test(k1.hint) && /програма НЕ перевіряє/.test(k1.hint) && await app(page, () => /Рейс «як Google»/.test((document.querySelector('#planSum .softcard') || { textContent: '' }).textContent)), JSON.stringify({ hint: k1.hint, cls: k1.hintCls }));
+  ok(`у формі вибрано «як Google», пояснення — жовта рамка: «${k1.hint.slice(0, 80)}…»; у деталях рейсу — те саме попередження`, k1.btns[0].on && !k1.btns[1].on && /free/.test(k1.hintCls) && /Як Google Maps: найшвидший шлях головними дорогами/.test(k1.hint) && /сервер НЕ перевіряє/.test(k1.hint) && /про низький проїзд попередимо/.test(k1.hint) && await app(page, () => /Рейс «як Google»/.test((document.querySelector('#planSum .softcard') || { textContent: '' }).textContent)), JSON.stringify({ hint: k1.hint, cls: k1.hintCls }));
   await page.click('#panelBody .seg.veh [data-veh="auto"]'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
   ok('легкова: маршрут без обмежень для фур (costing auto), без обмежувача фури', routeReqs[routeReqs.length - 1].costing === 'auto' && !((routeReqs[routeReqs.length - 1].costing_options || {}).auto || {}).top_speed && await app(page, () => window.__app.S.vehicle === 'auto'), JSON.stringify(routeReqs[routeReqs.length - 1].costing_options));
   // (1.1.28) вид транспорту видно й на екрані вибору маршруту (сюди приходять і з точки на карті, і з «Їхати сюди»): натиснули інший — той самий рейс перераховано
@@ -2937,7 +2940,9 @@ if (run('26')) try {
   // відкрити деталі рейсу на повільній машині — 3–4 с; GPS «мовчить» довше 5 с — і програма чесно відкладає перебудову до GPS.
   // У дорозі GPS не мовчить: перед натисканням даємо свіжий відлік (перевіряємо перебудову, а не витримку стенда)
   const tD = Date.now(); await details(); if (process.env.DEBUG) console.log('DETAILS ms', Date.now() - tD);
-  await emitN('loc', { prov: 'gps', ...fixAt, acc: 5, spd: 12, t: Date.now() }); await sleep(150);
+  // GPS у дорозі йде раз на секунду: після «мовчання» стенда (деталі відкривались довше 5 с) програма повертається до GPS
+  // лише за кількома свіжими відліками — даємо три, як дав би телефон
+  for (let k = 0; k < 3; k++) { await emitN('loc', { prov: 'gps', ...fixAt, acc: 5, spd: 12, t: Date.now() }); await sleep(350); }
   await page.click('[data-act="reroute"]'); await sleep(2500);
   rq = routeReqs.slice(n0);
   ok('перебудова в дорозі — теж для фури й теж із дозволеною дорогою під знак (а не навколо)', rq.length >= 1 && rq[0].costing === 'truck' && pen(rq[0]) === 600, JSON.stringify({ rq: rq.map(q => [q.costing, pen(q)]), st: await app(page, () => ({ mode: window.__app.nav.pos.mode, pend: window.__app.guide.g.reroutePending, rr: window.__app.guide.g.rerouting, log: window.__app.core.getLog().slice(-4).map(l => l.msg || l.text) })) }));
@@ -4565,7 +4570,8 @@ if (run('37')) try {
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   await emitN('loc', { prov: 'gps', lat: 49.8397, lon: 24.0297, acc: 5, spd: 0, t: Date.now() }); await sleep(700);   // я у Львові
   const rows = () => app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, d: (it.querySelector('.sr-d') || {}).textContent || '' })));
-  const ask = async q => { await page.fill('#srIn', q); await page.waitForFunction(() => !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2, null, { timeout: 8000 }).catch(() => {}); await sleep(500); return rows(); };
+  // (1.1.40) перед запитом до сервера тепер пауза 0,5 с (було 0,32) — чекаємо, доки пошук саме цього тексту дороблено
+  const ask = async q => { await page.fill('#srIn', q); await page.waitForFunction(q => { const s = window.__app.search && window.__app.search.sr; return (!s || (s.doneQ === q && s.doneSeq === s.seq)) && !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2; }, q, { timeout: 8000 }).catch(() => {}); await sleep(500); return rows(); };
   await page.click('#srBar'); await sleep(300);
   const r1 = await ask('рядова');
   ok(`я у Львові, шукаю «рядова» — спершу вулиця у Львові, далі від ближчого до дальшого: ${r1.map(r => (r.s.split(',')[0] || r.t) + ' ' + r.d).join(' → ')}`,
@@ -4617,13 +4623,15 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   // г) дотик до результату — пошук закрився, місце на карті й картка; маршрут НЕ прокладається
   const n0 = routeReqs.length;
   await page.click('#srBody [data-sri="0"]'); await sleep(900);
-  const c0 = await app(page, () => { const c = document.getElementById('srCard'), r = c.getBoundingClientRect(), bar = document.getElementById('tabbar').getBoundingClientRect(); return { open: !c.hidden, srch: !document.getElementById('search').hidden, t: c.querySelector('.src-tx b').textContent, s: c.querySelector('.src-tx small').textContent, btns: [...c.querySelectorAll('.src-b button')].map(b => b.textContent.trim()), box: { l: r.left, r: r.right, t: r.top, b: r.bottom }, barT: bar.top, follow: window.__app.map.view.follow, center: (m => { const c = m.getCenter(); return [c.lat, c.lng]; })(window.__app.map.map), marker: !!document.querySelector('.wp-pick') }; });
-  ok(`[${T}] дотик до результату — пошук закрився; на карті позначка, карта на місці (${c0.center.map(x => x.toFixed(3))}); картка «${c0.t}» · «${c0.s}»; кнопки: ${c0.btns.join(' | ')}; маршрут сам не прокладається`, c0.open && !c0.srch && c0.marker && !c0.follow && Math.abs(c0.center[0] - 49.8105) < 0.01 && Math.abs(c0.center[1] - 24.0312) < 0.01 && c0.t === 'вулиця Богдана-Ігоря Antonycha 7'.replace('Antonycha', 'Антонича') && /від вас/.test(c0.s) && c0.btns[0] === 'Їхати сюди' && c0.btns.includes('Дім') && c0.btns.includes('Робота') && c0.box.b <= c0.barT && c0.box.l >= 0 && c0.box.r <= sc.w && routeReqs.length === n0, JSON.stringify(c0));
+  const c0 = await app(page, () => { const c = document.getElementById('srCard'), r = c.getBoundingClientRect(), bar = document.getElementById('tabbar').getBoundingClientRect(); return { open: !c.hidden, srch: !document.getElementById('search').hidden, t: c.querySelector('.src-tx b').textContent, s: c.querySelector('.src-tx small').textContent, btns: [...c.querySelectorAll('.src-b button')].map(b => b.textContent.trim()), save: c.querySelector('[data-src="save"]').getAttribute('aria-label'), box: { l: r.left, r: r.right, t: r.top, b: r.bottom }, barT: bar.top, follow: window.__app.map.view.follow, center: (m => { const c = m.getCenter(); return [c.lat, c.lng]; })(window.__app.map.map), z: +window.__app.map.map.getZoom().toFixed(2), marker: !!document.querySelector('.wp-pick') }; });
+  // (1.1.40) на картці: «Їхати сюди» і «Поділитись»; «Дім» і «Робота» — під сердечком «Зберегти як…»; будинок — крупно (масштаб 17,5)
+  ok(`[${T}] дотик до результату — пошук закрився; на карті позначка, карта на місці (${c0.center.map(x => x.toFixed(3))}, масштаб ${c0.z}); картка «${c0.t}» · «${c0.s}»; кнопки: ${c0.btns.join(' | ')}; маршрут сам не прокладається`, c0.open && !c0.srch && c0.marker && !c0.follow && Math.abs(c0.center[0] - 49.8105) < 0.01 && Math.abs(c0.center[1] - 24.0312) < 0.01 && Math.abs(c0.z - 17.5) < 0.2 && c0.t === 'вулиця Богдана-Ігоря Antonycha 7'.replace('Antonycha', 'Антонича') && /від вас/.test(c0.s) && c0.btns[0] === 'Їхати сюди' && c0.btns.includes('Поділитись') && !c0.btns.includes('Дім') && c0.save === 'Зберегти як…' && c0.box.b <= c0.barT && c0.box.l >= 0 && c0.box.r <= sc.w && routeReqs.length === n0, JSON.stringify(c0));
   await shot(page, `63-search-${sc.n}-3-card`);
-  // ґ) «Дім» — збережено; у пошуку плитка «Дім» з адресою; недавні — це місце
+  // ґ) «Зберегти як…» → «Дім» — збережено; у пошуку плитка «Дім» з адресою; недавні — це місце
+  await page.click('#srCard [data-src="save"]'); await sleep(200);
   await page.click('#srCard [data-src="home"]'); await sleep(300);
   const hm = await app(page, () => ({ S: window.__app.S.home, on: document.querySelector('#srCard [data-src="home"]').classList.contains('on'), toasts: document.getElementById('toasts').textContent }));
-  ok(`[${T}] «Дім» на картці — адресу збережено як дім («${hm.S && hm.S.label}»), кнопка зелена`, !!hm.S && hm.S.label === 'вулиця Богдана-Ігоря Антонича 7' && hm.on && /Дім: вулиця Богдана-Ігоря Антонича 7/.test(hm.toasts), JSON.stringify(hm));
+  ok(`[${T}] «Зберегти як…» → «Дім» — адресу збережено як дім («${hm.S && hm.S.label}»), рядок зелений`, !!hm.S && hm.S.label === 'вулиця Богдана-Ігоря Антонича 7' && hm.on && /Дім: вулиця Богдана-Ігоря Антонича 7/.test(hm.toasts), JSON.stringify(hm));
   await page.click('#srCard [data-src="x"]'); await sleep(400);
   ok(`[${T}] ✕ — картка закрилась, позначки немає, карта знову за машиною`, await app(page, () => document.getElementById('srCard').hidden && !document.querySelector('.wp-pick') && window.__app.map.view.follow));
   await page.click('#srBar'); await sleep(300);
@@ -4651,6 +4659,8 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   const bar2 = await R('#srBar'), lupa2 = await R('#bSearch'), snd = await R('#bSnd');
   ok(`[${T}] у рейсі рядка пошуку згори немає (там плашка маневру), лупа — праворуч${sc.h > 600 && sc.w < sc.h ? ' під кнопкою звуку, того ж розміру' : ''}; нічого не накладається`, !bar2 && !!lupa2 && lupa2.w === 50 && (sc.h <= 600 || sc.w > sc.h || (Math.abs(lupa2.l - snd.l) <= 1 && Math.abs(lupa2.t - snd.b - 10) <= 1)) && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ bar2, lupa2, snd, lay: await page.evaluate(layoutCheck) }));
   await shot(page, `63-search-${sc.n}-4-trip`);
+  // (1.1.40) у рейсі лупа відкриває пошук і одразу слухає (мікрофон); тут водій нічого не каже — підставний розпізнавач мовчить
+  await app(page, () => { window.ReisNative.listen = () => {}; });
   await page.click('#bSearch'); await sleep(300);
   await page.click('#srBody [data-sri="0"]'); await sleep(800);
   const c1 = await app(page, () => [...document.querySelectorAll('#srCard .src-b button')].map(b => b.textContent.trim()));
@@ -4863,7 +4873,10 @@ if (run('39')) try {
   ok('прохід 39 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 39 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
-/* ============ прохід 40 (1.1.32): пошук — набрав місто, карта одразу там; далі вулиці в цьому місті; повзунок масштабу ============ */
+/* ============ прохід 40 (1.1.32, змінено в 1.1.40): пошук — набрав ПОВНУ назву міста, карта там; далі вулиці в цьому місті; повзунок масштабу ============
+   1.1.32 було: «від трьох літер міста — карта одразу там» («Киї» → Київ). Через це на «Дов» («Довженка») карта летіла в Довжанськ.
+   1.1.40 (погодив Олексій): карта летить, лише коли назву міста чи селища від 20 тисяч набрано цілком і ви на 0,7 с зупинились;
+   решта збігів (перші літери, село) — рядок із кнопкою «Показати на карті»; догадка відпала чи пошук закрито без вибору — карта назад. */
 if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].includes(x.n)).filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
   const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h } });
   const T = sc.title, full = sc.n === 'xiaomi', emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
@@ -4872,16 +4885,23 @@ if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].in
     const m = window.__app.map.map, c = m.getCenter(), body = document.getElementById('srBody'), zb = document.getElementById('zoomBar'), tl = document.getElementById('tilt').getBoundingClientRect();
     const fb = document.body.classList.contains('kb') ? innerHeight : document.getElementById('bottom').getBoundingClientRect().top, pb = body && body.offsetHeight ? body.getBoundingClientRect().bottom : 0;
     const mid = document.elementFromPoint(Math.round(innerWidth / 2) - 40, Math.round((pb + fb) / 2));
-    return { map: document.body.classList.contains('sr-map'), open: !document.getElementById('search').hidden, c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), zb: R(zb), body: R(body), fb: Math.round(fb), W: innerWidth, H: innerHeight,
+    return { map: document.body.classList.contains('sr-map'), open: !document.getElementById('search').hidden, c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), zb: R(zb), body: R(body), fb: Math.round(fb), W: innerWidth, H: innerHeight, follow: window.__app.map.view.follow,
       axis: Math.round((tl.left + tl.right) / 2), midMap: !!mid && !!mid.closest('#map'), rows: [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, city: it.classList.contains('sr-city'), btn: (it.querySelector('.sr-house') || { textContent: '' }).textContent.trim() })) }; });
   const typeQ = async q => { await page.fill('#srIn', q); await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {}); await sleep(1100); return st(); };
+  const home0 = [coords[0][0], coords[0][1]], atHome = s => Math.abs(s.c[0] - home0[0]) < 0.2 && Math.abs(s.c[1] - home0[1]) < 0.3;
   await page.click('#srBar'); await sleep(300);
   // а) «Ки» — ще замало, карта на місці
   const s0 = await typeQ('Ки');
-  ok(`[${T}] «Ки» — дві літери: карта не стрибає, список як завжди`, !s0.map && Math.abs(s0.c[0] - coords[0][0]) < 0.2, JSON.stringify({ map: s0.map, c: s0.c }));
-  // б) «Киї» — місто вгадано: карта вже в Києві, список меншим, карту видно; повзунок масштабу праворуч
-  const s1 = await typeQ('Киї');
-  ok(`[${T}] «Киї» — вгадано Київ: карта там (${s1.c.join(', ')}, масштаб ${s1.z}), список «островом» згори, під ним видно карту`, s1.map && Math.abs(s1.c[0] - 50.45) < 0.08 && Math.abs(s1.c[1] - 30.523) < 0.12 && s1.z > 10.5 && s1.z < 13 && s1.midMap, JSON.stringify({ c: s1.c, z: s1.z, body: s1.body, fb: s1.fb, midMap: s1.midMap }));
+  ok(`[${T}] «Ки» — дві літери: карта не стрибає, список як завжди`, !s0.map && atHome(s0), JSON.stringify({ map: s0.map, c: s0.c }));
+  // б) «Киї» — лише перші літери: карта СТОЇТЬ (1.1.40); перший рядок — Київ із кнопкою «Показати на карті»
+  const s1a = await typeQ('Киї');
+  ok(`[${T}] «Киї» — перші літери міста: карта стоїть (${s1a.c.join(', ')}), перший рядок — «${s1a.rows[0] && s1a.rows[0].t}» з кнопкою «${s1a.rows[0] && s1a.rows[0].btn}» (раніше карта одразу летіла в Київ)`, !s1a.map && atHome(s1a) && s1a.rows[0] && s1a.rows[0].t === 'Київ' && !s1a.rows[0].city && s1a.rows[0].btn === 'Показати на карті', JSON.stringify({ c: s1a.c, rows: s1a.rows.slice(0, 2) }));
+  // б2) «Київ» — повна назва: карта летить, але не одразу, а після паузи 0,7 с
+  await page.fill('#srIn', 'Київ'); await sleep(350);
+  const early = await st();
+  await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {}); await sleep(1100);
+  const s1 = await st();
+  ok(`[${T}] «Київ» — повна назва: через 0,35 с карта ще на місці (${early.c.join(', ')}), після паузи — в Києві (${s1.c.join(', ')}, масштаб ${s1.z}); список «островом» згори, під ним видно карту`, !early.map && atHome(early) && s1.map && Math.abs(s1.c[0] - 50.45) < 0.08 && Math.abs(s1.c[1] - 30.523) < 0.12 && s1.z > 10.5 && s1.z < 13 && s1.midMap, JSON.stringify({ early: early.c, c: s1.c, z: s1.z, body: s1.body, fb: s1.fb, midMap: s1.midMap }));
   ok(`[${T}] перший рядок — Київ (підсвічено), під ним «${s1.rows[0] && s1.rows[0].btn}»`, s1.rows[0] && s1.rows[0].t === 'Київ' && s1.rows[0].city && s1.rows[0].btn === 'Шукати вулицю тут', JSON.stringify(s1.rows.slice(0, 2)));
   ok(`[${T}] повзунок масштабу праворуч, на осі нахилу (${s1.zb && Math.round((s1.zb.l + s1.zb.r) / 2)} = ${s1.axis}), посередині між списком і плашкою; висота ${s1.zb && s1.zb.h}`, !!s1.zb && Math.abs((s1.zb.l + s1.zb.r) / 2 - s1.axis) <= 1.5 && s1.zb.t >= s1.body.b + 10 && s1.zb.b <= s1.fb - 10 && s1.zb.h >= 130 && s1.zb.r <= s1.W && Math.abs((s1.zb.t - s1.body.b) - (s1.fb - s1.zb.b)) <= 2, JSON.stringify({ zb: s1.zb, body: s1.body, fb: s1.fb, axis: s1.axis }));
   if (full || sc.n === 'tiny') await shot(page, '68-search-city-' + sc.n);
@@ -4912,15 +4932,28 @@ if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].in
   if (full) await shot(page, '68-search-card-' + sc.n);
   await page.click('#srCard [data-src="x"]'); await sleep(400);
   ok(`[${T}] картку закрито — повзунка немає`, await app(page, () => document.getElementById('zoomBar').hidden));
-  // д) село вгадуємо лише за повною назвою: «Львівк» — ні, «Львівка» — так
+  // д) село сама карта не «вгадує» навіть за повною назвою (1.1.40): «Львівка» — рядок «Показати на карті»; торкнулись — карта там
   await page.click('#srBar'); await sleep(300);
   const s3 = await typeQ('Львівк'), s4 = await typeQ('Львівка');
-  ok(`[${T}] село — лише за повною назвою: «Львівк» — карта не стрибає; «Львівка» — карта там (${s4.c.join(', ')})`, !s3.map && s4.map && Math.abs(s4.c[0] - 48.66) < 0.05, JSON.stringify({ s3: s3.map, s4: [s4.map, s4.c] }));
+  const r4 = s4.rows.findIndex(r => r.t === 'Львівка');
+  ok(`[${T}] село: «Львівк» і «Львівка» — карта не стрибає; у рядку «Львівка» — «${r4 >= 0 ? s4.rows[r4].btn : '—'}»`, !s3.map && !s4.map && r4 >= 0 && s4.rows[r4].btn === 'Показати на карті', JSON.stringify({ s3: s3.map, s4: [s4.map, s4.c, s4.rows.slice(0, 3)] }));
+  await page.click(`#srBody [data-srm]`); await sleep(1300);
+  const s5 = await st();
+  ok(`[${T}] «Показати на карті» — карта в селі (${s5.c.join(', ')}), рядок підсвічено, під ним «${s5.rows[r4] && s5.rows[r4].btn}»`, s5.map && Math.abs(s5.c[0] - 48.66) < 0.05 && s5.rows[r4] && s5.rows[r4].city && s5.rows[r4].btn === 'Шукати вулицю тут', JSON.stringify({ c: s5.c, rows: s5.rows.slice(0, 3) }));
   // е) затримали палець на карті — пошук ховається, меню точки: можна поставити точку й прокласти маршрут
   await app(page, () => window.__app.bus.emit('mapPick', { lat: 48.661, lon: 25.512 })); await sleep(400);
   const e1 = await app(page, () => ({ open: !document.getElementById('search').hidden, pick: !document.getElementById('pick').hidden, ks: [...document.querySelectorAll('#pick button')].map(b => b.dataset.k).join(), zb: document.getElementById('zoomBar').hidden, map: document.body.classList.contains('sr-map') }));
   ok(`[${T}] затримали палець на карті — пошук сховано, меню точки (${e1.ks})`, !e1.open && e1.pick && /b/.test(e1.ks) && e1.zb && !e1.map, JSON.stringify(e1));
   await page.click('#pick [data-k="x"]'); await sleep(200);
+  // є) (1.1.40) карта повертається: догадка відпала («Київ» → «Київс») і пошук закрито без вибору — карта там, де була (за машиною)
+  await app(page, () => window.__app.map.setFollow(true)); await sleep(800);
+  await page.click('#srBar'); await sleep(300);
+  const v1 = await typeQ('Київ'), v2 = await typeQ('Київс');
+  ok(`[${T}] «Київ» → карта в Києві (${v1.c.join(', ')}); дописали «Київс» (це вже вулиця «Київська») — карта назад (${v2.c.join(', ')}), знову за машиною`, v1.map && Math.abs(v1.c[0] - 50.45) < 0.1 && !v2.map && atHome(v2) && v2.follow, JSON.stringify({ v1: [v1.map, v1.c], v2: [v2.map, v2.c, v2.follow] }));
+  await typeQ('Київ');
+  await page.click('#search [data-sr="back"]'); await sleep(1300);
+  const v3 = await st();
+  ok(`[${T}] «Київ» → карта в Києві → «Назад» без вибору — карта повернулась (${v3.c.join(', ')}), за машиною; годину «не повертатись» більше не тримає`, !v3.open && !v3.map && atHome(v3) && v3.follow && await app(page, () => window.__app.map.view.lastTouch <= Date.now() + 1000), JSON.stringify(v3.c));
   ok(`[${T}] прохід 40 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`[${sc.title}] прохід 40 дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
@@ -5513,6 +5546,33 @@ if (run('46')) try {
     ok('значок і «очікувач» — той самий малюнок із макета (жовте тло, літера-дорога, пунктир 7/5, біла стрілка); сам значок не анімовано', bt.same && bt.icoStatic && bt.fav === 'icons/icon.svg');
     ok(`значки застосунку ${bt.p192.w} і ${bt.p512.w} px перемальовано: кут жовтий (${bt.p512.corner}), ніжка літери темна (${bt.p512.stem}), стрілка біла (${bt.p512.arrow})`,
       bt.p192.w === 192 && bt.p512.w === 512 && [bt.p192, bt.p512].every(p => p.corner === '255,198,26' && p.stem === '21,26,33' && p.arrow === '255,255,255') && /icon-192\.png,icons\/icon-512\.png,icons\/icon\.svg/.test(bt.man), JSON.stringify([bt.p192, bt.p512, bt.man]));
+    // (п. 12, варіант «а») штрихи біжать до стрілки й ховаються під нею: кадри циклу «заморожуємо» (stroke-dashoffset) і порівнюємо пікселі.
+    // Буква й стрілка між кадрами не міняються (усе, що рухається, — у смузі самого пунктиру); кінець циклу = початок; нижче носа стрілки
+    // (клин кольору дороги) білих точок немає в жодному кадрі; шлях пунктиру починається під стрілкою (y 73 / 77), а не за 6 одиниць над нею.
+    const lf = await pg.evaluate(async () => {
+      const SZ = 240, k = SZ / 120, N = 12, out = {};
+      const inArrow = (X, Y) => { const P = [[38, 67], [46, 86], [38, 81.5], [30, 86]]; let s = false; for (let i = 0, j = 3; i < 4; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > Y) !== (yj > Y) && X < (xj - xi) * (Y - yi) / (yj - yi) + xi) s = !s; } return s; };
+      const nearArrow = (X, Y, m) => inArrow(X, Y) || [[m, 0], [-m, 0], [0, m], [0, -m], [m, m], [-m, m], [m, -m], [-m, -m]].some(([dx, dy]) => inArrow(X + dx, Y + dy));
+      for (const [name, wedge] of [['loader.svg', [62.5, 10.5 / 4.5]], ['loader-s.svg', [61.5, 15.5 / 6.6]]]) {
+        const svg = await (await fetch('icons/' + name)).text(), per = +/stroke-dashoffset:(\d+)/.exec(svg)[1], tag = /<path class="d"[^>]*>/.exec(svg)[0], sw = +/stroke-width="([\d.]+)"/.exec(tag)[1], d = /\sd="([^"]+)"/.exec(tag)[1];
+        const ras = async f => { const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/<style>[^<]*<\/style>/, '').replace('class="d"', `stroke-dashoffset="${(per * f).toFixed(4)}"`).replace('<svg ', `<svg width="${SZ}" height="${SZ}" `)); await im.decode();
+          const c = document.createElement('canvas'); c.width = c.height = SZ; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, SZ, SZ).data; };
+        const F = []; for (let i = 0; i <= N; i++) F.push(await ras(i / N));
+        const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'); s.setAttribute('viewBox', '0 0 120 120'); document.body.appendChild(s);
+        const pe = document.createElementNS(ns, 'path'); pe.setAttribute('d', d); pe.setAttribute('fill', 'none'); pe.setAttribute('stroke', '#000'); pe.setAttribute('stroke-width', String(sw + 1.2)); s.appendChild(pe); const pt = s.createSVGPoint();
+        const dif = (A, B, i) => Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 40;
+        let moved = 0, stray = 0, arrow = 0, below = 0, loop = 0;
+        for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) { const i = (y * SZ + x) * 4, X = (x + 0.5) / k, Y = (y + 0.5) / k;
+          if (dif(F[N], F[0], i)) loop++;
+          if (F.some(f => dif(f, F[0], i))) { moved++; pt.x = X; pt.y = Y; if (!pe.isPointInStroke(pt)) stray++; if ([[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].every(([dx, dy]) => inArrow(X + dx, Y + dy))) arrow++; }
+          if (X >= 27 && X <= 49 && Y <= 95 && Y > wedge[0] + Math.abs(X - 38) * wedge[1] + 0.8 && !nearArrow(X, Y, 0.8) && F.some(f => f[i] > 200 && f[i + 1] > 200 && f[i + 2] > 200)) below++; }
+        s.remove();
+        out[name] = { start: +/M38 (\d+)V34/.exec(d)[1], join: /stroke-linejoin="round"/.test(tag), moved, stray, arrow, below, loop };
+      }
+      return out; });
+    const L1 = lf['loader.svg'], L2 = lf['loader-s.svg'];
+    ok(`«очікувач»: штрихи біжать до стрілки й ховаються під нею (п. 12а) — пунктир починається під стрілкою (y ${L1.start} / ${L2.start}), у 13 кадрах циклу рухаються ${L1.moved} / ${L2.moved} точок і всі — у смузі пунктиру; стрілка й буква нерухомі; нижче носа стрілки — ${L1.below + L2.below} білих точок; кінець циклу = початок`,
+      L1.start === 73 && L2.start === 77 && L1.join && L2.join && L1.moved > 100 && L2.moved > 100 && L1.stray + L2.stray === 0 && L1.arrow + L2.arrow === 0 && L1.below + L2.below === 0 && L1.loop + L2.loop === 0, JSON.stringify(lf));
     await ctx2.close(); }
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
@@ -5786,7 +5846,7 @@ if (run('49')) try {
   const loopTrip = () => { const c = FX.routes.stry.coords; let k = 0, bd = 1e9; c.forEach((q, i) => { const d = hv(q, FX.gates[1].p); if (d < bd) { bd = d; k = i; } });
     let j = k, i0 = k, sj = 0, si = 0; while (j < c.length - 1 && sj < 500) { sj += hv(c[j], c[j + 1]); j++; } while (i0 > 0 && si < 400) { si += hv(c[i0], c[i0 - 1]); i0--; }
     return mkTc([...c.slice(0, j + 1), ...c.slice(i0, j).reverse(), ...c.slice(i0 + 1)], FX.routes.stry.km + 2 * (sj + si) / 1000, 2100, 'Стрийська вулиця'); };
-  const OFMG = { tj: 0, tiles: [], down: false, loop: false, rev: false }, gateReqs = [];
+  const OFMG = { tj: 0, tiles: [], down: false, loop: false, rev: false, stry: 1980, mid: false }, gateReqs = [];
   const setup = async (page) => {
     await page.route('https://tiles.openfreemap.org/planet', r => { if (OFMG.down) return r.abort(); OFMG.tj++; r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }); });
     await page.route('https://tiles.openfreemap.org/planet/**', r => { if (OFMG.down) return r.abort(); const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort();
@@ -5794,8 +5854,10 @@ if (run('49')) try {
       r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
   };
   // усі три варіанти сервера «34 хв», як на знімку; шлях Стрийською сервер вважає не швидшим (33 хв) — першим його робить клас доріг
-  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push(L[1]); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? (OFMG.loop ? loopTrip() : mkT('stry', 1980, ['Стрийська вулиця', 'М-06'])) : mkT('mid', 2040, 'С141224') } }; }
-    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }] } : { trip: mkT('n09', 2040, 'Н-09') } }; };
+  // (п. 25) OFMG.mid — сервер дає три свої варіанти, як справжній (Н-09, об'їзна, «через села» — mid), усі по 34 хв; OFMG.stry — скільки
+  // сервер дає шляху Стрийською (секунд)
+  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push(L[1]); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? (OFMG.loop ? loopTrip() : mkT('stry', OFMG.stry, ['Стрийська вулиця', 'М-06'])) : mkT('mid', 2040, 'С141224') } }; }
+    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }, ...(OFMG.mid ? [{ trip: mkT('mid', 2040, 'С141224') }] : [])] } : { trip: mkT('n09', 2040, 'Н-09') } }; };
   const build = (page, opt = { alternates: 2 }, back = false) => app(page, async ([a, b, opt]) => { const Rt = window.__app.route, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Милятичі' }, null, { lat: b[0], lon: b[1], label: 'Рядова вулиця 26' }); tr.costing = 'auto'; tr.free = true;
     const t0 = Date.now(), r = await Rt.buildRoute(tr, opt), all = [r, ...(r.alts || [])];
     return { ms: Date.now() - t0, info: r.gateInfo || '', list: all.map(x => ({ km: +(x.dist / 1000).toFixed(1), srv: Math.round((x.timeSrv != null ? x.timeSrv : x.time) / 60), est: x.gate && x.gate.t ? +(x.gate.t / 60).toFixed(1) : null, major: x.gate ? x.gate.major : null, cov: x.gate ? x.gate.cov : null, born: x.gate && x.gate.cls ? x.gate.cls : '', street: (x.mans[0] || {}).street, costing: x.costing })) }; }, back ? [FX.b, FX.a, opt] : [FX.a, FX.b, opt]);
@@ -5828,6 +5890,18 @@ if (run('49')) try {
     OFMG.rev = true; const g5 = gateReqs.length, n5 = routeReqs.length, r5 = await build(page, { alternates: 2 }, true), gB = gateReqs[g5] || {}; OFMG.rev = false;
     ok(`зворотний рейс (Рядова → Милятичі): ворота на Стрийській знайдено біля старту, курс ${gB.heading}° (із міста, на південь) — першим знову шлях Стрийською: ${r5.list.map(x => `«${x.street}» ${x.est} хв`).join(' → ')}`,
       routeReqs.length === n5 + 2 && gateReqs.length === g5 + 1 && hv([gB.lat, gB.lon], FX.gates[1].p) < 60 && Math.abs(gB.heading - 186) <= 12 && gB.radius === 40 && r5.list.length === 3 && r5.list[0].street === 'Стрийська вулиця' && r5.list[0].born === 'primary', JSON.stringify({ gB, list: r5.list, info: r5.info }));
+    // (п. 25, 29.11) порядок: (клас доріг + 20 с за різкий поворот)^0,75 × (час сервера)^0,25, без правила «майже рівні». Як на справжньому
+    // сервері — три його варіанти по 34 хв (Н-09, об'їзна, «через села»), а шлях Стрийською сервер вважає ПОВІЛЬНІШИМ: 35 і 37 хв.
+    // Стрийська однаково перша (у Google — 23 хв проти 26 і 29); четвертий варіант (об'їзна) не показуємо. Межа — близько 41 хв.
+    OFMG.mid = true;
+    for (const m of [35, 37, 41, 43]) {
+      OFMG.stry = m * 60; const rm = await build(page);
+      const head = `сервер: Стрийська ${m} хв, решта по 34 → ${rm.list.map(x => `«${x.street}» (клас ${x.est})`).join(' → ')}`;
+      if (m <= 41) ok(`${head}: першою — Стрийська, другою — «через села», третьою — Н-09; об'їзну (найгірша за класом доріг) не показано`,
+        rm.list.length === 3 && rm.list[0].street === 'Стрийська вулиця' && rm.list[0].born === 'primary' && rm.list[1].street === 'С141224' && rm.list[2].street === 'Н-09', JSON.stringify(rm.list));
+      else ok(`${head}: сервер усе ж важить — коли він дає Стрийській на 9 хв більше, першою стає «через села» (Стрийська — друга)`, rm.list.length === 3 && rm.list[0].street === 'С141224' && rm.list[1].street === 'Стрийська вулиця', JSON.stringify(rm.list));
+    }
+    OFMG.mid = false; OFMG.stry = 1980;
     // на екрані, як це робить водій: стоїмо біля Милятичів, тицяємо в Рядову → «Їхати» → шторка з варіантами
     await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
     await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
@@ -5974,6 +6048,678 @@ if (run('55')) try {
   ok('прохід 55 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 55 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 54 (п. 36, 38): свій модуль «Рейс» — пошук лише кнопкою, список, «Забути», рядок стану; протокол Bluetooth v1 ============
+   Оболонка з Bluetooth (майбутня №11) підмінена: N.modScan / modStop / modConnect / modForget / modWrite лише записують виклики.
+   Пакети — справжній вихід ядра прошивки (симулятор шини → фільтр → пакети; tests/fixtures/fw/packets-10s.txt, робить
+   node tests/fw-roundtrip.mjs --fixture). Чотири находки з obd.js: obdStart() на кожному запуску; st.msg не показувався й
+   «підключаюсь» виглядало як «не підключено»; «увімкніть запалювання», коли шина жива; два джерела одного PGN «блимали». */
+if (run('54')) for (const sc of SCREENS.filter(x => ['xiaomi', 'tiny'].includes(x.n)).filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) try {
+  const before = p => p.addInitScript(() => { const N = window.ReisNative; if (!N) return; const c = (k, v) => window.__nativeCalls.push(k + (v == null ? '' : ':' + v));
+    N.modScan = () => c('modScan'); N.modStop = () => c('modStop'); N.modConnect = id => c('modConnect', id); N.modForget = () => c('modForget'); N.modWrite = h => c('modWrite', h); });
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: sc.w, height: sc.h }, dpr: sc.dpr, before });
+  const T = sc.title, full = sc.n === 'xiaomi';
+  const PK = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fw', 'packets-10s.txt'), 'utf8').trim().split('\n').map(l => l.split(' '));
+  const hx = a => a.map(x => (x & 255).toString(16).padStart(2, '0')).join('');
+  const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  let sq = 0;     // STAT так, як його пакує прошивка (rc_stat_pack): стан шини 0 — пошук, 1 — знайдено, 2 — тиша, 3 — помилки
+  const stat = (o = {}) => hx([3, sq++ & 255, ...u32(o.t || 1000), ...u16(o.caps ?? 7), o.bus ?? 1, ...u16(o.kbps ?? 250), ...u16(o.mv ?? 27800), ...u32(o.rx ?? 5000), ...u32(o.passed ?? 300), ...u32(o.err ?? 0), ...u32(0), o.flags ?? 8, 1, ...u16(180), ...u16(0), ...u16(0xFFFF), 0]);
+  const calls = () => app(page, () => window.__nativeCalls.filter(x => /^mod/.test(x)));
+  const box = () => app(page, () => { const B = document.getElementById('obdBox'); if (B.hidden) return { open: false }; const q = s => B.querySelector(s), tx = e => e ? e.innerText.replace(/\s+/g, ' ').trim() : null;
+    return { open: true, st: tx(q('.obd-st')), stCls: q('.obd-st').className, line: q('#obdLine') && !q('#obdLine').hidden ? tx(q('#obdLine')) : '', find: tx(q('[data-obd="find"]')), stop: !!q('[data-obd="stop"]'),
+      scan: tx(q('.obd-scan')), found: [...B.querySelectorAll('.obd-found')].map(x => tx(x)), dev: tx(q('.obd-devn')), forget: !!q('[data-obd="forget"]'), mdemo: tx(q('[data-obd="mdemo"]')), mdemo0: !!q('[data-obd="mdemo0"]'),
+      swOn: q('.obd-sw').classList.contains('on'), swDis: q('.obd-sw').classList.contains('dis'), rows: [...B.querySelectorAll('.obd-r')].map(r => ({ k: r.dataset.k, v: r.querySelector('b').textContent.replace(/[\u00a0\u202f]/g, ' '), na: r.classList.contains('na') })) }; });
+  // а) запуск з Bluetooth-оболонкою, модуль ще не шукали — ніяких звернень до Bluetooth (запиту дозволу немає)
+  await sleep(600);
+  const c0 = await calls();
+  ok(`[${T}] запуск: до Bluetooth не звертаємось, доки водій сам не натисне «Знайти модуль» (викликів: ${c0.length})`, c0.length === 0 && await app(page, () => window.__app.obd.supported() && !window.__app.obd.remembered()), c0.join());
+  await page.click('#bQuick'); await sleep(250); await page.click('#quick .q-obd'); await sleep(300);
+  const b0 = await box();
+  ok(`[${T}] вікно модуля: «${b0.st.slice(0, 36)}…» і кнопка «${b0.find}»; про «нову версію застосунку» не пишемо — оболонка вміє`, b0.open && /^Пристрій зчитування не підключено/.test(b0.st) && !/підключення модуля ще немає/.test(b0.st) && b0.find === 'Знайти модуль' && b0.swDis, b0.st);
+  ok(`[${T}] вікно модуля без пристрою: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  if (full) await shot(page, '73-mod-find-' + sc.n);
+  // б) «Знайти модуль» — пошук (оболонка просить дозвіл саме тут); стан «шукаю», а не «не підключено»
+  await page.click('#obdBox [data-obd="find"]'); await sleep(250);
+  const b1 = await box(), c1 = await calls();
+  ok(`[${T}] «Знайти модуль» — оболонка шукає (${c1.join()}); у вікні «${b1.scan}», кнопка «Зупинити пошук»`, c1.join() === 'modScan' && /^Шукаю модуль поруч/.test(b1.scan) && b1.stop && !b1.find, JSON.stringify(b1.scan));
+  await app(page, () => window.__reis('modScan', { state: 'scan', list: [{ id: 'CC:DD:00:00:00:02', name: 'Reis-0F0E0D', rssi: -82 }, { id: 'AA:BB:00:00:00:01', name: 'Reis-A1B2C3', rssi: -61 }] })); await sleep(300);
+  const b2 = await box();
+  ok(`[${T}] знайдено два модулі — ближчий перший: ${b2.found.join(' | ')}`, b2.found.length === 2 && /^Reis-A1B2C3 −61 дБм$/.test(b2.found[0]) && /^Reis-0F0E0D/.test(b2.found[1]) && b2.stop);
+  ok(`[${T}] список знайдених: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  if (full) await shot(page, '73-mod-list-' + sc.n);
+  // в) торкнулися — підключаємось і запам'ятовуємо; «підключаюсь до …», не «не підключено» (находка 2)
+  await page.click('#obdBox .obd-found'); await sleep(250);
+  const b3 = await box(), c3 = await calls(), dev = await app(page, () => window.__app.S.obdDev);
+  ok(`[${T}] вибрали — «${b3.st}»; модуль запам'ятовано («${b3.dev}», кнопка «Забути»)`, /modStop,modConnect:AA:BB:00:00:00:01$/.test(c3.join()) && dev && dev.id === 'AA:BB:00:00:00:01' && dev.name === 'Reis-A1B2C3' && /^Підключаюсь до Reis-A1B2C3…/.test(b3.st) && /wait/.test(b3.stCls) && b3.dev === 'Ваш модуль Reis-A1B2C3' && b3.forget, b3.st + ' · ' + c3.join());
+  // г) оболонка повідомила помилку — показуємо, що сталося (раніше st.msg ніде не з'являвся)
+  await app(page, () => window.__reis('obdLink', { state: 'err', dev: 'Reis-A1B2C3', msg: 'perm' })); await sleep(300);
+  const b4 = await box();
+  await app(page, () => window.__reis('obdLink', { state: 'err', dev: 'Reis-A1B2C3', msg: 'GATT 133' })); await sleep(300);
+  const b4b = await box();
+  ok(`[${T}] помилка від оболонки видна: «${b4.st}» / «${b4b.st}»`, /^Не вдалося підключитись Немає дозволу на Bluetooth/.test(b4.st) && /GATT 133/.test(b4b.st) && b4.swDis);
+  // ґ) підключено, модуль каже про себе: шина 250 кбіт/с, 27,8 В, датчик, прошивка; знайомих показань ще немає — не «увімкніть запалювання» (находка 3)
+  await app(page, () => window.__reis('obdLink', { state: 'conn', dev: 'Reis-A1B2C3' })); await sleep(200);
+  const info = PK.find(x => x[0] === 'info');
+  await app(page, ([i, s]) => { window.__reis('mod', { c: 'info', h: i }); window.__reis('mod', { c: 'stat', h: s }); }, [info[1], stat()]); await sleep(400);
+  const b5 = await box();
+  ok(`[${T}] шина жива, знайомих показань немає — «${b5.st}»; рядок «${b5.line}»`, b5.swOn && /^Підключено: Reis-A1B2C3 Шина працює, але знайомих показань немає/.test(b5.st) && !/запалювання/.test(b5.st) && b5.line === 'шина 250 кбіт/с · 27,8 В · датчик руху · прошивка 0.1.0', b5.st + ' | ' + b5.line);
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ bus: 2, rx: 0 })); await sleep(350);
+  const b6 = await box();
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ bus: 3, rx: 0, err: 900 })); await sleep(350);
+  const b7 = await box();
+  ok(`[${T}] шина мовчить — «${b6.st.replace(/^Підключено: Reis-A1B2C3 /, '')}» (${b6.line}); лише помилки — «${b7.st.replace(/^Підключено: Reis-A1B2C3 /, '').slice(0, 60)}…»`, /Шина мовчить — увімкніть запалювання/.test(b6.st) && /^шина мовчить · 27,8 В/.test(b6.line) && /На шині лише помилки: перевірте, чи не переплутані дроти CANH і CANL/.test(b7.st) && /^помилки на шині/.test(b7.line));
+  if (full) await shot(page, '73-mod-errors-' + sc.n);
+  // д) «приклад із модуля» — перевірка зв'язку з голою платою (модуль сам видає вигадані кадри)
+  ok(`[${T}] кнопка «${b7.mdemo}» є, поки показань немає`, b7.mdemo === 'Перевірити зв’язок: приклад із модуля');
+  await page.click('#obdBox [data-obd="mdemo"]'); await sleep(200);
+  ok(`[${T}] «приклад із модуля» — команда модулю 05 01`, (await calls()).includes('modWrite:0501'));
+  // е) пакети з ядра прошивки (10 с симулятора: два джерела CCVS1, пакет № 77 «загублено») — 24 показання, швидкість від двигуна
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ flags: 8 | 1 })); await sleep(100);
+  for (let i = 0; i < PK.length; i += 20) await app(page, ch => { for (const [c, h] of ch) if (c !== 'info' && c !== 'stat') window.__reis('mod', { c, h }); }, PK.slice(i, i + 20));
+  await sleep(500);
+  const b8 = await box(), V = k => (b8.rows.find(r => r.k === k) || {}).v;
+  const st8 = await app(page, () => { const O = window.__app.obd.st; return { lost: O.lost, sa: O.vals.speedW && O.vals.speedW.sa, src: Object.keys(O.src[0xFEF1] || {}).join(), imu: O.imu && O.imu.n, wifi: O.wifi && O.wifi.ap.length }; });
+  ok(`[${T}] пакети модуля розібрано: ${b8.rows.filter(r => !r.na).length} показань із 24 (${['speedW', 'speedT', 'rpm', 'gear', 'fuelLvl', 'batt', 'hours'].map(V).join(' · ')}); загублено пакетів: ${st8.lost}`,
+    b8.rows.filter(r => !r.na).length === 24 && V('speedW') === '86 км/год' && V('speedT') === '85 км/год' && V('rpm') === '1 350 об/хв' && V('gear') === '12' && V('batt') === '28,0 В' && st8.lost === 1 && st8.imu === 100 && st8.wifi === 2, JSON.stringify({ rows: b8.rows.map(r => r.k + ':' + r.v), st8 }));
+  ok(`[${T}] CCVS1 від двох блоків (${st8.src}) — показуємо від двигуна (адреса ${st8.sa}), рядок не «блимає» на 91 км/год`, st8.sa === 0 && st8.src === '0,23' && V('speedW') === '86 км/год');
+  ok(`[${T}] модуль у режимі «приклад» — чесно позначено: «${b8.st.slice(0, 40)}…»; рядок «${b8.line}»`, /^Приклад із модуля \(не з машини\)/.test(b8.st) && /demo/.test(b8.stCls) && b8.mdemo0 && /втрачено пакетів: 1$/.test(b8.line));
+  if (full) await shot(page, '73-mod-live-' + sc.n);
+  await page.click('#obdBox [data-obd="mdemo0"]'); await sleep(100);
+  await app(page, s => window.__reis('mod', { c: 'stat', h: s }), stat({ flags: 8 })); await sleep(350);
+  const b9 = await box();
+  ok(`[${T}] приклад вимкнули (05 00) — «${b9.st}»`, (await calls()).includes('modWrite:0500') && /^Підключено: Reis-A1B2C3$/.test(b9.st) && /ok/.test(b9.stCls));
+  ok(`[${T}] вікно з показаннями модуля: усе читається`, (await readCheck(page, '#obdBox', '#obdBody')).length === 0, JSON.stringify(await readCheck(page, '#obdBox', '#obdBody')));
+  await app(page, () => window.__reisBack()); await sleep(200); await page.click('#bQuick'); await sleep(250);
+  const qOn = await app(page, () => { const b = document.querySelector('#quick .q-obd'); return b && b.classList.contains('on'); });
+  ok(`[${T}] значок «OBD» у швидких налаштуваннях зелений (рішення 26.11 не змінилось)`, qOn);
+  // є) «Забути» — від'єдналися, модуль не пам'ятаємо, знову «Знайти модуль»
+  await page.click('#quick .q-obd'); await sleep(250);
+  await page.click('#obdBox [data-obd="forget"]'); await sleep(300);
+  const b10 = await box(), c10 = await calls();
+  ok(`[${T}] «Забути» — оболонку попрошено від'єднатись (${c10[c10.length - 1]}); «${b10.st.slice(0, 36)}…», знову «${b10.find}», перемикач неактивний`, c10[c10.length - 1] === 'modForget' && !(await app(page, () => window.__app.S.obdDev)) && /^Пристрій зчитування не підключено/.test(b10.st) && b10.find === 'Знайти модуль' && b10.swDis && !b10.line);
+  // ж) модуль запам'ятовано — наступного запуску підключаємось до нього самі, без пошуку (і без нового запиту дозволу)
+  await app(page, () => { window.__app.S.obdDev = { id: 'AA:BB:00:00:00:01', name: 'Reis-A1B2C3' }; });
+  await page.reload(); await page.waitForFunction(() => window.__app && document.getElementById('boot') === null, null, { timeout: 15000 }); await sleep(400);
+  const c11 = await calls();
+  ok(`[${T}] перезапуск із запам'ятованим модулем — лише «підключись» (${c11.join()}), пошуку немає`, c11.join() === 'modConnect:AA:BB:00:00:00:01');
+  ok(`[${T}] прохід 54 без помилок JS`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok(`[${sc.title}] прохід 54 дійшов до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 52: (пп. 25, 26, 28, 30 — 29.11) порядок варіантів: журнал, червоні місця в «як Google», ворота — своєю дорогою ============
+   Ті самі дані, що в проході 49 (головні дороги Львова й чотири шляхи справжніми дорогами), плюс проблемні місця, як на справжній карті
+   (звіт «Маршрути», п. 4): на Н-09 і «через села» — навантаження на вісь 7 т, на об'їзній — заборона для вантажівок, Стрийська чиста. */
+if (run('52')) try {
+  const FXD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates');
+  const FX = JSON.parse(readFileSync(join(FXD, 'routes.json'), 'utf8')), cors = { 'access-control-allow-origin': '*' };
+  const hv = (a, b) => { const x = (b[1] - a[1]) * D2R * Math.cos((a[0] + b[0]) / 2 * D2R), y = (b[0] - a[0]) * D2R; return Math.hypot(x, y) * R; };
+  const bg = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * D2R), b[0] - a[0]) / D2R + 360) % 360;
+  const mkTc = (c, km, secs, name) => { const n = c.length; return { legs: [{ shape: enc6(c), maneuvers: [{ type: 1, instruction: 'Рушайте.', street_names: Array.isArray(name) ? name : [name], length: km, time: secs, begin_shape_index: 0, end_shape_index: n - 1 }, { type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n - 1, end_shape_index: n - 1 }], summary: { length: km, time: secs } }], summary: { length: km, time: secs }, status: 0 }; };
+  const G52 = { rev: false, stry: 2700, mid: true }, gateReqs = [];
+  const mkT = (k, secs, name) => mkTc(G52.rev ? FX.routes[k].coords.slice().reverse() : FX.routes[k].coords, FX.routes[k].km, secs, name);
+  // проблемне місце — посередині шляху, уздовж нього (як у web/data/hazards.json, формат 2)
+  const HZL = (() => { const groups = [['a', 7, 'Н-09', 200, 0], ['a', 7, 'С141224', 200, 0], ['g', 0, 'М-06', 300, 0]], raw = [];
+    [['n09', 0], ['mid', 1], ['byp', 2]].forEach(([k, gid]) => { const c = FX.routes[k].coords, i = Math.floor(c.length * 0.55); raw.push([c[i], bg(c[i], c[i + 1]), gid]); });
+    const pts = []; let pla = 0, plo = 0, pg = 0;
+    for (const [c, b, gid] of raw) { const a = Math.round(c[0] * 1e5), o = Math.round(c[1] * 1e5); pts.push(a - pla, o - plo, Math.floor(b / 5), gid - pg); pla = a; plo = o; pg = gid; }
+    return { v: 2, date: '20261129', groups, pts }; })();
+  const { page, ctx, errors } = await newPage(true, { googleDefault: true, viewport: { width: 393, height: 800 }, before: p => p.route('**/data/hazards.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HZL) })) });
+  await page.route('https://tiles.openfreemap.org/planet', r => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }));
+  await page.route('https://tiles.openfreemap.org/planet/**', r => { const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort(); const f = join(FXD, `${m[2]}_${m[3]}_${m[4]}.pbf`); r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
+  // сервер: три свої варіанти по 34 хв (Н-09, об'їзна, «через села»); шлях Стрийською (через ворота) — G52.stry секунд
+  ROUTE.fn = q => { const L = q.locations; if (L.length === 3) { gateReqs.push({ ...L[1], costing: q.costing }); const viaStry = hv([L[1].lat, L[1].lon], FX.gates[1].p) < 150; return { body: { trip: viaStry ? mkT('stry', G52.stry, ['Стрийська вулиця', 'М-06']) : mkT('mid', 2040, 'С141224') } }; }
+    return { body: q.alternates ? { trip: mkT('n09', 2040, 'Н-09'), alternates: [{ trip: mkT('byp', 2040, 'М-06') }, ...(G52.mid ? [{ trip: mkT('mid', 2040, 'С141224') }] : [])].slice(0, q.alternates) } : { trip: mkT('n09', 2040, 'Н-09') } }; };
+  const build = (opt = { alternates: 2 }, kind = 'free', back = false) => app(page, async ([a, b, opt, kind]) => { const Rt = window.__app.route, S = window.__app.S, tr = Rt.newTrip({ lat: a[0], lon: a[1], label: 'Старт' }, null, { lat: b[0], lon: b[1], label: 'Фініш' });
+    S.vehicle = kind === 'car' ? 'auto' : 'truck'; tr.costing = kind === 'strict' ? 'truck' : 'auto'; if (kind === 'free') tr.free = true;
+    if (opt.from) opt = { ...opt, from: { lat: opt.from[0], lon: opt.from[1] } };
+    const r = await Rt.buildRoute(tr, opt), all = [r, ...(r.alts || [])]; S.vehicle = 'truck';
+    return { info: r.gateInfo || '', log: Rt.routeLog().slice(-1)[0] || null, list: all.map(x => ({ street: (x.mans[0] || {}).street, srv: Math.round((x.timeSrv != null ? x.timeSrv : x.time) / 60), red: x.red == null ? null : x.red, born: x.gate && x.gate.cls || '', costing: x.costing })) }; }, back ? [FX.b, FX.a, opt, kind] : [FX.a, FX.b, opt, kind]);
+  // а) «Фура: як Google»: Стрийська в сервера повільна (45 хв) — за самою оцінкою першою була б «через села»; але на Н-09, «через села»
+  //    й об'їзній — червоні місця (вісь 7 т, заборона для вантажівок), тож першою — Стрийська
+  const n0 = routeReqs.length, ra = await build(), reqs = routeReqs.slice(n0), qa = (reqs[0].costing_options || {}).auto || {}, g0 = gateReqs[gateReqs.length - 1] || {};
+  ok(`«як Google»: варіанти з червоними місцями — нижче: ${ra.list.map(x => `«${x.street}» (сервер ${x.srv} хв, обмежень ${x.red})`).join(' → ')}`,
+    ra.list.length === 3 && ra.list[0].street === 'Стрийська вулиця' && ra.list[0].red === 0 && ra.list.slice(1).every(x => x.red === 1) && ra.list[1].street === 'С141224' && ra.list[2].street === 'Н-09', JSON.stringify(ra.list));
+  ok(`«як Google» для фури: серверу — габарити (висота ${qa.height} м, ширина ${qa.width} м, довжина ${qa.length} м), маси немає (${qa.weight}); обмежувача теж (${qa.top_speed})`,
+    reqs[0].costing === 'auto' && qa.height === 4 && qa.width === 2.55 && qa.length === 16.5 && qa.weight === undefined && qa.top_speed === undefined && reqs.every(q => (q.costing_options.auto || {}).height === 4), JSON.stringify(qa));
+  ok(`точка воріт (Стрийська) — лише на дорозі класу воріт: search_filter.min_road_class «${g0.search_filter && g0.search_filter.min_road_class}», радіус ${g0.radius} м, курс ${g0.heading}°`,
+    !!g0.search_filter && g0.search_filter.min_road_class === 'primary' && g0.radius === 40 && g0.costing === 'auto', JSON.stringify(g0));
+  const L = ra.log || { rows: [] }, w0 = L.rows[0] || {}, w3 = L.rows[3] || {};
+  ok(`журнал порядку (${L.rows.length} варіанти, і відкинутий четвертий): «${L.rows.map(w => `${w.n}${w.shown ? '' : '×'}. ${w.src}, ${w.km} км, сервер ${w.srv}, клас ${w.cls}, оцінка ${w.score}, ${w.major} %, покриття ${w.cov}, ${w.turns} пов., обмежень ${w.red}, ${w.roads}`).join(' | ')}»; карта: ${L.tiles}; ворота: ${L.gates}, запитів ${L.asked}`,
+    L.kind === 'free' && L.rows.length === 4 && w0.src === 'ворота primary біля фінішу' && w0.srv === 45 && Math.abs(w0.cls - 22.4) <= 0.6 && w0.major === 36 && w0.turns >= 3 && w0.red === 0 && w0.cov === 1 && w0.shown && /Стрийська|М-06/.test(w0.roads) &&
+    !w3.shown && w3.src === 'сервер' && w3.red === 1 && /^ofm z11, квадратів \d/.test(L.tiles) && /primary@b/.test(L.gates) && L.asked >= 1 && /новий варіант/.test(L.tried), JSON.stringify(L));
+  const lg = await app(page, () => { const l = window.__app.core.getLog().map(x => x.msg), i = l.map((m, k) => /^порядок варіантів/.test(m) ? k : -1).filter(k => k >= 0).pop(); return i == null ? [] : l.slice(i, i + 5); });
+  ok(`у журналі «Лабораторії» — те саме рядками: «${lg[0]}» / «${(lg[1] || '').trim()}» …`, lg.length === 5 && /^порядок варіантів \(free/.test(lg[0]) && /1\. ворота primary біля фінішу · 16\.5 км · сервер 45 · клас 2\d · 36 % · \d+ пов\./.test(lg[1]) && /не показано/.test(lg[4]), JSON.stringify(lg));
+  const keep = await app(page, () => { const l = window.__app.route.routeLog(); return { n: l.length, stored: JSON.parse(localStorage.getItem('reis.routeLog') || '[]').length }; });
+  for (let i = 0; i < 4; i++) await build({ alternates: 1 });
+  const keep2 = await app(page, () => ({ n: window.__app.route.routeLog().length, stored: JSON.parse(localStorage.getItem('reis.routeLog') || '[]').length }));
+  ok(`журнал тримає п'ять останніх побудов, і в телефоні теж (після ще чотирьох — ${keep2.n}, збережено ${keep2.stored})`, keep.n >= 1 && keep2.n === 5 && keep2.stored === 5, JSON.stringify({ keep, keep2 }));
+  // б) «Фура: суворо»: обмеження перевіряє сервер — порядок лише за оцінкою (червоні місця тільки пишемо в журнал)
+  const rs = await build({ alternates: 2 }, 'strict');
+  ok(`«суворо»: порядок за оцінкою, без перестановки за червоними місцями — ${rs.list.map(x => `«${x.street}» (${x.red})`).join(' → ')}; у журналі вид «${rs.log && rs.log.kind}»`,
+    rs.list[0].street === 'С141224' && rs.list[1].street === 'Стрийська вулиця' && rs.list.every(x => x.costing === 'truck') && rs.log && rs.log.kind === 'strict' && rs.log.rows.every(w => w.red != null), JSON.stringify(rs));
+  // в) «Легкова»: ні габаритів, ні червоних місць
+  const n1 = routeReqs.length, rc = await build({ alternates: 2 }, 'car'), qc = (routeReqs[n1].costing_options || {}).auto || {};
+  ok(`«Легкова»: запит без габаритів (висота ${qc.height}), червоних місць не рахуємо (${rc.list.map(x => x.red).join(', ')}); порядок — за оцінкою: першою «${rc.list[0].street}»`,
+    qc.height === undefined && qc.width === undefined && rc.list.every(x => x.red === null) && rc.log.kind === 'car' && rc.list[0].street === 'С141224', JSON.stringify({ qc, rc }));
+  // г) (п. 30) «Новий маршрут» у дорозі (від поточного місця, з варіантами): ворота — лише біля фінішу
+  const gq0 = gateReqs.length, rn = await build({ alternates: 1, altsFrom: true, skipA: true, from: FX.a.map((v, i) => v + (i ? 0.0004 : 0.0003)) });
+  ok(`«Новий маршрут» до міста: ворота біля фінішу (Стрийська) — шукаємо й питаємо (${gateReqs.length - gq0} запит): «${rn.info.slice(0, 70)}…»`, gateReqs.length === gq0 + 1 && /лише біля фінішу/.test(rn.info) && rn.list[0].street === 'Стрийська вулиця', JSON.stringify(rn));
+  G52.rev = true; const gq1 = gateReqs.length, rr = await build({ alternates: 1, altsFrom: true, skipA: true, from: FX.b }, 'free', true); G52.rev = false;
+  ok(`«Новий маршрут» із міста (Стрийська — біля місця, де фура зараз): воріт навколо себе не шукаємо — ${gateReqs.length - gq1} додаткових запитів; ${rr.log ? 'у журналі: ' + (rr.log.info || '—').slice(0, 60) : ''}`,
+    gateReqs.length === gq1 && rr.list.every(x => !x.born) && !!rr.log && rr.log.from === true, JSON.stringify(rr));
+  // д) на екрані, як водій: «Фура: як Google», стоїмо біля старту, тицяємо у фініш → картки варіантів; червоні — з позначкою «обмежень: 1»
+  await app(page, d => window.__reis('loc', d), { prov: 'gps', lat: FX.a[0], lon: FX.a[1], acc: 5, spd: 0, t: Date.now() }); await sleep(500);
+  await app(page, p => window.__app.bus.emit('mapPick', { lat: p[0], lon: p[1] }), FX.b); await sleep(300);
+  await page.click('#pick [data-k="b"]');
+  await page.waitForFunction(() => !document.getElementById('routePick').hidden && document.querySelectorAll('#routePick .alt').length >= 3, null, { timeout: 20000 }); await sleep(700);
+  const cards = await app(page, () => [...document.querySelectorAll('#routePick .alt')].map(x => ({ txt: x.textContent.replace(/\s+/g, ' ').trim(), bad: [...x.querySelectorAll('.fl i.bad')].map(i => i.textContent) })));
+  await shot(page, '52-cards-red');
+  ok(`картки «як Google»: ${cards.map(c => '«' + c.txt + '»').join(' | ')} — на другій і третій червоне «обмежень: 1», перша чиста`,
+    cards.length === 3 && !cards[0].bad.length && cards[1].bad.join() === 'обмежень: 1' && cards[2].bad.join() === 'обмежень: 1', JSON.stringify(cards));
+  await page.click('#routePick [data-rp="info"]'); await page.waitForSelector('#panelBody .rwhy', { timeout: 10000 }); await sleep(300);
+  const why = await app(page, () => { const b = document.querySelector('#panelBody .rwhy'), r = b.getBoundingClientRect(); return { rows: [...b.querySelectorAll('.rwhy-r')].map(x => ({ txt: x.textContent.replace(/\s+/g, ' ').trim(), on: x.classList.contains('on') })), head: b.querySelector('.rwhy-t').textContent, inView: r.left >= 0 && r.right <= innerWidth + 1 }; });
+  await app(page, () => document.querySelector('#panelBody .rwhy').scrollIntoView({ block: 'center' })); await sleep(200); await shot(page, '52-why');
+  const rdw = await readCheck(page, '#panelBody .rwhy');
+  ok(`«Деталі» → «${why.head}»: ${why.rows.map(x => '«' + x.txt + '»').join(' ')}`,
+    why.rows.length === 4 && /^1\. .*сервер 45 · клас 2\d · 36 % · \d+ пов\.$/.test(why.rows[0].txt) && why.rows[0].on && /обмежень 1/.test(why.rows[1].txt) && /не показано/.test(why.rows[3].txt) && why.inView && !rdw.length, JSON.stringify({ why, rdw }));
+  ok('прохід 52 без помилок JS', errors.length === 0, errors.join(' | '));
+  ROUTE.fn = null; await ctx.close();
+} catch (e) { ROUTE.fn = null; ok('прохід 52 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 53: (п. 56, просьба Діми 29.11) низький проїзд — за 5 км, за 1 км і за 100 м, навіть із вимкненим звуком ============
+   «Якщо будуть обмеження по висоті, обов'язково навіть з відключеним звуком попереджати, ну заздалегідь, і звук проходження посилювати —
+   за 5 кілометрів, за кілометр і за 100 метрів». Підставний рейс (Харків → «Полтава»): проїзд 4,2 м (≈9 км від старту — «впритул»,
+   запас 20 см), проїзд 3,8 м (≈21 км — фура 4,0 м не проїде) і міст 15 т (старе попередження за 1,5 км). */
+if (run('53')) try {
+  const HZ53 = (() => {
+    const groups = [['h', 4.2, 'вулиця Тестова', 40, 0], ['h', 3.8, 'вулиця Мостова', 40, 1], ['w', 15, 'М-03', 300, 1]];
+    const raw = [[coords[turnIdx[3] + 60], 315, 0], [coords[turnIdx[3] + 300], 315, 1], [coords[turnIdx[3] + 150], 315, 2]];
+    const pts = []; let pla = 0, plo = 0, pg = 0;
+    for (const [c, brg, gid] of raw) { const a = Math.round(c[0] * 1e5), b = Math.round(c[1] * 1e5); pts.push(a - pla, b - plo, Math.floor(brg / 5), gid - pg); pla = a; plo = b; pg = gid; }
+    return { v: 2, date: '20261129', groups, pts };
+  })();
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 }, before: p => p.route('**/data/hazards.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HZ53) })) });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const n = coords.length;
+  // оболонка №11 (поки її немає — підставна): гучність на час попередження; вібрацію пишемо, щоб бачити
+  await app(page, () => { window.__vib = []; window.__vol = []; window.ReisNative.vibrate = ms => window.__vib.push(ms); window.ReisNative.alertVolume = l => window.__vol.push(l); });
+  // GPS тут «стрибає» вздовж рейсу на кілометри (щоб не їхати 20 хв) — перевірку на підміну для цього вимикаємо
+  await app(page, () => { window.__app.S.spoof = false; });
+  const mkTrip = (id, costing, free, time = 1700) => ({ id, a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' }, costing, ...(free ? { free: true } : {}),
+    route: { coords, costing, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time, aD: null, viaD: null } });
+  const at = d => app(page, d => { const R = window.__app.core.RouteIndex, c = window.__app.guide.g.route.coords; const p = new R(c).at(d); return { lat: p.lat, lon: p.lon, brg: p.brg }; }, d);
+  // GPS «живе» й поки стенд робить знімок екрана (на завантаженій машині — кілька секунд): сторінка сама повторює останню точку раз на 0,7 с
+  const gps = async (d, wait = 1100) => { const p = await at(d), f = { prov: 'gps', lat: p.lat, lon: p.lon, acc: 5, spd: 22, brg: p.brg }; await app(page, f => { window.__keepAt = f; }, f); await emitN('loc', { ...f, t: Date.now() }); await sleep(wait); };
+  const keep = on => app(page, on => { clearInterval(window.__keepT); window.__keepAt = null; if (on) window.__keepT = setInterval(() => { if (window.__keepAt) window.__reis('loc', { ...window.__keepAt, t: Date.now() }); }, 700); }, on);
+  await keep(true);
+  const gpsBack = async d => { for (let i = 0; i < 5; i++) await gps(d + i * 20, 1000); };    // без GPS → GPS знову (кілька точок поспіль на рейсі)
+  const st = () => app(page, () => { const w = window.__app.hzwarn.hzw, b = document.getElementById('hzAlert'), r = b && !b.hidden ? b.getBoundingClientRect() : null;
+    return { log: w.log.map(x => x.ack ? 'ack' : x.stage + ':' + x.value + ':' + (x.voiceOn ? 'on' : 'off') + ':' + x.mode), cur: w.cur && w.cur.stage, box: r ? { cls: b.className, txt: b.textContent.replace(/\s+/g, ' ').trim(), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bg: getComputedStyle(b).backgroundColor } : null,
+      sfx: window.__app.sfx.sfxLog.filter(x => /^hz/.test(x.kind)).map(x => x.kind + '@' + x.gain), spoken: window.__spoken.slice(), vib: window.__vib.slice(), vol: window.__vol.slice(), voice: window.__app.S.voice, mode: window.__app.nav.pos.mode }; });
+  // а) «Фура: суворо», GPS; звук програми ВИМКНЕНО кнопкою праворуч
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-a', 'truck'));
+  await page.waitForFunction(() => window.__app.roads.hz.ready, null, { timeout: 10000 });
+  const hl = await app(page, () => window.__app.roads.hazardsAlong(window.__app.guide.g.route).map(x => ({ kind: x.kind, value: x.value, level: x.level, d0: Math.round(x.d0), d1: Math.round(x.d1) })));
+  const Y = hl.find(x => x.kind === 'h' && x.value === 4.2), Rd = hl.find(x => x.kind === 'h' && x.value === 3.8), W = hl.find(x => x.kind === 'w');
+  ok(`на рейсі — проїзд 4,2 м («впритул», ${Y && Y.level}) за ${Y && (Y.d0 / 1000).toFixed(1)} км і проїзд 3,8 м (${Rd && Rd.level}) за ${Rd && (Rd.d0 / 1000).toFixed(1)} км; висота фури — 4,0 м`, !!Y && !!Rd && Y.level === 'yellow' && Rd.level === 'red', JSON.stringify(hl));
+  await page.click('#bSnd'); await sleep(300);
+  const s0 = await st(); await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; });
+  ok('звук програми вимкнено кнопкою праворуч (S.voice = false)', s0.voice === false, JSON.stringify(s0.voice));
+  // «впритул» (4,2 м): 5 км → 1 км → 100 м → проїхали
+  await gps(Y.d0 - 6000); const y0 = await st();
+  await gps(Y.d0 - 4900); const y1 = await st(); await gps(Y.d0 - 4500); await gps(Y.d0 - 3000); const y1b = await st();
+  await gps(Y.d0 - 1020); const y2 = await st(); await gps(Y.d0 - 700);
+  await gps(Y.d0 - 120); const y3 = await st(); await shot(page, '53-hz-tight-100m');
+  for (let i = 1; i <= 3; i++) await gps(Y.d0 - 120 + i * 8, 900);                 // підповзаємо повільно (GPS є)
+  const y3b = await st();
+  await gps(Y.d1 + 40); const y4 = await st();
+  ok(`«впритул» 4,2 м: за 6 км — тихо; за 5 км — ступінь 1, за 1 км — 2, за 100 м — 3, кожна по разу (${y4.log.join(', ')})`,
+    y0.log.length === 0 && y1.log.join() === '1:4.2:off:gps' && y1b.log.length === 1 && y2.log.join() === '1:4.2:off:gps,2:4.2:off:gps' && y3.log.length === 3 && y4.log.length === 3, JSON.stringify([y0.log, y1.log, y1b.log, y2.log, y3.log, y4.log]));
+  ok(`голос — і з вимкненим звуком: «${y4.spoken.join('» / «')}»`,
+    y4.spoken.length === 3 && y4.spoken[0] === 'Попереду проїзд впритул.' && /^Увага! Через один кілометр проїзд 4,2 метра, запас лише 20 сантиметрів\. Повільно, по центру\.$/.test(y4.spoken[1]) && /^Обережно! Впритул за 100 метрів, запас 20 сантиметрів\.$/.test(y4.spoken[2]), JSON.stringify(y4.spoken));
+  ok(`«впритул» на 100 м: жовта плашка «${y3.box && y3.box.txt}» (${y3.box && y3.box.w}×${y3.box && y3.box.h}), сигнал один раз (${y3b.sfx.join(', ')}), вібрація ${y3.vib.join('/')} мс; проїхали — плашки немає`,
+    !!y3.box && /s3/.test(y3.box.cls) && /tight/.test(y3.box.cls) && /ВПРИТУЛ/.test(y3.box.txt) && /Проїзд 4,2\s?м/.test(y3.box.txt) && /запас 20\s?см/.test(y3.box.txt) && /Бачу/.test(y3.box.txt) && y3b.sfx.join() === 'hz1y@0.55,hz2y@0.85,hz3y@1' && y3.vib.join() === '400,900' && !y4.box && y4.cur == null, JSON.stringify({ y3: y3.box, sfx: y3b.sfx, vib: y3.vib, y4: y4.box }));
+  // «не проїде» (3,8 м): ті самі три ступені — і на 100 м тривога повторюється, поки не проїхали
+  await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; window.__vol.length = 0; window.__app.sfx.sfxLog.length = 0; });
+  // голос — за 0,75 с після сигналу; на завантаженому стенді таймер буває пізнішим — чекаємо саму фразу (до 5 с)
+  const said = n => page.waitForFunction(n => window.__spoken.length >= n, n, { timeout: 5000 }).catch(() => {});
+  await gps(Rd.d0 - 4900, 900); await said(1); const r1 = await st(); await shot(page, '53-hz-5km');
+  await gps(Rd.d0 - 3000); await gps(Rd.d0 - 1020, 900); await said(2); const r2 = await st(); await shot(page, '53-hz-1km');
+  await gps(Rd.d0 - 400); await gps(Rd.d0 - 120, 900); await said(3); const r3 = await st(); await shot(page, '53-hz-100m');
+  for (let i = 1; i <= 4; i++) await gps(Rd.d0 - 120 + i * 6, 1000);              // підповзаємо повільно (GPS є) — тривога триває
+  const r3b = await st();
+  await gps(Rd.d1 + 40); const r4 = await st(); await gps(Rd.d1 + 60, 2500); const r4b = await st();
+  ok(`5 км: сигнал (${r1.sfx.join()}) і коротка фраза «${r1.spoken[0]}»; на екрані — картка «${r1.box && r1.box.txt}»`,
+    r1.sfx.join() === 'hz1@0.55' && r1.spoken.join() === 'Попереду низький проїзд.' && !!r1.box && /s1/.test(r1.box.cls) && /Низький проїзд 3,8\s?м/.test(r1.box.txt) && /не проїде/.test(r1.box.txt) && r1.vol.filter(Boolean).join() === '1', JSON.stringify(r1));
+  ok(`1 км: гучніший сигнал (${r2.sfx.slice(1).join()}), вібрація ${r2.vib.join()} мс, фраза з відстанню й висотою: «${r2.spoken[1]}»`,
+    r2.sfx.slice(1).join() === 'hz2@0.85' && r2.vib.join() === '400' && r2.spoken[1] === 'Увага! Через один кілометр низький проїзд, 3,8 метра. Ваша фура 4 метри. Не проїдете!' && /s2/.test(r2.box.cls) && r2.vol.filter(Boolean).join() === '1,2', JSON.stringify(r2));
+  ok(`100 м: велика червона плашка «${r3.box && r3.box.txt}» (${r3.box && r3.box.w}×${r3.box && r3.box.h} px, тло ${r3.box && r3.box.bg}), «${r3.spoken[2]}», вібрація, гучність телефона — до найбільшої (оболонка: ${r3.vol.join(' → ')})`,
+    !!r3.box && /s3/.test(r3.box.cls) && /red/.test(r3.box.cls) && /СТОП — НИЗЬКИЙ ПРОЇЗД/.test(r3.box.txt) && /ваша фура 4,0\s?м — не проїде/.test(r3.box.txt) && /Бачу/.test(r3.box.txt) && r3.box.w >= 360 && r3.box.h >= 180 && r3.box.bg === 'rgb(196, 29, 35)' && r3.spoken[2] === 'Стоп! Низький проїзд за 100 метрів!' && r3.vib[1] === 900 && r3.vol.filter(Boolean).join() === '1,2,3', JSON.stringify(r3));
+  const n3a = r3.sfx.filter(x => /^hz3@/.test(x)).length, n3b = r3b.sfx.filter(x => /^hz3@/.test(x)).length, n3c = r4b.sfx.filter(x => /^hz3@/.test(x)).length;
+  ok(`тривога повторюється, поки місце попереду (за 4 с — ще ${n3b - n3a} сигнали й ${r3b.vib.length - r3.vib.length} вібрації); проїхали — плашки й сигналу немає, гучність повернуто (${r4.vol.slice(-1)})`,
+    n3b - n3a >= 2 && r3b.vib.length - r3.vib.length >= 2 && !r4.box && n3c === r4.sfx.filter(x => /^hz3@/.test(x)).length && r4.vol[r4.vol.length - 1] === 0, JSON.stringify({ n3a, n3b, n3c, vib: r3b.vib, vol: r4.vol }));
+  ok(`кожна ступінь — один раз, і голос лише про висоту: інші підказки вимкнено, як і просив водій (${r4.spoken.length} фрази)`, r4.log.filter(x => /3\.8/.test(x)).join() === '1:3.8:off:gps,2:3.8:off:gps,3:3.8:off:gps' && r4.spoken.length === 3, JSON.stringify({ log: r4.log, spoken: r4.spoken }));
+  // б) без GPS (ведення за розрахунком): той самий проїзд — за розрахованим місцем; «Бачу» прибирає плашку й тривогу
+  await keep(false); await app(page, () => window.__app.guide.stopTrip()); await sleep(200);
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-dr', 'truck', false, 5360));
+  await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; window.__vol.length = 0; window.__app.sfx.sfxLog.length = 0; window.__app.hzwarn.hzw.log.length = 0; });
+  await app(page, d => window.__app.nav.placeAtD(d), Rd.d0 - 4900); await sleep(1100); const d1 = await st();
+  await app(page, d => window.__app.nav.placeAtD(d), Rd.d0 - 1000); await sleep(1100); const d2 = await st();
+  // програма згорнута (сторінку не видно): на 100 м — ще й сповіщення
+  await app(page, () => { window.__notes = []; window.ReisNative.postNotice = (a, b) => window.__notes.push(a + ' | ' + b); Object.defineProperty(document, 'hidden', { value: true, configurable: true }); });
+  await app(page, d => window.__app.nav.placeAtD(d), Rd.d0 - 110); await sleep(2600); const d3 = await st();
+  const pv = await app(page, () => { delete document.hidden; window.__app.pipWin.setOn(true); const r = { pip: document.body.classList.contains('pip'), hz3: document.body.classList.contains('hz3'), ring: getComputedStyle(document.getElementById('pipView')).boxShadow, plaque: getComputedStyle(document.getElementById('hzAlert')).display, notes: window.__notes.slice() }; window.__app.pipWin.setOn(false); return r; });
+  ok(`програма у вікні поверх інших програм — вікно обведено червоним (${pv.ring}), велика плашка схована; згорнута — сповіщення «${pv.notes[0]}»`, pv.pip && pv.hz3 && /inset/.test(pv.ring) && pv.plaque === 'none' && pv.notes.length === 1 && /СТОП — НИЗЬКИЙ ПРОЇЗД/.test(pv.notes[0]), JSON.stringify(pv));
+  await page.click('#hzAlert [data-hz="ok"]'); await sleep(300); const d4 = await st(); await sleep(3000); const d5 = await st();
+  ok(`без GPS (${d1.mode}): ступені за розрахованим місцем — ${d3.log.join(', ')}; на 100 м — плашка й тривога`, d1.mode === 'dr' && d3.log.join() === '1:3.8:off:dr,2:3.8:off:dr,3:3.8:off:dr' && !!d3.box && /s3/.test(d3.box.cls) && d3.sfx.filter(x => /^hz3/.test(x)).length >= 2, JSON.stringify({ d1: d1.log, d3: d3.log, sfx: d3.sfx, box: d3.box }));
+  ok(`«Бачу» — плашки немає, тривога стихла (за 3 с нових сигналів ${d5.sfx.length - d4.sfx.length}), гучність повернуто; вдруге про це місце не кричимо`, !d4.box && d4.cur == null && d5.sfx.length === d4.sfx.length && d4.vol[d4.vol.length - 1] === 0 && !d5.box && d5.log[d5.log.length - 1] === 'ack', JSON.stringify({ d4: d4.box, s4: d4.sfx, s5: d5.sfx, vol: d4.vol, log: d5.log }));
+  // в) «Легкова»: обмеження для фур її не стосуються — ні голосу, ні плашки (і старе попередження про міст 15 т теж мовчить); звук увімкнено
+  await app(page, () => window.__app.guide.stopTrip()); await sleep(200); await keep(true);
+  await app(page, () => { const S = window.__app.S; S.voice = true; S.vehicle = 'auto'; window.__spoken.length = 0; window.__app.hzwarn.hzw.log.length = 0; window.__app.sfx.sfxLog.length = 0; });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-car', 'auto'));
+  await gpsBack(W.d0 - 1500);
+  await gps(W.d0 - 1300); await gps(W.d0 - 1000); await gps(Rd.d0 - 4900); await gps(Rd.d0 - 1000); await gps(Rd.d0 - 120); const c1 = await st();
+  ok(`«Легкова»: про висоту не попереджаємо (${c1.log.length} ступенів, плашки ${c1.box ? 'є' : 'немає'}), про міст 15 т — теж (голос: «${c1.spoken.join('» / «')}»)`,
+    c1.mode === 'gps' && c1.log.length === 0 && !c1.box && c1.sfx.length === 0 && !c1.spoken.some(s => /проїзд|Міст|Висота/i.test(s)), JSON.stringify(c1));
+  // г) «Фура: як Google» (дороги загального користування): попереджаємо так само
+  await app(page, () => window.__app.guide.stopTrip()); await sleep(200); await keep(true);
+  await app(page, () => { window.__app.S.vehicle = 'truck'; window.__spoken.length = 0; });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-free', 'auto', true));
+  await gps(Rd.d0 - 4900); await gps(Rd.d0 - 1000); const f1 = await st();
+  ok(`«Фура: як Google» (дороги загального користування, звук увімкнено): ті самі ступені — ${f1.log.join(', ')}`, f1.mode === 'gps' && f1.log.join() === '1:3.8:on:gps,2:3.8:on:gps', JSON.stringify(f1));
+  await keep(false); await app(page, () => window.__app.guide.stopTrip());
+  ok('прохід 53 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 53 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 50 (1.1.40): пошук «від людини» — випадок «Довженка 6» (Львів → Донецьк) і 12 перевірочних випадків ============
+   Довідник — 50 СПРАВЖНІХ рядків із web/data/places.json (раніше перевірки йшли на 10 вигаданих, тож «Дов» ні з чим не збігалось);
+   сервер пошуку підставний, але чесний: зважає на рамку (bbox), вид (layer) і віддає далекі адреси першими. Набір — і цілим текстом,
+   і по літері. Окремо: 60 звичайних назв вулиць на повному довіднику (скільки разів карта полетить), без мережі (вулиця з офлайн-карти
+   й номери з пачки), «Мабуть, сюди», картка місця, журнал. */
+if (run('50')) try {
+  const REAL = JSON.parse(readFileSync(join(ROOT, 'data', 'places.json'), 'utf8')).rows;
+  // 50 справжніх рядків: потрібні для випадків + найбільші міста
+  const WANT = [['Київ'], ['Харків'], ['Одеса'], ['Дніпро'], ['Донецьк'], ['Львів'], ['Запоріжжя'], ['Вінниця'], ['Миколаїв', 'mykolaiv'], ['Миколаїв', 'lviv'], ['Херсон'], ['Тернопіль'], ['Рівне'], ['Горлівка'],
+    ['Луцьк'], ['Стрий'], ['Дрогобич'], ['Борислав'], ['Бориспіль'], ['Трускавець'], ['Самбір'], ['Городок', 'lviv'], ['Довжанськ'], ['Довжанка', 'ternopil'], ['Довжок', 'khmelnytskyi'], ['Довжик', 'kharkiv'],
+    ['Шевченка', 'kherson'], ['Шевченка', 'vinnytsia'], ['Зелена', 'ivano-frankivsk'], ['Зелена', 'ternopil'], ['Соборне', 'odesa'], ['Садова', 'vinnytsia']];
+  const sub = [];
+  for (const [nm, ob] of WANT) { const r = REAL.filter(x => x[3] === nm && (!ob || x[5] === ob)).sort((a, b) => (b[6] || 0) - (a[6] || 0))[0]; if (r && !sub.includes(r)) sub.push(r); }
+  for (const r of REAL.filter(x => x[2] !== 'v').sort((a, b) => (b[6] || 0) - (a[6] || 0))) { if (sub.length >= 50) break; if (!sub.includes(r)) sub.push(r); }
+  const SUB = { v: 1, date: '20261122', rows: sub };
+  // підставний сервер пошуку: далекі — першими (так, як було з «Довженка 6»), рамка й вид — як у справжнього
+  const PH = { reqs: [], noLayer: false, down: false };
+  const H6 = (lon, lat, city, state, street, hn = '6') => ({ geometry: { coordinates: [lon, lat] }, properties: { housenumber: hn, street, city, state, osm_key: 'building', osm_value: 'yes', type: 'house', countrycode: 'UA' } });
+  const ST = (lon, lat, name, city, state) => ({ geometry: { coordinates: [lon, lat] }, properties: { name, city, state, osm_key: 'highway', osm_value: 'residential', type: 'street', countrycode: 'UA' } });
+  const PL = (lon, lat, name, val, state) => ({ geometry: { coordinates: [lon, lat] }, properties: { name, osm_key: 'place', osm_value: val, state, countrycode: 'UA' } });
+  const LO = 'Львівська область';
+  const PHF = [H6(30.45, 50.44, 'Київ', 'Київська область', 'вулиця Довженка'), H6(37.80, 48.03, 'Донецьк', 'Донецька область', 'вулиця Довженка'), H6(36.25, 49.97, 'Харків', 'Харківська область', 'вулиця Довженка'),
+    H6(30.72, 46.45, 'Одеса', 'Одеська область', 'вулиця Довженка'), H6(25.60, 49.55, 'Тернопіль', 'Тернопільська область', 'вулиця Довженка'), ST(30.452, 50.441, 'вулиця Довженка', 'Київ', 'Київська область'),
+    H6(24.0572, 49.80012, 'Львів', LO, 'вулиця Олександра Довженка'), ST(24.0560, 49.79997, 'вулиця Олександра Довженка', 'Львів', LO),
+    H6(28.47, 49.23, 'Вінниця', 'Вінницька область', 'вулиця Шевченка'), H6(30.51, 50.44, 'Київ', 'Київська область', 'вулиця Шевченка'), PL(33.71, 46.50, 'Шевченка', 'village', 'Херсонська область'), H6(24.00, 49.845, 'Львів', LO, 'вулиця Шевченка'),
+    H6(26.25, 50.62, 'Рівне', 'Рівненська область', 'вулиця Соборна', '10'), H6(31.99, 46.97, 'Миколаїв', 'Миколаївська область', 'вулиця Соборна', '10'), H6(23.51, 49.35, 'Дрогобич', LO, 'вулиця Соборна', '10'), H6(28.468, 49.233, 'Вінниця', 'Вінницька область', 'вулиця Соборна', '10'),
+    H6(32.61, 46.64, 'Херсон', 'Херсонська область', 'вулиця Дерибасівська', '1'), H6(30.7326, 46.4846, 'Одеса', 'Одеська область', 'вулиця Дерибасівська', '1'),
+    H6(30.66, 50.42, 'Київ', 'Київська область', 'вулиця Бориспільська', '9'), ST(24.01, 49.82, 'вулиця Бориславська', 'Львів', LO), ST(24.05, 49.87, 'вулиця Бориса Грінченка', 'Львів', LO), PL(30.95, 50.35, 'Бориспіль', 'town', 'Київська область'),
+    PL(24.36, 48.53, 'Зелена', 'village', 'Івано-Франківська область'), H6(24.04, 49.83, 'Львів', LO, 'вулиця Зелена', '12')];
+  const nrm = s => String(s || '').toLowerCase().replace(/[ʼ'’`\-ьъ]/g, '').replace(/[іїий]/g, 'и').replace(/[еє]/g, 'е');
+  const phSetup = async pg => {
+    await pg.route('**/data/places.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SUB) }));
+    await pg.route('**/api/?q=*', r => {
+      const U = new URL(r.request().url()), q = U.searchParams.get('q') || '', layers = U.searchParams.getAll('layer'), bb = (U.searchParams.get('bbox') || '').split(',').map(Number), cors = { 'access-control-allow-origin': '*' };
+      PH.reqs.push({ q, bbox: U.searchParams.get('bbox'), layers, lat: U.searchParams.get('lat') });
+      if (PH.down) return r.abort();
+      if (layers.length && PH.noLayer) return r.fulfill({ status: 400, headers: cors, body: '{"message":"unknown parameter layer"}' });
+      const toks = q.split(/[\s,]+/).filter(Boolean), words = toks.filter(w => !/^\d/.test(w)), nums = toks.filter(w => /^\d/.test(w));
+      const feats = PHF.filter(f => { const p = f.properties, c = f.geometry.coordinates, ws = nrm([p.name, p.street, p.city].join(' ')).split(/\s+/);
+        if (bb.length === 4 && (c[0] < bb[0] || c[0] > bb[2] || c[1] < bb[1] || c[1] > bb[3])) return false;
+        if (layers.length && !(p.housenumber || p.type === 'street')) return false;
+        return words.every(w => ws.some(x => x.startsWith(nrm(w)))) && (!nums.length || !p.housenumber || nums.includes(p.housenumber)); }).slice(0, 20);
+      r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: feats }) }); });
+  };
+  const LV = { lat: 49.8397, lon: 24.0297 }, VIN = { lat: 49.233, lon: 28.468 };
+  const rowsOf = page => app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => ({ t: it.querySelector('.sr-tx b').textContent, s: it.querySelector('.sr-tx small').textContent, d: (it.querySelector('.sr-d') || {}).textContent || '', btn: (it.querySelector('.sr-house') || { textContent: '' }).textContent.trim(), cls: it.className })));
+  const mapSt = page => app(page, () => { const m = window.__app.map.map, c = m.getCenter(); return { c: [+c.lat.toFixed(3), +c.lng.toFixed(3)], z: +m.getZoom().toFixed(2), srMap: document.body.classList.contains('sr-map'), hint: (document.querySelector('#srBody .sr-hint') || { textContent: '' }).textContent, note: (document.querySelector('#srBody .sr-note') || { textContent: '' }).textContent }; });
+  // чекаємо, доки пошук саме цього тексту дороблено до кінця (а не попередній список)
+  const ask = async (page, q, n = 1) => { await page.fill('#srIn', q); await page.waitForFunction(([q, n]) => { const s = window.__app.search.sr; return s.doneQ === q.trim() && s.doneSeq === s.seq && !s.busy && document.querySelectorAll('#srBody [data-sri]').length >= n; }, [q, n], { timeout: 12000 }).catch(() => {}); await sleep(300); return { rows: await rowsOf(page), m: await mapSt(page) }; };
+  const sameC = (a, b, tol = 0.01) => Math.abs(a.c[0] - b.c[0]) < tol && Math.abs(a.c[1] - b.c[1]) < tol * 1.5;
+  const first = r => r.rows[0] ? r.rows[0].t + ' — ' + r.rows[0].s + (r.rows[0].d ? ' (' + r.rows[0].d + ')' : '') : '—';
+  const open = async page => { await app(page, () => window.__app.search.openSearch()); await sleep(250); };
+  const mk = async (o = {}) => { const P0 = await newPage(true, { viewport: { width: 393, height: 800 }, offline: !!o.offline, before: async pg => { await phSetup(pg); if (o.seed) await pg.addInitScript(s => { try { for (const k in s) localStorage.setItem(k, s[k]); } catch (_) {} }, o.seed); if (o.before) await o.before(pg); } });
+    await app(P0.page, () => import('/js/places.js').then(m => m.load()));
+    // GPS — і чекаємо, доки карта сама доїде за машиною (це не пошук рухає карту)
+    if (o.loc) { await app(P0.page, l => window.__reis('loc', { ...l, t: Date.now() }), o.loc); await P0.page.waitForFunction(l => { const c = window.__app.map.map.getCenter(); return Math.abs(c.lat - l.lat) < 0.02 && Math.abs(c.lng - l.lon) < 0.03 && !window.__app.map.map.isMoving(); }, o.loc, { timeout: 8000 }).catch(() => {}); await sleep(400); }
+    return P0; };
+  const gps = p => ({ prov: 'gps', lat: p.lat, lon: p.lon, acc: 5, spd: 0 });
+  const near = (m, p, tol = 0.05) => Math.abs(m.c[0] - p.lat) < tol && Math.abs(m.c[1] - p.lon) < tol * 1.5;
+  { // ---------- а) GPS у Львові: випадки 1, 2, 6, 7, 8, 9, 11, 12 ----------
+    const hist = [{ q: 'Бориспільська 9', lat: 50.42, lon: 30.66, label: 'вулиця Бориспільська 9', sub: 'Київ, Київська область', city: 'Київ', n: 2, t: Date.now() - 86400e3 }];
+    const { page, ctx, errors } = await mk({ loc: gps(LV), before: pg => pg.addInitScript(h => { try { localStorage.setItem('reis.searchHist', JSON.stringify(h)); } catch (_) {} }, hist) });
+    const m0 = await mapSt(page);
+    await open(page);
+    // 1) «Довженка 6» цілим текстом
+    const g0 = PH.reqs.length, r1 = await ask(page, 'Довженка 6', 3), q1 = PH.reqs.slice(g0);
+    ok(`50.1 Львів, GPS → «Довженка 6» → першим «${first(r1)}»; карта на місці (${r1.m.c.join(', ')})`, /Довженка 6$/.test(r1.rows[0].t) && /^Львів/.test(r1.rows[0].s) && !r1.m.srMap && sameC(r1.m, m0) && !r1.rows.slice(0, 3).some(r => /Донецьк/.test(r.s)), JSON.stringify(r1));
+    await shot(page, '80-search-dovzhenka-after-gps');
+    ok(`50.6а сервер спершу питаємо біля мене: рамка ±0,6° навколо Львова (${q1[0] && q1[0].bbox}), лише будинки й вулиці (${q1[0] && q1[0].layers.join('+')}); біля мене менше трьох — другий запит на всю Україну без layer (${q1.length} запити)`,
+      q1.length === 2 && q1[0].bbox === '23.430,49.240,24.630,50.440' && q1[0].layers.join() === 'house,street' && q1[1].bbox === '22.0,44.0,40.5,52.7' && !q1[1].layers.length && /^49\.8397/.test(q1[0].lat), JSON.stringify(q1));
+    // журнал: запит, якір, догадка про місто, три перші
+    const lg = await app(page, () => window.__app.core.getLog().map(l => l.msg).filter(m => /^пошук «Довженка 6»/.test(m)).pop() || '');
+    ok(`50.11 у журналі рядок про пошук: «${lg.slice(0, 160)}…»`, /якір: GPS 49\.8397,24\.0297 ×1/.test(lg) && /місто: —/.test(lg) && /перші: 1\) вулиця Олександра Довженка 6, Львів · \d/.test(lg) && /2\) .+; 3\) /.test(lg), lg);
+    // 2) по літері, з паузами: карта не рухається ні на одній літері; на «Довж» — ближче, а не Довжанськ
+    await page.fill('#srIn', ''); await sleep(300);
+    const steps = []; let s = '';
+    for (const ch of 'Довженка 6') {
+      s += ch; await page.locator('#srIn').pressSequentially(ch); await sleep(s === 'Дов' || s === 'Довж' || s === 'Довженка' ? 1100 : 130);
+      const m = await mapSt(page), rr = await rowsOf(page); steps.push({ s, srMap: m.srMap, c: m.c, top: rr[0] ? rr[0].t + ' ' + rr[0].d : '', d: rr[0] ? rr[0].d : '' });
+      if (s === 'Довж') { await shot(page, '80-search-dovzh-letter'); }
+    }
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(500);
+    const r2 = { rows: await rowsOf(page), m: await mapSt(page) }, dz = steps.find(x => x.s === 'Довж');
+    ok(`50.2 по літері з паузами — карта стоїть на кожній літері (${steps.filter(x => x.srMap || !sameC(x, m0)).map(x => x.s).join(', ') || 'жодного стрибка'}); на «Довж» перший рядок «${dz.top}» (ближче, не Довжанськ); у кінці — «${first(r2)}»`,
+      steps.every(x => !x.srMap && sameC(x, m0)) && !/Довжанськ/.test(dz.top) && /км/.test(dz.d) && parseFloat(dz.d.replace(/[^\d,]/g, '').replace(',', '.')) <= 150 && /Довженка 6$/.test(r2.rows[0].t) && /^Львів/.test(r2.rows[0].s), JSON.stringify(steps));
+    const nReq = PH.reqs.length;
+    // пауза перед запитом 0,5 с: швидкий набір («Довженка 6» по 90 мс) — один-два запити, а не вісім.
+    // Літери «набираємо» в самій сторінці (рівно через 90 мс): з перевірки кожна літера на слабкій машині йде по пів секунди
+    await page.fill('#srIn', ''); await sleep(300); const g2 = PH.reqs.length;
+    await app(page, async () => { const i = document.getElementById('srIn'); for (const ch of 'Довженка 6') { i.value += ch; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 90)); } });
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(600);
+    ok(`50.6б швидкий набір по 90 мс — запитів до сервера ${PH.reqs.length - g2} (рамка + уся країна), раніше було 8`, PH.reqs.length - g2 <= 2 && PH.reqs.length - g2 >= 1, JSON.stringify(PH.reqs.slice(g2).map(x => x.q)));
+    // 6) «Шевченка 6»: вулиця біля мене, село — нижче
+    const r6 = await ask(page, 'Шевченка 6', 3), vil = r6.rows.findIndex(r => r.t === 'Шевченка');
+    ok(`50.6 «Шевченка 6» — першою вулиця у Львові «${first(r6)}»; село Шевченка — нижче (рядок ${vil + 1}); карта не летить у село`, /Шевченка 6$/.test(r6.rows[0].t) && /^Львів/.test(r6.rows[0].s) && vil > 0 && !r6.m.srMap && sameC(r6.m, m0), JSON.stringify(r6.rows.map(r => r.t + ' | ' + r.s)));
+    // 7) «Київ Довженка 6» — місто назване: першим Київ, карта там
+    const r7 = await ask(page, 'Київ Довженка 6', 1); await sleep(900); const m7 = await mapSt(page);
+    ok(`50.7 «Київ Довженка 6» — назване місто: першим «${first(r7)}», карта в Києві (${m7.c.join(', ')})`, /Довженка 6$/.test(r7.rows[0].t) && /^Київ/.test(r7.rows[0].s) && m7.srMap && near(m7, { lat: 50.45, lon: 30.52 }, 0.3), JSON.stringify({ rows: r7.rows.slice(0, 2), m7 }));
+    // 8) «Київ» — карта там; «Киї» — рядок, карта стоїть (і повертається з Києва)
+    const r8a = await ask(page, 'Київ', 1); await sleep(700); const m8a = await mapSt(page);
+    const r8b = await ask(page, 'Киї', 1); await sleep(800); const m8b = await mapSt(page);
+    ok(`50.8 «Київ» → карта в Києві (${m8a.c.join(', ')}); «Киї» → рядок «${r8b.rows[0] && r8b.rows[0].t}» з кнопкою «${r8b.rows[0] && r8b.rows[0].btn}», карта повернулась (${m8b.c.join(', ')})`,
+      m8a.srMap && near(m8a, { lat: 50.45, lon: 30.52 }, 0.3) && r8a.rows[0].t === 'Київ' && !m8b.srMap && r8b.rows[0].t === 'Київ' && r8b.rows[0].btn === 'Показати на карті' && sameC(m8b, m0, 0.05), JSON.stringify({ m8a, m8b, r8b: r8b.rows.slice(0, 2) }));
+    // 9) «Миколаїв» — обласний центр, потім львівський (1.1.30)
+    const r9 = await ask(page, 'Миколаїв', 2);
+    ok(`50.9 «Миколаїв» — спершу обласний центр (${r9.rows[0] && r9.rows[0].s}), потім львівський (${r9.rows[1] && r9.rows[1].s})`, r9.rows[0].t === 'Миколаїв' && /Миколаївська/.test(r9.rows[0].s) && r9.rows[1].t === 'Миколаїв' && /Львівська/.test(r9.rows[1].s), JSON.stringify(r9.rows.slice(0, 3)));
+    // 11) «Дерибасівська 1» — поблизу немає: Одеса з поміткою
+    const r11 = await ask(page, 'Дерибасівська 1', 2);
+    ok(`50.11к «Дерибасівська 1» — першою Одеса («${first(r11)}»), помітка «${r11.m.note}»`, /Дерибасівська 1$/.test(r11.rows[0].t) && /^Одеса/.test(r11.rows[0].s) && /Поблизу \(150 км\) такої адреси немає/.test(r11.m.note), JSON.stringify(r11));
+    // 12) «Борис» — «Бориспільська 9, Київ» вибирали двічі: вона згори, без мережі
+    const r12 = await ask(page, 'Борис', 2);
+    ok(`50.12 «Борис» — згори з історії «${first(r12)}» (вибирали двічі), хоч поруч є Бориславська`, /Бориспільська 9/.test(r12.rows[0].t) && /sr-hist/.test(r12.rows[0].cls) && r12.rows.some(r => /Бориславська/.test(r.t)), JSON.stringify(r12.rows.map(r => r.t + ' | ' + r.s)));
+    // 5п) вибрали «Довженка 6» двічі — далі вона згори вже з перших літер (історія: текст, місце, скільки разів)
+    for (let i = 0; i < 2; i++) { await open(page); const r = await ask(page, 'Довженка 6', 3); await page.click('#srBody [data-sri="0"]'); await sleep(900); await app(page, () => document.querySelector('#srCard [data-src="x"]') && document.querySelector('#srCard [data-src="x"]').click()); await sleep(300); }
+    const hs = await app(page, () => JSON.parse(localStorage.getItem('reis.searchHist') || '[]'));
+    await open(page); const r5h = await ask(page, 'Дов', 1);
+    ok(`50.5 місце двічі вибрано — у історії «${hs[0] && hs[0].label}» ×${hs[0] && hs[0].n} (текст «${hs[0] && hs[0].q}»); набрали «Дов» — воно згори: «${first(r5h)}»`, hs[0] && /Довженка 6/.test(hs[0].label) && hs[0].n === 2 && hs[0].q === 'Довженка 6' && /Довженка 6/.test(r5h.rows[0].t) && /sr-hist/.test(r5h.rows[0].cls), JSON.stringify({ hs: hs.slice(0, 2), r: r5h.rows.slice(0, 2) }));
+    // 6в) сервер не приймає layer (400) — питаємо без нього, результат той самий
+    PH.noLayer = true; const g3 = PH.reqs.length, r6c = await ask(page, 'Довженка 6', 3); PH.noLayer = false; const q6 = PH.reqs.slice(g3);
+    ok(`50.6в сервер не прийняв layer (400) — перепитали без нього (${q6.map(x => (x.layers.length ? 'layer' : 'без') + '/' + (x.bbox === '22.0,44.0,40.5,52.7' ? 'країна' : 'рамка')).join(', ')}); першим знову «${first(r6c)}»`, q6.length >= 2 && q6[0].layers.length && !q6[1].layers.length && q6[1].bbox !== '22.0,44.0,40.5,52.7' && /^Львів/.test(r6c.rows[0].s), JSON.stringify(q6));
+    ok('прохід 50а без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- б) GPS немає, був у Львові 2 год тому (випадок 3) ----------
+    const { page, ctx, errors } = await mk({ seed: { 'reis.lastGood': JSON.stringify({ lat: LV.lat, lon: LV.lon, t: Date.now() - 2 * 3600e3 }) } });
+    await sleep(400); await open(page); const r = await ask(page, 'Довженка 6', 3);
+    const a = await app(page, () => window.__app.search.ctx.anchor());
+    ok(`50.3 GPS немає, був у Львові 2 год тому → якір «останнє місце» ×${a && a.c} → першим «${first(r)}»`, !!a && a.src === 'last' && a.c === 0.8 && /Довженка 6$/.test(r.rows[0].t) && /^Львів/.test(r.rows[0].s), JSON.stringify({ a, rows: r.rows.slice(0, 2) }));
+    ok('прохід 50б без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- в) місця немає, але «Дім» у Львові (випадок 4) ----------
+    const { page, ctx, errors } = await mk();
+    await app(page, () => { window.__app.S.home = { lat: 49.8005, lon: 24.0584, label: 'вулиця Тестова 1', sub: 'Львів' }; });
+    await open(page); const r = await ask(page, 'Довженка 6', 3), a = await app(page, () => window.__app.search.ctx.anchor());
+    ok(`50.4 місця немає, «Дім» у Львові → якір «домашній район» ×${a && a.c} → першим «${first(r)}»`, !!a && a.src === 'home' && a.c === 0.6 && /^Львів/.test(r.rows[0].s), JSON.stringify({ a, rows: r.rows.slice(0, 2) }));
+    ok('прохід 50в без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- г) перший запуск, нічого не відомо (випадок 5) — і «до» з 1.1.39: тоді першим був Донецьк ----------
+    const { page, ctx, errors } = await mk();
+    const m0 = await mapSt(page); await open(page);
+    const g0 = PH.reqs.length;
+    let s = ''; for (const ch of 'Довженка 6') { s += ch; await page.locator('#srIn').pressSequentially(ch); await sleep(s === 'Дов' || s === 'Довж' ? 900 : 120); }
+    await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 9000 }).catch(() => {}); await sleep(700);
+    const r = { rows: await rowsOf(page), m: await mapSt(page) }, q = PH.reqs.slice(g0);
+    ok(`50.5п перший запуск, нічого не відомо: по літері — карта стоїть (${r.m.c.join(', ')}); підказка «${r.m.hint}»; порядок сервера (першим «${first(r)}»), без «біля мене» в запиті`, !r.m.srMap && sameC(r.m, m0) && /Не знаю, де ви зараз/.test(r.m.hint) && /^Київ/.test(r.rows[0].s) && q.length >= 1 && q.every(x => !x.lat && x.bbox === '22.0,44.0,40.5,52.7'), JSON.stringify({ r, q }));
+    await shot(page, '80-search-dovzhenka-after-noplace');
+    ok('прохід 50г без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- ґ) рейс: GPS у Вінниці, дім — Львів (випадок 10) ----------
+    const { page, ctx, errors } = await mk({ loc: gps(VIN) });
+    await app(page, () => { window.__app.S.home = { lat: 49.8005, lon: 24.0584, label: 'вулиця Тестова 1', sub: 'Львів' }; });
+    await open(page); const r = await ask(page, 'Соборна 10', 3);
+    ok(`50.10 GPS у Вінниці, дім у Львові → «Соборна 10» → першою «${first(r)}» (а не Дрогобич біля дому)`, /Соборна 10$/.test(r.rows[0].t) && /^Вінниця/.test(r.rows[0].s), JSON.stringify(r.rows.map(x => x.t + ' | ' + x.s)));
+    ok('прохід 50ґ без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- д) 60 звичайних назв вулиць на ПОВНОМУ довіднику: на скільки з них карта полетить (раніше — 48) ----------
+    const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 }, before: pg => pg.route('**/data/places.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: readFileSync(join(ROOT, 'data', 'places.json')) })) });
+    await app(page, l => window.__reis('loc', { ...l, t: Date.now() }), gps(LV)); await sleep(500);      // як у випадку Олексія — у Львові
+    const res = await app(page, async () => { await (await import('/js/places.js')).load(); const Q = window.__app.search.parseQuery;
+      const streets = ['Довженка', 'Шевченка', 'Франка', 'Бандери', 'Городоцька', 'Стрийська', 'Зелена', 'Наукова', 'Володимира Великого', 'Личаківська', 'Пасічна', 'Хмельницького', 'Сихівська', 'Чорновола', 'Кульпарківська', 'Любінська', 'Виговського', 'Патона', 'Шухевича', 'Мазепи', 'Грінченка', 'Миколайчука', 'Липинського', 'Хуторівка', 'Рядова', 'Садова', 'Лісова', 'Центральна', 'Незалежності', 'Соборна', 'Грушевського', 'Лесі Українки', 'Перемоги', 'Миру', 'Київська', 'Львівська', 'Вокзальна', 'Заводська', 'Промислова', 'Богдана Хмельницького', 'Героїв УПА', 'Сахарова', 'Княгині Ольги', 'Антоновича', 'Петлюри', 'Червоної Калини', 'Вернадського', 'Трускавецька', 'Замарстинівська', 'Варшавська', 'Щирецька', 'Конюшинна', 'Луганська', 'Дністерська', 'Тернопільська', 'Некрасова', 'Мечникова', 'Пекарська', 'Зубрівська', 'Кавалерідзе'];
+      const jumps = [], six = [];
+      for (const s of streets) { let hit = null; for (let n = 3; n <= s.length && !hit; n++) { const p = s.slice(0, n); if (p.endsWith(' ')) continue; const q = Q(p); if (q && q.fly) hit = p + ' → ' + q.fly.label + (q.fly.alt && q.fly.alt !== q.fly.label ? ' / ' + q.fly.alt : ''); } if (hit) jumps.push(s + ': ' + hit);
+        const w = Q(s + ' 6'); if (w && w.kind === 'inCity') six.push(s + ' 6 → ' + w.city.label); }
+      const full = ['Київ', 'Киев', 'Стрий', 'Стри', 'Тернопіл', 'Львів', 'Дрогобич', 'Довжанськ', 'Горлівка', 'Самбір', 'Городок', 'Довжанка'].map(c => { const q = Q(c); return c + ':' + (q && q.fly ? 'летить' : 'ні'); });
+      return { n: streets.length, jumps, six, full }; });
+    ok(`50.1б 60 назв вулиць на повному довіднику (26 тис. рядків), GPS у Львові: карта полетить лише на ${res.jumps.length} (≤ 6; у 1.1.39 — 48), і то після паузи на повній назві міста: ${res.jumps.join('; ')}`, res.n === 60 && res.jumps.length <= 6, JSON.stringify(res));
+    ok(`50.2б «назва 6» ніде не стає «містом + рештою» (${res.six.length}); летить лише на назву цілком (у Львові — не у Львів): ${res.full.join(', ')}`, res.six.length === 0 && ['Київ:летить', 'Киев:летить', 'Стрий:летить', 'Стри:ні', 'Тернопіл:ні', 'Львів:ні', 'Городок:ні', 'Довжанка:ні'].every(x => res.full.includes(x)) && res.jumps.every(j => { const [, p, c] = /: (.+) → (.+)$/.exec(j); return c.split(' / ').includes(p); }), JSON.stringify(res));
+    ok('прохід 50д без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- е) без мережі (п. 10): вулиця з офлайн-карти (справжній квадрат Львова) + кандидати-будинки з пачки ----------
+    PM.file = 'city'; PM.fonts = true;
+    const size = (await pmFile('city')).length, { gzipSync } = await import('node:zlib');
+    // пачка номерів на квадрат 14/9286/5570 (Сихів): «6» за 15 м від лінії вул. Олександра Довженка, ще одна «6» за 60 м, «8» поруч, «6» за 440 м (інша вулиця)
+    const X = 9286, Y = 5570, NZ = 2 ** 14, px = (lat, lon) => { const r = lat * D2R; return [Math.round(((lon + 180) / 360 * NZ - X) * 4096), Math.round(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * NZ - Y) * 4096)]; };
+    // друга «6» — за 60 м від лінії, перпендикулярно до відрізка (49.79891, 24.05486) → (49.79728, 24.05288)
+    const kx = 111320 * Math.cos(49.8 * D2R), ex = (24.05288 - 24.05486) * kx, ny = (49.79728 - 49.79891) * 110540, L0 = Math.hypot(ex, ny), pe = ny / L0 * 60, pn = -ex / L0 * 60;
+    const H = [['6', 49.79998 + 15 / 110540, 24.0570], ['8', 49.79998 + 15 / 110540, 24.0560], ['6', 49.79813 + pn / 110540, 24.05393 + pe / kx], ['6', 49.8040, 24.0450]];
+    const pts = H.map(([n, la, lo]) => { const [x, y] = px(la, lo); return [x, y, n]; }), dat = [];
+    for (const [x, y, n] of pts) { const b = Buffer.from(n); dat.push(x >> 4, ((x & 15) << 4) | (y >> 8), y & 255, b.length, ...b); }
+    const head = Buffer.alloc(6 + 8); head.write('RAD1', 0, 'latin1'); head.writeUInt16LE(1, 4); head[6] = X & 63; head[7] = Y & 63; head.writeUInt16LE(pts.length, 8); head.writeUInt32LE(0, 10);
+    const gz = gzipSync(Buffer.concat([head, Buffer.from(dat)])), IDX = { v: 1, date: '20261129', z: 14, pz: 8, total: pts.length, bytes: gz.length, packs: { [(X >> 6) + '_' + (Y >> 6)]: [pts.length, gz.length] } };
+    const { page, ctx, errors } = await mk({ offline: true, before: async pg => {
+      await pg.route(/^https:\/\/(raw\.githubusercontent\.com\/test-owner\/test-repo\/addr|cdn\.jsdelivr\.net\/gh\/test-owner\/test-repo@addr)\/v1\//, r => { const u = r.request().url(), cors = { 'access-control-allow-origin': '*' };
+        if (u.endsWith('index.json')) return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(IDX) });
+        if (u.endsWith('145_87.bin.gz')) return r.fulfill({ status: 200, contentType: 'application/octet-stream', headers: cors, body: gz }); r.fulfill({ status: 404, headers: cors, body: '' }); });
+      // «немає мережі»: navigator.onLine каже правду тестові (window.__off), сервер пошуку не відповідає
+      await pg.addInitScript(([r, n]) => { window.__nativeRev = r; window.__pmSize = n; try { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !window.__off }); } catch (_) {} }, [7, size]); } });
+    // справжній квадрат — у Сихові; стоїмо в Сихові
+    await page.waitForFunction(() => window.__app.offline.offlineActive() && !!window.__app.map.map.getSource('protomaps'), null, { timeout: 15000 }).catch(() => {});
+    await app(page, l => window.__reis('loc', { ...l, t: Date.now() }), gps({ lat: 49.8025, lon: 24.0510 })); await sleep(600);
+    const dl = await app(page, async () => { await window.__app.addr.packDownloadAll(); return (await window.__app.addr.packInfo()).have; });
+    await app(page, () => { window.__off = true; window.dispatchEvent(new Event('offline')); }); PH.down = true;
+    await open(page); const g0 = PH.reqs.length;
+    await page.fill('#srIn', 'Довженка 6'); await page.waitForFunction(() => !document.querySelector('.sr-wait') && document.querySelectorAll('#srBody [data-sri]').length >= 2, null, { timeout: 15000 }).catch(() => {}); await sleep(400);
+    const r = { rows: await rowsOf(page), m: await mapSt(page) };
+    ok(`50.10о без мережі «Довженка 6»: вулицю знайдено в офлайн-карті, кандидати-будинки з пачки (пачок у телефоні: ${dl}): ${r.rows.map(x => '«' + x.t + '» ' + x.s).join(' | ')}; помітка «${r.m.note.slice(0, 50)}…»; до сервера не ходили`,
+      dl >= 1 && r.rows.length >= 3 && r.rows[0].t === 'вулиця Олександра Довженка 6' && /2 будинки/.test(r.rows[0].s) && r.rows[1].t === 'вулиця Олександра Довженка 6' && r.rows.filter(x => x.t === 'вулиця Олександра Довженка 6').length === 2 && r.rows.some(x => x.t === 'вулиця Олександра Довженка' && /офлайн-карти/.test(x.s)) && /Без інтернету/.test(r.m.note) && PH.reqs.length === g0, JSON.stringify(r));
+    await shot(page, '84-search-offline-houses');
+    const hp = await app(page, () => window.__app.search.sr.res.filter(x => x.off && x.house).map(x => [+x.lat.toFixed(5), +x.lon.toFixed(5), x.offD]));
+    ok(`50.10п перший кандидат — найближчий до лінії вулиці (${hp.map(h => h[2] + ' м').join(', ')}); «6» за 440 м (інша вулиця) і «8» не потрапили`, hp.length === 2 && hp[0][2] <= 20 && hp[1][2] >= 50 && hp[1][2] <= 70, JSON.stringify(hp));
+    await page.click('#srBody [data-sri="0"]'); await sleep(1000);
+    const cd = await mapSt(page), ct = await app(page, () => document.querySelector('#srCard .src-tx b').textContent);
+    ok(`50.10к дотик — картка «${ct}», будинок крупно (масштаб ${cd.z})`, ct === 'вулиця Олександра Довженка 6' && Math.abs(cd.z - 17.5) < 0.2, JSON.stringify(cd));
+    PH.down = false; PM.file = 'tiny'; PM.fonts = false;
+    ok('прохід 50е без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  { // ---------- є) «Мабуть, сюди» (п. 8), улюблене за своєю назвою, картка (п. 9) ----------
+    const { page, ctx, errors } = await mk({ loc: gps(LV) });
+    const DAY = 864e5, now = Date.now(), A = { lat: 49.7852, lon: 23.6490, label: 'Склад (тест), Городок', sub: 'Львівська область' }, B = { lat: 49.2617, lon: 23.8560, label: 'Термінал (тест), Стрий', sub: 'Львівська область' }, C = { lat: 49.5180, lon: 23.2010, label: 'Ринок (тест), Самбір', sub: '' };
+    const trip = (id, b, t) => ({ id, created: t, a: { lat: LV.lat, lon: LV.lon, label: 'Львів' }, b, route: null });
+    const list = [...[1, 2, 3, 5, 8].map(d => trip('a' + d, A, now - d * DAY)), ...[1, 2, 4, 6].map(d => trip('b' + d, B, now - d * DAY - 10 * 3600e3)), ...[1, 3].map(d => trip('c' + d, C, now - d * DAY))];
+    await app(page, l => { for (const tr of l) window.__app.route.saveTrip(tr); window.__app.S.sugHide = false; }, list); await sleep(600);
+    const chips = () => app(page, () => { const el = document.getElementById('srSug'), bar = document.getElementById('srBar').getBoundingClientRect(); return { shown: !!el && !el.hidden && getComputedStyle(el).display !== 'none', below: el ? Math.round(el.getBoundingClientRect().top - bar.bottom) : null, t: el ? [...el.querySelectorAll('.sg-go span')].map(s => s.textContent) : [] }; });
+    const c0 = await chips();
+    ok(`50.8а під плашкою пошуку — «Мабуть, сюди»: ${c0.t.join(' | ')} (п'ять рейсів о цій порі — першим; чотири ввечері — другим; два рейси — ще не пропонуємо)`, c0.shown && c0.below >= -2 && c0.t.length === 2 && c0.t[0] === A.label && c0.t[1] === B.label, JSON.stringify(c0));
+    await shot(page, '82-sug-map');
+    // телефон набік: кнопки в лівій колонці, ніщо не накладається
+    await page.setViewportSize({ width: 670, height: 360 }); await sleep(700);
+    const cl = await chips(), lay = await page.evaluate(layoutCheck), fit = await app(page, () => { const el = document.getElementById('srSug'), t = document.getElementById('top').getBoundingClientRect(); return [...el.querySelectorAll('.sg')].every(x => { const r = x.getBoundingClientRect(); return r.left >= t.left - 1 && r.right <= t.right + 1; }); });
+    ok(`50.8а2 телефон набік (670×360): кнопки «Мабуть, сюди» в межах верхньої колонки, нічого не накладається`, cl.shown && fit && lay.length === 0, JSON.stringify({ cl, fit, lay }));
+    await shot(page, '82-sug-map-land');
+    await page.setViewportSize({ width: 393, height: 800 }); await sleep(500);
+    const sg = await app(page, ([A, B]) => { const S = window.__app.search.ctx, m = new Date(); m.setHours(8, 15, 0, 0); const e = new Date(m); e.setHours(18, 10);
+      const at = (h, d) => { const x = new Date(m); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.getTime(); };
+      const save = window.__app.route.getTrips().slice(); window.__app.route.getTrips().length = 0;
+      for (let d = 1; d <= 5; d++) window.__app.route.getTrips().push({ id: 'm' + d, created: at(8, d), a: null, b: A }); for (let d = 1; d <= 5; d++) window.__app.route.getTrips().push({ id: 'e' + d, created: at(18, d), a: null, b: B });
+      const r = { morning: S.suggest(m, null).map(x => x.label), evening: S.suggest(e, null).map(x => x.label) };
+      window.__app.route.getTrips().length = 0; for (const t of save) window.__app.route.getTrips().push(t); return r; }, [A, B]);
+    ok(`50.8б п'ять рейсів уранці в одне місце, п'ять увечері в інше: о 8:15 першим «${sg.morning[0]}», о 18:10 — «${sg.evening[0]}»`, sg.morning[0] === A.label && sg.evening[0] === B.label, JSON.stringify(sg));
+    // у пошуку — блок «Мабуть, сюди» над «Недавніми»; «не пропонувати»
+    await open(page);
+    const e0 = await app(page, () => [...document.querySelectorAll('#srBody .sr-sec')].map(x => x.textContent));
+    const sugRows = await rowsOf(page);
+    ok(`50.8в у пошуку до набору: розділи ${e0.join(' → ')}; перший рядок «${sugRows[0] && sugRows[0].t}»`, e0[0] === 'Мабуть, сюди' && sugRows[0] && sugRows[0].t === A.label, JSON.stringify({ e0, sugRows }));
+    await shot(page, '83-sug-search');
+    await page.click('#srBody [data-srgx="1"]'); await sleep(300);
+    await app(page, () => window.__app.search.closeSearch()); await sleep(300); await app(page, () => window.__app.search.sugRender(true));
+    const c1 = await chips();
+    ok(`50.8г «не пропонувати» на «${B.label}» — під плашкою лишилось: ${c1.t.join(' | ')}`, c1.t.length === 1 && c1.t[0] === A.label, JSON.stringify(c1));
+    // касання — одразу маршрут (повторний рейс: два касання)
+    const n0 = routeReqs.length;
+    await page.click('#srSug .sg-go'); await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }).catch(() => {}); await sleep(300);
+    const rq = routeReqs[n0] || { locations: [] }, L = rq.locations;
+    ok(`50.8д касання «${A.label}» — маршрут від мене туди одразу (${routeReqs.length - n0} запит), шторка вибору; другим касанням — «Їхати»`, routeReqs.length > n0 && Math.abs(L[L.length - 1].lat - A.lat) < 1e-4 && await app(page, () => !document.getElementById('routePick').hidden), JSON.stringify(L));
+    await page.click('#routePick [data-rp="x"]'); await sleep(300);
+    // улюблене за своєю назвою: «Склад» → торкнулись «Скла» — воно згори
+    await app(page, () => { const f = window.__app.favs.add({ lat: 49.83, lon: 24.04, label: 'вулиця Зелена 12', sub: 'Львів' }); window.__app.favs.update(f.id, { name: 'Склад на Зеленій' }); });
+    await open(page); const rf = await ask(page, 'Скла', 1);
+    ok(`50.8е улюблене шукається за своєю назвою: «Скла» → «${first(rf)}»`, rf.rows[0] && rf.rows[0].t === 'Склад на Зеленій' && /sr-fav/.test(rf.rows[0].cls), JSON.stringify(rf.rows.slice(0, 2)));
+    // картка (п. 9): вулиця — масштаб 16; будинок — 17,5; «Поділитись» — адреса, координати, посилання; «Дім» — з питанням перед заміною
+    await app(page, () => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.__clip = t; } } }); try { delete Navigator.prototype.share; } catch (_) {} });
+    const rs = await ask(page, 'Довженка', 2), si = rs.rows.findIndex(x => x.t === 'вулиця Олександра Довженка');
+    await page.click(`#srBody [data-sri="${si}"]`); await sleep(1000); const zs = (await mapSt(page)).z;
+    await app(page, () => document.querySelector('#srCard [data-src="x"]').click()); await sleep(300);
+    await open(page); await ask(page, 'Довженка 6', 3); await page.click('#srBody [data-sri="0"]'); await sleep(1000); const zh = (await mapSt(page)).z;
+    ok(`50.9а картка: вулиця — масштаб ${zs} (16), будинок — ${zh} (17,5; номери видно з 17)`, Math.abs(zs - 16) < 0.2 && Math.abs(zh - 17.5) < 0.2, JSON.stringify({ zs, zh }));
+    await shot(page, '81-card-house');
+    await page.click('#srCard [data-src="share"]'); await sleep(400);
+    const clip = await app(page, () => ({ c: window.__clip || '', toast: document.getElementById('toasts').textContent }));
+    ok(`50.9б «Поділитись» — адреса, координати й посилання Google Maps скопійовано: «${clip.c.replace(/\n/g, ' / ')}»`, /вулиця Олександра Довженка 6/.test(clip.c) && /49\.8001\d, 24\.057\d\d/.test(clip.c) && /https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=49\.80\d+,24\.05\d+/.test(clip.c) && /скопійовано/.test(clip.toast), JSON.stringify(clip));
+    await app(page, () => { window.__app.S.home = { lat: 49.85, lon: 24.02, label: 'вулиця Стара 3', sub: 'Львів' }; });
+    await page.click('#srCard [data-src="save"]'); await sleep(200); await page.click('#srCard [data-src="home"]'); await sleep(250);
+    const q1 = await app(page, () => ({ ask: (document.querySelector('#srCard .src-ask') || { textContent: '' }).textContent.replace(/\s+/g, ' '), home: window.__app.S.home.label }));
+    await shot(page, '81-card-replace-home');
+    await page.click('#srCard [data-src="no"]'); await sleep(200);
+    const q2 = await app(page, () => window.__app.S.home.label);
+    await page.click('#srCard [data-src="home"]'); await sleep(200); await page.click('#srCard [data-src="yes"]'); await sleep(250);
+    const q3 = await app(page, () => window.__app.S.home.label);
+    ok(`50.9в «Зберегти як…» → «Дім», а дім уже інший — спершу питання «${q1.ask.slice(0, 90)}»; «Скасувати» — дім той самий («${q2}»); «Замінити» — новий («${q3}»)`, /Замінити «Дім»\?/.test(q1.ask) && /вулиця Стара 3/.test(q1.ask) && q1.home === 'вулиця Стара 3' && q2 === 'вулиця Стара 3' && q3 === 'вулиця Олександра Довженка 6', JSON.stringify({ q1, q2, q3 }));
+    ok('прохід 50є без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+} catch (e) { PM.file = 'tiny'; PM.fonts = false; ok('прохід 50 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 51 (1.1.40): мікрофон у пошуку — кнопка в рядку пошуку й на плашці «Вказати адресу», лупа в рейсі слухає одразу ============
+   Підставний розпізнавач (події «stt» шле сама перевірка). «Львів Довженка шість» → «Львів Довженка 6» → пошук без паузи, місто назване.
+   Нема дозволу, нема мережі, інша помилка, «не почув», чат слухав першим, браузер без розпізнавання. Якість розпізнавання — лише телефон. */
+if (run('51')) try {
+  const cors = { 'access-control-allow-origin': '*' }, geo51 = [];
+  const H6 = (lon, lat, city, street) => ({ geometry: { coordinates: [lon, lat] }, properties: { housenumber: '6', street, city, state: city + 'ська область', osm_key: 'building', osm_value: 'yes', type: 'house', countrycode: 'UA' } });
+  const mock = async pg => pg.route('**/api/?q=*', r => { const q = new URL(r.request().url()).searchParams.get('q') || ''; geo51.push({ q, t: Date.now() });
+    const f = /довженк/i.test(q) ? [H6(30.45, 50.44, 'Київ', 'вулиця Довженка'), H6(24.0572, 49.80012, 'Львів', 'вулиця Олександра Довженка')].filter(x => !/,\s*львів/i.test(q) || x.properties.city === 'Львів') : [];
+    r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ features: f }) }); });
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 }, before: mock });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const calls = () => app(page, () => window.__nativeCalls.slice());
+  await app(page, () => { const N = window.ReisNative;
+    N.listen = l => { window.__nativeCalls.push('listen:' + l); }; N.stopListen = () => { window.__nativeCalls.push('stopListen'); };
+    N.setMic = m => { window.__nativeCalls.push('setMic:' + m); }; N.micInfo = () => JSON.stringify({ sdk: 34, feed: true, onDevice: false, mode: 'auto', inputs: [] });
+    N.micLangDownload = l => { window.__nativeCalls.push('micLangDownload:' + l); return true; }; N.openAppSettings = () => { window.__nativeCalls.push('openAppSettings'); }; });
+  await emitN('loc', { prov: 'gps', lat: coords[0][0], lon: coords[0][1], acc: 5, spd: 0, t: Date.now() }); await sleep(800);
+  const head = () => app(page, () => { const b = document.getElementById('search'), q = s => b.querySelector(s), vis = e => !!e && !e.hidden && getComputedStyle(e).display !== 'none';
+    return { open: !b.hidden, mic: vis(q('.sr-mic')), on: !!q('.sr-mic.on'), clr: vis(q('.sr-clr')), kb: vis(q('.sr-kb')), ph: (q('#srIn') || {}).placeholder, v: (q('#srIn') || {}).value, focus: document.activeElement && document.activeElement.id, msg: (q('.sr-mice') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), map: document.body.classList.contains('sr-map') }; });
+  // а) плашка «Вказати адресу» — праворуч мікрофон
+  const bar = await app(page, () => { const b = document.getElementById('srBar'), m = b.querySelector('.sb-mic'), r = b.getBoundingClientRect(), mr = m && m.getBoundingClientRect(); return { txt: b.textContent.trim(), mic: !!m, aria: m && m.getAttribute('aria-label'), inside: !!mr && mr.left >= r.left && mr.right <= r.right + 0.5, w: Math.round(r.width), h: Math.round(r.height) }; });
+  ok(`51.1 плашка «${bar.txt}» — праворуч мікрофон «${bar.aria}» (усередині плашки ${bar.w}×${bar.h})`, bar.txt === 'Вказати адресу' && bar.mic && bar.aria === 'Сказати адресу' && bar.inside && bar.h >= 46, JSON.stringify(bar));
+  await shot(page, '85-search-mic-bar');
+  // б) звичайний пошук: поле порожнє — мікрофон; є текст — ✕
+  await page.click('#srBar span'); await sleep(300);
+  let h = await head();
+  ok(`51.2 пошук відкрито (дотик до тексту плашки): курсор у полі, праворуч мікрофон; ✕ немає; клавіатурної кнопки немає`, h.open && h.focus === 'srIn' && h.mic && !h.clr && !h.kb, JSON.stringify(h));
+  await page.fill('#srIn', 'К'); await sleep(200); const h1 = await head(); await page.click('#search [data-sr="clr"]'); await sleep(200); const h2 = await head();
+  ok(`51.3 набрали літеру — замість мікрофона ✕; стерли — знову мікрофон`, !h1.mic && h1.clr && h2.mic && !h2.clr, JSON.stringify({ h1, h2 }));
+  // в) мікрофон → слухаю → часткове → «Львів Довженка шість» → «Львів Довженка 6», пошук одразу, місто назване — карта у Львові
+  const c0 = (await calls()).length;
+  await page.click('#search [data-sr="mic"]'); await sleep(250);
+  h = await head(); const cl = (await calls()).slice(c0);
+  ok(`51.4 мікрофон — слухаємо українською (${cl.join(', ')}); кнопка червона, у полі «${h.ph}»`, cl.includes('listen:uk-UA') && h.on && /Слухаю/.test(h.ph), JSON.stringify({ cl, h }));
+  await emitN('stt', { state: 'partial', text: 'Львів Довженка' }); await sleep(150);
+  const hp = await head();
+  await shot(page, '85-search-mic-listen');
+  const g0 = geo51.length, t0 = Date.now();
+  await emitN('stt', { state: 'final', text: 'Львів Довженка шість' });
+  await page.waitForFunction(() => { const s = window.__app.search.sr; return s.doneQ === 'Львів Довженка 6' && !s.busy; }, null, { timeout: 8000 }).catch(() => {}); await sleep(900);
+  h = await head(); const g = geo51.slice(g0), rows = await app(page, () => [...document.querySelectorAll('#srBody .sr-item')].map(it => it.querySelector('.sr-tx b').textContent + ' | ' + it.querySelector('.sr-tx small').textContent));
+  const mc = await app(page, () => { const c = window.__app.map.map.getCenter(); return [+c.lat.toFixed(2), +c.lng.toFixed(2)]; });
+  ok(`51.5 сказали «Львів Довженка шість»: поки слухали — у полі «${hp.v}»; тепер «${h.v}»; запит «${g[0] && g[0].q}» за ${g[0] ? g[0].t - t0 : '—'} мс (без паузи 0,5 с); першим «${rows[0]}»; карта у Львові (${mc})`,
+    hp.v === 'Львів Довженка' && h.v === 'Львів Довженка 6' && !h.on && g.length >= 1 && g[0].q === 'Довженка 6, Львів' && g[0].t - t0 < 450 && /Довженка 6 \| Львів/.test(rows[0] || '') && h.map && Math.abs(mc[0] - 49.84) < 0.1, JSON.stringify({ hp, h, g, rows, mc }));
+  await shot(page, '85-search-mic-result');
+  const lg = await app(page, () => window.__app.core.getLog().map(l => l.msg).filter(m => /пошук голосом/.test(m)).pop() || '');
+  ok(`51.6 у журналі: «${lg}»`, /пошук голосом: «Львів Довженка шість» → «Львів Довженка 6»/.test(lg), lg);
+  // г) розбір сказаного: числа словами (українською й російською), «шість а», «дріб», «будинок», «номер»
+  const sp = await app(page, () => { const f = window.__app.search.sayToQuery; return ['Довженка двадцять шість а', 'вулиця Шевченка будинок номер сто двадцять п\'ять', 'Київ, Хрещатик двадцять два', 'улица Городоцкая дом двести', 'Сихівська шість дріб два', 'Довженка шесть'].map(s => f(s)); });
+  ok(`51.7 розбір сказаного: ${sp.map(x => '«' + x + '»').join(', ')}`, sp.join('|') === 'Довженка 26а|вулиця Шевченка 125|Київ, Хрещатик 22|улица Городоцкая 200|Сихівська 6/2|Довженка 6', JSON.stringify(sp));
+  // ґ) «не почув», водій сам зупинив
+  await page.click('#search [data-sr="clr"]'); await sleep(150); await page.click('#search [data-sr="mic"]'); await sleep(150);
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(300); h = await head();
+  ok(`51.8 тиша («nomatch») — «${h.msg}», поле порожнє`, /Не почув адреси/.test(h.msg) && h.v === '' && !h.on, JSON.stringify(h));
+  const c1 = (await calls()).length;
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await page.click('#search [data-sr="mic"]'); await sleep(300); h = await head();
+  ok(`51.9 водій сам зупинив (другий дотик) — розпізнавач зупинено, без повідомлення «не почув»`, (await calls()).slice(c1).includes('stopListen') && !h.on && !/Не почув/.test(h.msg), JSON.stringify({ h, cl: (await calls()).slice(c1) }));
+  // д) немає дозволу — «Дозволити» відкриває налаштування програми; немає мережі — «Завантажити мову» (Android 13+)
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'denied' }); await sleep(300); h = await head();
+  await page.click('#search [data-sr="micperm"]').catch(() => {}); await sleep(150);
+  ok(`51.10 немає дозволу на мікрофон — «${h.msg}»; кнопка відкриває налаштування програми; мікрофон лишається`, /Немає дозволу на мікрофон/.test(h.msg) && /Дозволити/.test(h.msg) && (await calls()).includes('openAppSettings') && h.mic, JSON.stringify(h));
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'network' }); await sleep(300); h = await head();
+  await page.click('#search [data-sr="miclang"]').catch(() => {}); await sleep(150);
+  ok(`51.11 немає мережі (Android 14) — «${h.msg.slice(0, 70)}…»; «Завантажити мову» — оболонці передано мову`, /Розпізнаванню голосу потрібен інтернет/.test(h.msg) && /Завантажити мову/.test(h.msg) && (await calls()).includes('micLangDownload:uk-UA') && h.mic, JSON.stringify(h));
+  await app(page, () => { window.ReisNative.micInfo = () => JSON.stringify({ sdk: 31, feed: true, inputs: [] }); });
+  await page.click('#search [data-sr="mic"]'); await sleep(150); await emitN('stt', { state: 'error', code: 'network' }); await sleep(300); h = await head();
+  ok(`51.12 немає мережі на Android 12 — завантаження мови немає, лише «${h.msg}»`, /наберіть адресу/.test(h.msg) && !/Завантажити мову/.test(h.msg), JSON.stringify(h));
+  // е) чат слухав першим — спершу його зупиняємо (слухач у програмі один)
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  await app(page, async () => { const m = await import('./js/ui_base.js'); m.openPanel('chat'); await new Promise(r => setTimeout(r, 250)); });
+  await page.click('#panelBody [data-act="voice"]'); await sleep(200);
+  const c2 = (await calls()).length;
+  await page.click('#panelOk').catch(() => {}); await sleep(200);
+  await page.click('#srBar span'); await sleep(250); await page.click('#search [data-sr="mic"]'); await sleep(500);
+  const cl2 = (await calls()).slice(c2);
+  ok(`51.13 чат слухав — пошук спершу зупиняє його, потім слухає сам: ${cl2.join(', ')}`, cl2.indexOf('stopListen') >= 0 && cl2.lastIndexOf('listen:uk-UA') > cl2.indexOf('stopListen'), JSON.stringify(cl2));
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(200);
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  // є) мікрофон на плашці — одне касання: пошук відкрився й одразу слухає; клавіатура — за кнопкою
+  const c3 = (await calls()).length;
+  await page.click('#srBar .sb-mic'); await sleep(350); h = await head();
+  ok(`51.14 мікрофон на плашці — пошук відкрито й одразу слухаю (${(await calls()).slice(c3).join(', ')}); клавіатура не вискакує (фокус не в полі), є кнопка «Клавіатура»`, h.open && h.on && (await calls()).slice(c3).includes('listen:uk-UA') && h.focus !== 'srIn' && h.kb, JSON.stringify(h));
+  await page.click('#search [data-sr="kb"]'); await sleep(250); h = await head();
+  ok(`51.15 «Клавіатура» — слухати перестали, курсор у полі, кнопки «Клавіатура» більше немає`, h.focus === 'srIn' && !h.on && !h.kb && !/Не почув/.test(h.msg), JSON.stringify(h));
+  await app(page, () => window.__app.search.closeSearch()); await sleep(200);
+  // ж) у рейсі лупа відкриває пошук із мікрофоном
+  const n = coords.length, trip = { id: 't-51', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip); await sleep(600);
+  await emitN('loc', { prov: 'gps', lat: coords[6][0], lon: coords[6][1], acc: 5, spd: 12, brg: 270, t: Date.now() }); await sleep(2300);
+  const c4 = (await calls()).length;
+  await page.click('#bSearch'); await sleep(350); h = await head();
+  ok(`51.16 у рейсі лупа — пошук і одразу слухаю (${(await calls()).slice(c4).join(', ')}); клавіатура — за кнопкою`, h.open && h.on && (await calls()).slice(c4).includes('listen:uk-UA') && h.focus !== 'srIn' && h.kb, JSON.stringify(h));
+  await shot(page, '85-search-mic-trip');
+  await emitN('stt', { state: 'error', code: 'nomatch' }); await sleep(200);
+  await app(page, () => { window.__app.search.closeSearch(); window.__app.guide.stopTrip(); }); await sleep(300);
+  // з) інша помилка розпізнавача — повідомлення, і кнопку мікрофона ховаємо до перезапуску
+  await page.click('#srBar span'); await sleep(250); await page.click('#search [data-sr="mic"]'); await sleep(150);
+  await emitN('stt', { state: 'error', code: 'err5' }); await sleep(300); h = await head();
+  await app(page, () => window.__app.search.closeSearch()); await sleep(150); await page.click('#srBar span'); await sleep(250); const h3 = await head();
+  ok(`51.17 інша помилка («err5») — «${h.msg.slice(0, 60)}…», мікрофон сховано до перезапуску (і в новому пошуку його немає)`, /Мікрофон не спрацював \(err5\)/.test(h.msg) && !h.mic && !h3.mic, JSON.stringify({ h, h3 }));
+  ok('прохід 51а без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // и) браузер без розпізнавання — кнопок мікрофона немає ніде
+  { const { page, ctx, errors } = await newPage(false, { viewport: { width: 393, height: 800 }, before: pg => pg.addInitScript(() => { try { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; } catch (_) {} window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; }) });
+    await sleep(500);
+    const nb = await app(page, () => !!document.querySelector('#srBar .sb-mic'));
+    await page.click('#srBar'); await sleep(300);
+    const nm = await app(page, () => { const m = document.querySelector('#search .sr-mic'); return !!m && !m.hidden; });
+    ok(`51.18 браузер без розпізнавання голосу — мікрофона немає ні на плашці, ні в пошуку`, !nb && !nm, JSON.stringify({ nb, nm }));
+    ok('прохід 51б без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close(); }
+} catch (e) { ok('прохід 51 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

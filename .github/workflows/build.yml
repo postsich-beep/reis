@@ -3,6 +3,8 @@ name: Збірка і реліз
 on:
   push:
     branches: [main]
+    # правки лише прошивки (firmware.yml) чи документів не випускають веб-частину й APK
+    paths-ignore: ['firmware/**', 'docs/**']
   workflow_dispatch:
 
 permissions:

@@ -2,8 +2,17 @@
 // Без рейсу — рядок «Пошук адреси чи місця» згори карти; у рейсі — лупа праворуч (під кнопкою звуку).
 // Екран пошуку: «Дім», «Робота», недавні; поки набираєте — населені пункти з довідника в телефоні (миттєво, без інтернету) і адреси,
 // вулиці, місця з сервера. Під вулицею без номера — «Вказати номер будинку». Дотик до результату — місце на карті й картка:
-// без рейсу «Їхати сюди», у рейсі «Заїхати по дорозі»; «Зберегти як Дім / Роботу». Просто подивитись, де це, — теж можна.
-import { bus, S, log, fmtDist, hav } from './core.js';
+// без рейсу «Їхати сюди», у рейсі «Заїхати по дорозі»; «Зберегти як…» — Дім, Робота, улюблене. Просто подивитись, де це, — теж можна.
+// (1.1.40) Пошук «від людини» (випадок 29.11: у Львові «Довженка 6» → Донецьк):
+//   • карта летить у місто лише на ПОВНУ назву міста чи селища від 20 тисяч і після паузи 0,7 с; від перших літер вулиці — ніколи;
+//     догадка відпала або пошук закрито без вибору — карта повертається туди, де була;
+//   • «Шевченка 6» — вулиця біля мене, а не село Шевченка (село — нижче);
+//   • відлік — від того, де людина (якір: GPS, останнє місце, домашній район), а не від середини карти; нічого не знаємо — «Додайте місто»;
+//   • порядок — за балом «від людини» (route.js, scorer); згори — до двох прежніх адрес з історії й улюблені за своєю назвою;
+//   • сервер спершу питаємо «біля мене» (рамка ±0,6°), пауза перед запитом — 0,5 с;
+//   • без мережі «Довженка 6» шукаємо у вулицях офлайн-карти й номерах із пачок (offaddr.js);
+//   • мікрофон у рядку пошуку; «Мабуть, сюди» — куди найпевніше їдете; у журнал — рядок про кожен пошук.
+import { bus, S, log, fmtDist, hav, sleep } from './core.js';
 import { $, ICON, RL, esc, toast, closePanel, currentPanel } from './ui_base.js';
 import * as favs from './favs.js';
 import { t } from './i18n.js';
@@ -11,126 +20,304 @@ import { g, setVia } from './guide.js';
 import { pos } from './nav.js';
 import * as P from './platform.js';
 import * as places from './places.js';
-import { geocode, normName, rankPlaces } from './route.js';
+import { geocode, normName, rankPlaces, scorer, queryParts, HOUSE_RE } from './route.js';
 import * as mapM from './map.js';
 import { routeTo, quickOpen } from './ui.js';
+import * as ctxM from './searchctx.js';
+import * as offaddr from './offaddr.js';
+import { sayToQuery } from './ukspeech.js';
+import { chat } from './chat.js';
 
-const sr = { open: false, q: '', res: [], busy: false, err: '', ctx: null, setFor: null, pick: null, seq: 0, card: null, city: null, rest: '' };
-let timer = 0;
+const sr = { open: false, q: '', res: [], busy: false, err: '', note: '', hint: '', ctx: null, setFor: null, pick: null, seq: 0, card: null, city: null, cityHand: false, rest: '', pq: null,
+  view0: null, typedAt: 0, voice: false, mic: { on: false, err: '', partial: '' }, menu: '', ask: '' };
+let timer = 0, flyT = 0, micBroken = false;
+export const FLY_MS = 700, NET_MS = 500, FLY_POP = 20000;
 // схоже на адресу (цифри, «вул», «просп»…) — тоді спершу адреси з сервера, а не населені пункти
 const ADDR = /\d|вул|просп|пров|пл\.|бульв|шосе|ул\.|улиц|street|майдан|узвіз|тупик|проїзд/i;
 const near = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.015 && normName(a.label) === normName(b.label);
+const sameP = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lon - b.lon) < 1e-5;
 const hw = k => S[k] && S[k].lat != null ? S[k] : null;
+const KB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>';
+const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></svg>';
+const micAvail = () => !micBroken && P.canListen();
 
 /* ---------- екран пошуку ---------- */
 // setFor: 'home' | 'work' — шукаємо адресу дому чи роботи (зберігаємо й лишаємось у пошуку).
 // (1.1.36) pick: { ph, hint, done(p, me), back() } — місце вибирає інший екран («Улюблені місця»: додати місце, змінити адресу, Дім, Робота):
 // торкнулись результату — пошук закривається й викликається done; «назад» — back. Карта під пошуком тут не потрібна (місто не «вгадуємо»).
-export function openSearch(setFor = null, pick = null) {
+// (1.1.40) o.listen — одразу слухати (мікрофон на плашці «Вказати адресу»; лупа в рейсі): клавіатура — за кнопкою.
+export function openSearch(setFor = null, pick = null, o = {}) {
   if (currentPanel()) closePanel();
   quickOpen(false); closeCard(false);
-  sr.open = true; sr.setFor = setFor; sr.pick = pick; sr.q = ''; sr.res = []; sr.err = ''; sr.ctx = null; cityMode(null);
+  sr.open = true; sr.setFor = setFor; sr.pick = pick; sr.q = ''; sr.res = []; sr.err = ''; sr.note = ''; sr.hint = ''; sr.ctx = null; sr.view0 = null; sr.pq = null; cityMode(null);
+  sr.voice = !!o.listen && micAvail(); sr.mic = { on: false, err: '', partial: '' };
   const box = $('search'); box.hidden = false; document.body.classList.add('sr-on');
   box.innerHTML = `<div class="sr-head"><button class="sr-back" data-sr="back" aria-label="${t('srBack')}">${ICON.arrowL}</button>
     <input id="srIn" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(pick ? pick.ph : t(setFor ? (setFor === 'home' ? 'srFindHome' : 'srFindWork') : 'srPh'))}">
-    <button class="sr-clr" data-sr="clr" aria-label="${t('clear')}" hidden>${ICON.x}</button></div><div class="sr-body" id="srBody"></div>`;
+    <button class="sr-clr" data-sr="clr" aria-label="${t('clear')}" hidden>${ICON.x}</button><button class="sr-mic" data-sr="mic" aria-label="${t('srMicAria')}" hidden>${ICON.mic}</button><button class="sr-kb" data-sr="kb" aria-label="${t('srKb')}" hidden>${KB}</button></div><div class="sr-body" id="srBody"></div>`;
   const inp = $('srIn');
-  inp.addEventListener('input', () => { sr.q = inp.value; $('search').querySelector('.sr-clr').hidden = !inp.value; if (!inp.value.trim()) sr.ctx = null; schedule(); });
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); run(); inp.blur(); } });
-  render();
-  setTimeout(() => { try { inp.focus(); } catch (_) {} }, 60);
+  inp.addEventListener('input', () => { sr.q = inp.value; micStop(); sr.mic.err = ''; headSync(); if (!inp.value.trim()) sr.ctx = null; schedule(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); sr.typedAt = 0; run(true); inp.blur(); } });
+  inp.addEventListener('focus', () => { if (sr.voice) { sr.voice = false; headSync(); } });
+  headSync(); render();
+  if (sr.voice) setTimeout(() => { if (sr.open) startMic(); }, 60);
+  else setTimeout(() => { try { inp.focus(); } catch (_) {} }, 60);
 }
-export function closeSearch() {
+// праворуч у полі: ✕ (є текст) або мікрофон (поле порожнє); «клавіатура» — коли пошук відкрили голосом
+function headSync() {
+  const box = $('search'); if (!box || box.hidden) return;
+  const inp = $('srIn'), has = !!(inp && inp.value), head = box.querySelector('.sr-head');
+  box.querySelector('.sr-clr').hidden = !has || sr.mic.on;
+  const mic = box.querySelector('.sr-mic'); mic.hidden = !micAvail() || (has && !sr.mic.on); mic.classList.toggle('on', sr.mic.on); mic.setAttribute('aria-label', t(sr.mic.on ? 'srMicStop' : 'srMicAria'));
+  box.querySelector('.sr-kb').hidden = !sr.voice;
+  head.classList.toggle('listen', sr.mic.on);
+  if (inp) inp.placeholder = sr.mic.on ? t('srMicListen') : (sr.pick ? sr.pick.ph : t(sr.setFor ? (sr.setFor === 'home' ? 'srFindHome' : 'srFindWork') : 'srPh'));
+}
+// restore — пошук закрито без вибору: карта повертається туди, де була до перельоту в місто
+export function closeSearch(restore = true) {
   if (!sr.open) return;
-  sr.open = false; sr.setFor = null; sr.pick = null; clearTimeout(timer); sr.seq++;
+  micStop();
+  sr.open = false; sr.setFor = null; sr.pick = null; clearTimeout(timer); clearTimeout(flyT); sr.seq++;
   const box = $('search'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('sr-on');
-  cityMode(null); zbSync();
+  const had = !!sr.city;
+  cityMode(null);
+  if (restore) restoreView(); else { sr.view0 = null; if (had) mapM.view.lastTouch = Date.now(); }
+  zbSync(); sugRender();
 }
-/* ---------- (1.1.32) набрали місто — карта одразу там; далі вулиці шукаємо в ньому ----------
-   «Київ» (чи «Кие», «Львів», «николаев») — щойно місто вгадано, карта переноситься туди, а список стає меншим і карту під ним видно.
-   Далі пишете вулицю: «Київ, Хрещатик» чи «Київ хрещатик» — шукаємо в цьому місті. Можна й просто затримати палець на карті:
-   поставити точку, прокласти маршрут. Праворуч — повзунок масштабу (не всім зручно двома пальцями). */
+/* ---------- (1.1.32 → 1.1.40) місто: карта летить туди лише на повну назву ----------
+   1.1.32: «Київ» (чи «Кие», «Львів», «николаев») — від трьох літер місто вгадувалось, карта одразу переносилась туди і на годину
+   не поверталась. Через це на «Дов» («Довженка») карта летіла в Довжанськ, а пошук без GPS рахував відстань від нього.
+   1.1.40 (погодив Олексій): карта летить, лише коли назву міста чи селища від 20 тисяч набрано ЦІЛКОМ і ви на 0,7 с зупинились.
+   Решта збігів (перші літери, село, менше місто) — рядок із кнопкою «Показати на карті». Догадка відпала або пошук закрито
+   без вибору — карта повертається, де була. Далі пишете вулицю: «Київ, Хрещатик» чи «Київ хрещатик» — шукаємо в цьому місті. */
 const CITY_Z = { c: 11.6, t: 13.2, v: 14.4 };
-function refPt() { const mc = mapM.map && mapM.map.getCenter ? mapM.map.getCenter() : null; return pos.lat != null ? pos : mc ? { lat: mc.lat, lon: mc.lng } : null; }
-// Місто на початку набраного: повертає { city, rest } — rest — решта тексту (вулиця, адреса) або ''.
-// Вгадуємо місто чи селище (від 3 літер — з початку назви), а село — лише за повною назвою: сіл тисячі, карта не має стрибати від кожної літери.
-function cityOf(raw) {
-  const words = raw.trim().split(/[\s,]+/).filter(Boolean);
-  for (let k = words.length; k >= 1; k--) {
-    const cand = words.slice(0, k).join(' '); if (cand.replace(/[^\p{L}]/gu, '').length < 3) break;      // від 3 літер (normName ковтає частину літер — рахуємо самі літери)
-    const rest = words.slice(k).join(' ');
-    if (sr.city && normName(sr.city.label) === normName(cand)) return { city: sr.city, rest };
-    const top = places.search(cand, 4)[0]; if (!top) continue;
-    const full = top.m === 3, ok = k === words.length ? (full || (top.m === 2 && (top.kind === 'c' || top.kind === 't'))) : full;
-    if (ok) return { city: top, rest };
+// Розбір набраного: що назване на початку.
+//   { kind: 'place', cands, city, fly } — лише назва населеного пункту (усі однойменні — cands); fly — куди летить карта
+//   { kind: 'inCity', city, rest, fly } — назване місто, далі вулиця: шукаємо в ньому
+//   { kind: 'addr', settle } — «Шевченка 6»: назва збіглася з селом, але далі лише номер і коми немає — це вулиця біля мене
+//   null — нічого не назване
+export function parseQuery(raw) {
+  const words = String(raw || '').trim().split(/[\s,]+/).filter(Boolean);
+  const byPop = (a, b) => (b.pop || 0) - (a.pop || 0);
+  // карта летить лише в місто чи селище від 20 тисяч — і не в те, де людина й так є (до 20 км від якоря GPS чи свіжого місця):
+  // у Львові «Львівська» не тягне карту в центр Львова
+  // «цілком» — саме назва, українською чи російською («Київ», «Киев»): «Стри» чи «Тернопіл» — ще не місто (normName їх зрівнює)
+  const A = ctxM.anchor(), here = c => A && A.c >= 0.8 && hav(A, c) < 20000;
+  const key = s => String(s || '').toLowerCase().replace(/[ʼ'’`]/g, '').replace(/ё/g, 'е').replace(/[-\s]+/g, ' ').trim();
+  const flyOf = (c, cand) => c && c.kind !== 'v' && (c.pop || 0) >= FLY_POP && !here(c) && (key(cand) === key(c.label) || (!!c.alt && key(cand) === key(c.alt))) ? c : null;
+  for (let k = Math.min(3, words.length); k >= 1; k--) {
+    const cand = words.slice(0, k).join(' '); if (cand.replace(/[^\p{L}]/gu, '').length < 3) continue;
+    const rest = words.slice(k);
+    let full = places.search(cand, 12).filter(p => p.m === 3);
+    if (sr.city && normName(sr.city.label) === normName(cand)) full = [sr.city, ...full.filter(p => !sameP(p, sr.city))];   // місто, яке вже на карті
+    if (!full.length) continue;
+    const town = sr.city && normName(sr.city.label) === normName(cand) && sr.city.kind !== 'v' ? sr.city : full.filter(p => p.kind !== 'v').sort(byPop)[0] || null;
+    // кома одразу після назви: «Зелена, Центральна 3»
+    const cut = (() => { let s = String(raw).trim(), n = 0; const re = /[^\s,]+/g; let m; while ((m = re.exec(s))) { if (++n === k) return s.slice(m.index + m[0].length); } return ''; })();
+    const comma = /^\s*,/.test(cut), mine = !!sr.city && normName(sr.city.label) === normName(cand);
+    if (!rest.length) { const main = town || (mine ? sr.city : full.slice().sort(byPop)[0]); return { kind: 'place', cands: full, city: main, fly: flyOf(town, cand) }; }
+    // населений пункт, який водій сам показав на карті («Показати на карті»), — далі вулиця чи номер саме в ньому
+    if (mine) return { kind: 'inCity', city: sr.city, rest: rest.join(' '), fly: null };
+    const onlyHouse = rest.every(w => HOUSE_RE.test(w) || /^[\p{L}]$/u.test(w));
+    if (town && (!onlyHouse || comma)) return { kind: 'inCity', city: town, rest: rest.join(' '), fly: flyOf(town, cand) };
+    if (!town && comma && !onlyHouse) { const v = sr.city && normName(sr.city.label) === normName(cand) ? sr.city : full.slice().sort(byPop)[0]; return { kind: 'inCity', city: v, rest: rest.join(' '), fly: null }; }
+    if (onlyHouse && !comma) return { kind: 'addr', settle: full.slice(0, 2) };
+    break;
   }
   return null;
 }
-function cityMode(c) {
-  const was = sr.city; sr.city = c || null;
+function cityMode(c, byHand = false) {
+  const was = sr.city; sr.city = c || null; sr.cityHand = !!c && byHand;
   document.body.classList.toggle('sr-map', !!sr.city && sr.open);
-  if (sr.city && (!was || was.lat !== sr.city.lat || was.lon !== sr.city.lon)) flyCity(sr.city);
+  if (sr.city && (!was || !sameP(was, sr.city))) { if (!sr.view0) sr.view0 = saveView(); flyCity(sr.city); }
   zbSync();
+}
+function guessOff() { clearTimeout(flyT); if (!sr.city) return; cityMode(null); restoreView(); }
+function saveView() { const m = mapM.map; if (!m || !m.getCenter) return null; const c = m.getCenter(); return { lat: c.lat, lon: c.lng, z: m.getZoom(), pitch: m.getPitch(), brg: m.getBearing(), follow: mapM.view.follow }; }
+function restoreView() {
+  const v = sr.view0; sr.view0 = null; if (!v || !mapM.map) return;
+  mapM.view.lastTouch = Date.now();
+  if (v.follow) mapM.setFollow(true);
+  else mapM.map.easeTo({ center: [v.lon, v.lat], zoom: v.z, pitch: v.pitch, bearing: v.brg, duration: 500 });
 }
 function flyCity(c) {
   requestAnimationFrame(() => {
     const body = $('srBody'), head = $('search').querySelector('.sr-head'), H = window.innerHeight;
     const top = Math.max(head ? head.getBoundingClientRect().bottom : 0, body && body.offsetHeight ? body.getBoundingClientRect().bottom : 0);
     const bot = document.body.classList.contains('kb') ? H : $('bottom').getBoundingClientRect().top;
+    // поки пошук відкритий, карта сама за машиною не повертається; закрили — правило звичайне (див. closeSearch)
     mapM.flyTo(c, CITY_Z[c.kind] || 12, H / 2 - (top + bot) / 2); mapM.view.lastTouch = Date.now() + 3600e3;
   });
 }
 export const searchOpen = () => sr.open;
 
-function schedule() { clearTimeout(timer); render(); timer = setTimeout(run, 320); }
-async function run() {
+function schedule() { clearTimeout(timer); clearTimeout(flyT); sr.typedAt = Date.now(); render(); timer = setTimeout(run, 150); }
+// згори списку: до двох прежніх адрес з історії й улюблені за своєю назвою («Склад») — без мережі
+function topRows(raw) {
+  if (sr.ctx || sr.pick || sr.setFor) return [];             // місце для іншого екрана чи адреса дому — без підказок з історії
+  const out = ctxM.histMatch(raw, 2).map(h => ({ lat: h.lat, lon: h.lon, label: h.label, sub: h.sub || t('srHistSub'), city: h.city || '', hist: true, n: h.n }));
+  const toks = normName(raw).split(/[\s,]+/).filter(Boolean);
+  for (const f of favs.list()) {
+    if (out.length >= 4) break;
+    const ws = normName([favs.title(f), f.label].join(' ')).split(/[\s,]+/);
+    if (toks.length && toks.every(x => ws.some(w => w.startsWith(x))) && !out.some(o => hav(o, f) < 60)) out.push({ ...favs.toPlace(f), sub: favs.subOf(f) || t('srFavSub'), fav: true });
+  }
+  return out;
+}
+const merge = (top, list) => top.concat(list.filter(r => !top.some(x => hav(x, r) < 60)));
+async function run(now = false) {
   const raw = sr.q.trim(), my = ++sr.seq;
-  if (!raw) { sr.res = []; sr.busy = false; sr.err = ''; cityMode(null); return render(); }
+  clearTimeout(flyT); sr.note = ''; sr.hint = '';
+  if (!raw) { sr.res = []; sr.busy = false; sr.err = ''; sr.pq = null; guessOff(); return render(); }
   await places.load();
   if (my !== sr.seq) return;
-  // (1.1.32) місто на початку — карта туди; решта тексту — вулиця в цьому місті
-  const cg = sr.setFor || sr.pick || sr.ctx ? null : cityOf(raw);
-  cityMode(cg && cg.city); sr.rest = cg ? cg.rest : '';
-  // «Вказати номер будинку» / вулиця у вгаданому місті: шукаємо в тому самому місті
-  const ctx = sr.ctx || (cg && cg.rest ? { city: cg.city.label, lat: cg.city.lat, lon: cg.city.lon } : null);
-  const q = cg && cg.rest ? cg.rest + ', ' + cg.city.label : ctx && ctx.city && !normName(raw).includes(normName(ctx.city)) ? raw + ', ' + ctx.city : raw;
-  // від чого міряти відстань: місто вулиці, моє місце, а без GPS — середина карти
-  const ref = ctx || refPt();
-  const local = cg && cg.rest ? [] : ADDR.test(raw) ? places.search(raw, 3) : places.search(raw, 6);
-  sr.res = rankPlaces(local, raw, ref); sr.err = ''; sr.busy = raw.length >= 3 && P.online(); render();
-  if (!sr.busy) { if (raw.length >= 3 && !P.online()) { sr.err = t('srOffline'); render(); } return; }
-  let remote = [];
-  try { remote = await geocode(q, ref); }
-  catch (e) { log('warn', 'пошук: ' + e.message); if (my === sr.seq) sr.err = t('srNetErr'); }
+  const pq = sr.setFor || sr.pick || sr.ctx ? null : parseQuery(raw);
+  sr.pq = pq;
+  // карта: туди, де вже стоїть місто з набраного, — лишається; повна назва міста від 20 тис. — летить після паузи 0,7 с; решта — назад
+  const keep = pq && pq.city && sr.city && sameP(pq.city, sr.city);
+  if (!keep) {
+    if (sr.city) guessOff();
+    if (pq && pq.fly) { const c = pq.fly, wait = now ? 0 : Math.max(0, FLY_MS - (Date.now() - sr.typedAt)); flyT = setTimeout(() => { if (sr.open && sr.pq === pq) { cityMode(c); render(); } }, wait); }
+  }
+  const inCity = pq && pq.kind === 'inCity' ? pq : null;
+  sr.rest = inCity ? inCity.rest : '';
+  // «Вказати номер будинку» / вулиця в названому місті: шукаємо в тому самому місті
+  const ctx = sr.ctx || (inCity ? { city: inCity.city.label, lat: inCity.city.lat, lon: inCity.city.lon } : null);
+  const q = inCity ? inCity.rest + ', ' + inCity.city.label : ctx && ctx.city && !normName(raw).includes(normName(ctx.city)) ? raw + ', ' + ctx.city : raw;
+  // від чого міряти: місто з запиту, інакше — де людина (якір); середину карти, куди її перенесла програма, — ніколи
+  const A = ctxM.anchor(), ref = ctx ? { lat: ctx.lat, lon: ctx.lon, c: 1 } : A;
+  const opt = { home: ctx ? null : ctxM.homeArea(), hist: ctxM.histList() };
+  const rq = inCity ? inCity.rest : raw, addrLike = ADDR.test(raw) || (!!pq && pq.kind === 'addr');
+  const top = topRows(raw);
+  // населені пункти з довідника: беремо ширше (40) і лишаємо шість найкращих за балом — за першими літерами «Довж» першим має бути
+  // ближчий (Довжанка, 108 км від Львова), а не найбільший (Довжанськ, 1154 км)
+  const local = inCity ? [] : pq && pq.kind === 'addr' ? pq.settle.map(p => ({ ...p, m: 1 })) : rankPlaces(places.search(raw, addrLike ? 3 : 40), rq, ref, opt).slice(0, addrLike ? 3 : 6);
+  sr.res = merge(top, rankPlaces(local, rq, ref, opt)); sr.err = '';
+  if (!ref && addrLike) sr.hint = t('srAddCity');
+  sr.busy = raw.length >= 3; render();
+  if (!sr.busy) { sr.doneQ = raw; sr.doneSeq = my; return; }
+  let remote = [], failed = !P.online(), off = [];
+  if (!failed) {
+    // пауза перед запитом до сервера: набір по літері більше не дає вісім запитів на одну адресу
+    const wait = now ? 0 : NET_MS - (Date.now() - sr.typedAt);
+    if (wait > 0) { await sleep(wait); if (my !== sr.seq) return; }
+    try { remote = await geocode(q, ref, { box: !ctx && !!A && !(pq && pq.kind === 'place'), addr: addrLike }); }
+    catch (e) { failed = true; log('warn', 'пошук: ' + e.message); }
+    if (my !== sr.seq) return;
+  }
+  // без мережі (чи сервер не відповів) — вулиця з офлайн-карти й номери з пачок
+  if (failed && addrLike && ref) off = await offlineRows(rq, ref);
   if (my !== sr.seq) return;
   const rem = remote.filter(r => !local.some(l => near(l, r)));
-  sr.res = rankPlaces(local.concat(rem), cg && cg.rest ? cg.rest : raw, ref).slice(0, 12); sr.busy = false; render();
+  sr.res = merge(top, rankPlaces(local.concat(rem, off), rq, ref, opt)).slice(0, 12); sr.busy = false;
+  sr.err = failed && !off.length ? t(P.online() ? 'srNetErr' : 'srOffline') : '';
+  if (off.length) sr.note = t('srOffNote');
+  else if (A && !ctx && addrLike && remote.length) {          // поблизу (150 км) нічого схожого — кажемо прямо
+    const S1 = scorer(rq, A), hit = sr.res.filter(r => !r.hist && !r.fav && S1.text(r) >= 0);
+    if (hit.length && hit.every(r => hav(A, r) > 150000)) sr.note = t('srNoNear', fmtDist(hav(A, hit[0])));
+  }
+  sr.doneQ = raw; sr.doneSeq = my;                           // для перевірок: цей запит дороблено до кінця
+  render(); journal(raw, A, pq, sr.res);
+}
+// (п. 10) Без мережі: вулиця з офлайн-карти + кандидати-будинки з пачок біля її лінії
+async function offlineRows(rq, ref) {
+  if (!offaddr.ready()) return [];
+  const qp = queryParts(rq); if (!qp.words.length) return [];
+  let st = [];
+  try { st = await offaddr.findOffline(qp.words, qp.house, ref); } catch (e) { log('warn', 'пошук без мережі: ' + e.message); }
+  const out = [];
+  for (const s of st) {
+    const town = places.nearest(s.lat, s.lon);
+    for (const h of s.houses) out.push({ lat: h.lat, lon: h.lon, label: s.name + ' ' + h.n, sub: [town, s.houses.length > 1 ? t('srOffMany', s.houses.length) : t('srOffHouse')].filter(Boolean).join(' · '), house: h.n, road: s.name, city: town, off: true, offD: h.off, adj: -h.off / 30 });
+    out.push({ lat: s.lat, lon: s.lon, label: s.name, sub: [town, t('srOffStreet')].filter(Boolean).join(' · '), street: true, road: s.name, city: town, off: true });
+  }
+  return out;
+}
+// (п. 11) Журнал: запит, якір, догадка про місто, три перші відповіді — щоб наступний дивний результат можна було розібрати
+let lastLog = '';
+function journal(raw, A, pq, res) {
+  const city = pq && pq.city ? `${pq.kind === 'inCity' ? 'у місті' : pq.kind === 'place' ? 'назва' : pq.kind} ${pq.city.label}${pq.fly ? ' (карта летить)' : ''}` : pq && pq.kind === 'addr' ? 'вулиця біля мене' : '—';
+  const line = `пошук «${raw}» · якір: ${ctxM.anchorText(A)} · місто: ${city} · перші: ${res.slice(0, 3).map((r, i) => `${i + 1}) ${r.label}${r.city && !String(r.label).includes(r.city) ? ', ' + r.city : ''}${A ? ' · ' + fmtDist(hav(A, r)) : ''}`).join('; ') || '—'}`;
+  if (line !== lastLog) { lastLog = line; log('info', line); }
 }
 
-function rowHtml(r, i, ico) {
+function rowHtml(r, i, ico, firstLocal) {
   const d = pos.lat != null ? fmtDist(hav(pos, r)) : '';
-  const isCity = sr.city && r.local && r.lat === sr.city.lat && r.lon === sr.city.lon && !sr.rest;
-  return `<div class="sr-item${isCity ? ' sr-city' : ''}"><button class="sr-row" data-sri="${i}"><span class="sr-ico">${ico}</span><span class="sr-tx"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>${d ? `<span class="sr-d">${d}</span>` : ''}</button>
-    ${r.street ? `<button class="sr-house" data-srh="${i}">${ICON.plus}<span>${t('srHouse')}</span></button>` : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', r.label)}</span></button>` : ''}</div>`;
+  const isCity = sr.city && r.local && sameP(r, sr.city) && !sr.rest;
+  const show = !sr.city && !sr.setFor && !sr.pick && r.local && i === firstLocal;
+  const sub = r.street ? `<button class="sr-house" data-srh="${i}">${ICON.plus}<span>${t('srHouse')}</span></button>`
+    : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', r.label)}</span></button>`
+    : show ? `<button class="sr-house" data-srm="${i}">${ICON.pin}<span>${t('srShowMap')}</span></button>` : '';
+  const ic = r.hist ? ICON.clock : r.fav ? ICON.heart : ico;
+  return `<div class="sr-item${isCity ? ' sr-city' : ''}${r.hist ? ' sr-hist' : ''}${r.fav ? ' sr-fav' : ''}${r.off ? ' sr-off' : ''}"><button class="sr-row" data-sri="${i}"><span class="sr-ico">${ic}</span><span class="sr-tx"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>${d ? `<span class="sr-d">${d}</span>` : ''}</button>
+    ${sub}</div>`;
+}
+function sugHtml(list) {
+  if (!list.length) return '';
+  return `<div class="sr-sec">${t('srSugHead')}</div>` + list.map((s, i) => `<div class="sr-item sr-sugi"><button class="sr-row" data-srg="${i}" aria-label="${esc(t('srSugAria', s.label))}"><span class="sr-ico go">${ICON.route}</span><span class="sr-tx"><b>${esc(s.label)}</b><small>${esc([s.sub, t('srSugSub', s.n)].filter(Boolean).join(' · '))}</small></span></button><button class="sr-sgno" data-srgx="${i}" aria-label="${t('srSugNo')}">${ICON.x}</button></div>`).join('');
+}
+function micHtml() {
+  if (sr.mic.on) return `<div class="sr-note sr-say">${ICON.mic}<span>${t('srMicSay')}</span></div>`;
+  const e = sr.mic.err; if (!e) return '';
+  if (e === 'nohear') return `<div class="sr-mice">${t('srMicNoHear')}</div>`;
+  if (e === 'denied') return `<div class="sr-mice">${t('srMicDenied')} <button class="btn sm" data-sr="micperm">${t('srMicAllow')}</button></div>`;
+  if (e === 'network') { const can = P.micCapable() && ((P.micInfo() || {}).sdk || 0) >= 33; return `<div class="sr-mice">${t(can ? 'srMicNet' : 'srMicNetOld')}${can ? ` <button class="btn sm" data-sr="miclang">${t('srMicLang')}</button>` : ''}</div>`; }
+  return `<div class="sr-mice">${t('srMicErr', esc(e))}</div>`;
 }
 function render() {
   const body = $('srBody'); if (!body) return;
   requestAnimationFrame(zbSync);
   const q = sr.q.trim();
   if (!q) {
-    const rec = places.recent();
-    sr.res = rec;
+    const rec = places.recent(), sug = sr.setFor || sr.pick ? [] : ctxM.suggest();
+    sr.res = rec; sr.sug = sug;
     const tile = (k, ico) => { const v = hw(k); return `<button class="sr-hw" data-srk="${k}"><span class="sr-hw-i">${ico}</span><span class="sr-tx"><b>${t(k === 'home' ? 'srHome' : 'srWork')}</b><small>${esc(v ? v.label : t('srAdd'))}</small></span></button>`; };
-    body.innerHTML = (sr.pick ? `<div class="sr-set">${esc(sr.pick.hint)}</div>` : sr.setFor ? `<div class="sr-set">${t(sr.setFor === 'home' ? 'srSetHome' : 'srSetWork')}</div>` : `<div class="sr-hws">${tile('home', ICON.home)}${tile('work', ICON.work)}</div>`) +
+    body.innerHTML = micHtml() + (sr.pick ? `<div class="sr-set">${esc(sr.pick.hint)}</div>` : sr.setFor ? `<div class="sr-set">${t(sr.setFor === 'home' ? 'srSetHome' : 'srSetWork')}</div>` : `<div class="sr-hws">${tile('home', ICON.home)}${tile('work', ICON.work)}</div>`) +
       ((sr.setFor || sr.pick) && pos.lat != null ? `<div class="sr-item"><button class="sr-row" data-srme="1"><span class="sr-ico me">${ICON.pin}</span><span class="sr-tx"><b>${t('srMyPlace')}</b><small>${t('srMyPlaceSub')}</small></span></button></div>` : '') +
-      (rec.length ? `<div class="sr-sec">${t('srRecent')}</div>` + rec.map((r, i) => rowHtml(r, i, ICON.clock)).join('') : `<div class="sr-empty">${t('srHint')}</div>`);
+      sugHtml(sug) +
+      (rec.length ? `<div class="sr-sec">${t('srRecent')}</div>` + rec.map((r, i) => rowHtml(r, i, ICON.clock, -1)).join('') : sug.length ? '' : `<div class="sr-empty">${t('srHint')}</div>`);
     return;
   }
-  body.innerHTML = sr.res.map((r, i) => rowHtml(r, i, ICON.pin)).join('') +
+  const firstLocal = sr.res.findIndex(r => r.local);
+  body.innerHTML = micHtml() + (sr.hint ? `<div class="sr-set sr-hint">${esc(sr.hint)}</div>` : '') + (sr.note ? `<div class="sr-note">${esc(sr.note)}</div>` : '') +
+    sr.res.map((r, i) => rowHtml(r, i, ICON.pin, firstLocal)).join('') +
     (sr.busy ? `<div class="sr-wait">${RL} ${t('srBusy')}</div>` : '') +
     (!sr.busy && sr.err ? `<div class="sr-err">${esc(sr.err)}</div>` : '') +
     (!sr.busy && !sr.err && !sr.res.length && q.length >= 2 ? `<div class="sr-empty">${t('srNone', esc(q))}</div>` : '') +
     (!sr.busy && !sr.err && !sr.res.length && q.length < 2 ? `<div class="sr-empty">${t('srMore')}</div>` : '');
+}
+
+/* ---------- (п. 7) мікрофон у рядку пошуку ----------
+   Сказане — через розбір (ukspeech.sayToQuery): «Львів Довженка шість» → «Львів Довженка 6», далі пошук без паузи.
+   Слухач у програмі один (platform.js) — якщо слухає чат, спершу зупиняємо його. Немає розпізнавання — кнопки немає. */
+function micStop() { if (!sr.mic.on) return; sr.mic.user = true; P.stopListen(); }
+async function startMic() {
+  if (!sr.open) return;
+  if (sr.mic.on) { micStop(); return; }
+  if (!micAvail()) return;
+  if (chat.listening || chat.live) { chat.live = false; P.stopListen(); await sleep(200); }
+  try { P.stopSpeak(); } catch (_) {}
+  sr.mic = { on: true, err: '', partial: '', user: false }; headSync(); render();
+  const inp = $('srIn');
+  let text = '', err = '';
+  try { text = await P.listen(p => { sr.mic.partial = p; const i = $('srIn'); if (i && sr.mic.on && !sr.mic.user) i.value = p; }); }
+  catch (e) { err = String(e && e.message || e || 'stt'); }
+  if (!sr.open) return;
+  const user = sr.mic.user;
+  sr.mic.on = false; sr.mic.partial = ''; sr.mic.user = false;
+  if (user && !text) { if (inp && inp.value !== sr.q) inp.value = sr.q; headSync(); render(); return; }    // водій сам зупинив чи почав набирати
+  if (err) {
+    const code = /denied|not-allowed|permission|service-not-allowed/i.test(err) ? 'denied' : /network/i.test(err) ? 'network' : err;
+    sr.mic.err = code; if (code !== 'denied' && code !== 'network') micBroken = true;
+    log('warn', 'мікрофон у пошуку: ' + err);
+    if (inp) inp.value = sr.q; headSync(); render(); return;
+  }
+  const q = sayToQuery(text);
+  if (!q) { sr.mic.err = 'nohear'; if (inp) inp.value = sr.q; headSync(); render(); return; }
+  if (inp) inp.value = q;
+  sr.q = q; sr.ctx = null; sr.mic.err = ''; sr.typedAt = 0; clearTimeout(timer); headSync();
+  log('info', `пошук голосом: «${text}» → «${q}»`);
+  run(true);
 }
 
 // «Назад» з пошуку: вибирали місце для іншого екрана — назад на нього; шукали адресу дому чи роботи — назад у звичайний пошук
@@ -139,60 +326,103 @@ function backOut() {
   else if (sr.setFor) { closeSearch(); openSearch(); }
   else closeSearch();
 }
+// (п. 9) масштаб картки — за видом знахідки: будинок 17,5 (номери видно з 17), вулиця 16, населений пункт — як місто
+const zoomOf = r => r.house || (!r.street && !r.local && !r.place && /\d/.test(r.label || '')) ? 17.5 : r.street ? 16 : r.local ? (CITY_Z[r.kind] || 13) : r.place ? ({ city: 11.6, town: 13.2, village: 14.4, hamlet: 15, suburb: 14 }[r.place] || 14) : 17;
 function choose(r) {
   const p = { lat: r.lat, lon: r.lon, label: r.label, sub: r.sub || '' };
-  if (sr.pick) { const pk = sr.pick; closeSearch(); pk.done(p, !!r.me); return; }      // місце вибирав інший екран
+  if (sr.pick) { const pk = sr.pick; closeSearch(false); pk.done(p, !!r.me); return; }      // місце вибирав інший екран
   if (sr.setFor) {                                            // шукали адресу дому чи роботи — зберігаємо й лишаємось у пошуку
     const k = sr.setFor; S[k] = p; toast(t(k === 'home' ? 'srHomeSaved' : 'srWorkSaved', p.label), 'green', 4000);
-    closeSearch(); openSearch(); return;
+    closeSearch(false); openSearch(); return;
   }
-  places.remember(p);
-  closeSearch(); showCard(p);
+  places.remember(p); ctxM.histAdd(sr.q.trim(), { ...p, city: r.city || '' });
+  closeSearch(false); showCard({ ...p, z: zoomOf(r) });
 }
 function onSearchClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.sr === 'back') { backOut(); return; }
-  if (d.sr === 'clr') { const i = $('srIn'); i.value = ''; sr.q = ''; sr.ctx = null; b.hidden = true; i.focus(); schedule(); return; }
+  if (d.sr === 'clr') { const i = $('srIn'); i.value = ''; sr.q = ''; sr.ctx = null; headSync(); i.focus(); schedule(); return; }
+  if (d.sr === 'mic') { startMic(); return; }
+  if (d.sr === 'kb') { sr.voice = false; micStop(); headSync(); try { $('srIn').focus(); } catch (_) {} return; }
+  if (d.sr === 'micperm') { P.openAppSettings(); return; }
+  if (d.sr === 'miclang') { if (P.micLangDownload()) toast(t('srMicLangOk'), 'green', 4000); return; }
   if (d.srk) { const v = hw(d.srk); if (v) choose(v); else { closeSearch(); openSearch(d.srk); } return; }
   if (d.srme) { if (pos.lat != null) choose({ lat: pos.lat, lon: pos.lon, label: t('srMyPlace'), sub: [pos.lat.toFixed(5), pos.lon.toFixed(5)].join(', '), me: true }); return; }
-  if (d.srs != null) { const r = sr.res[+d.srs]; if (!r) return; const i = $('srIn'); i.value = r.label + ', '; sr.q = i.value; $('search').querySelector('.sr-clr').hidden = false; i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
-  if (d.srh != null) { const r = sr.res[+d.srh]; if (!r) return; const i = $('srIn'); sr.ctx = { city: r.city || '', lat: r.lat, lon: r.lon }; i.value = r.label + ' '; sr.q = i.value; $('search').querySelector('.sr-clr').hidden = false; i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
+  if (d.srg != null) { const s = (sr.sug || [])[+d.srg]; if (s) { closeSearch(false); routeTo({ lat: s.lat, lon: s.lon, label: s.label, sub: s.sub || '' }); } return; }
+  if (d.srgx != null) { const s = (sr.sug || [])[+d.srgx]; if (s) { ctxM.sugNo(s); toast(t('srSugHidden', s.label), '', 3000); render(); } return; }
+  if (d.srm != null) { const r = sr.res[+d.srm]; if (r) { cityMode(r, true); render(); } return; }
+  if (d.srs != null) { const r = sr.res[+d.srs]; if (!r) return; const i = $('srIn'); i.value = r.label + ', '; sr.q = i.value; headSync(); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
+  if (d.srh != null) { const r = sr.res[+d.srh]; if (!r) return; const i = $('srIn'); sr.ctx = { city: r.city || '', lat: r.lat, lon: r.lon }; i.value = r.label + ' '; sr.q = i.value; headSync(); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
   if (d.sri != null) { const r = sr.res[+d.sri]; if (r) choose(r); }
 }
 
-/* ---------- знайдене місце на карті: картка ---------- */
+/* ---------- знайдене місце на карті: картка ----------
+   (1.1.40) Кнопки: «Їхати сюди» (у рейсі «Заїхати по дорозі») і «Поділитись» (адреса, координати, посилання Google Maps).
+   «Дім» і «Робота» — під сердечком («Зберегти як…»), і перед заміною збереженого питаємо: раніше одне випадкове касання мовчки
+   стирало дім. */
 function cardHtml(p) {
   const d = pos.lat != null ? fmtDist(hav(pos, p)) : '';
   const isH = k => { const v = hw(k); return v && Math.abs(v.lat - p.lat) < 1e-5 && Math.abs(v.lon - p.lon) < 1e-5; };
+  const fav = favs.has(p), saved = fav || isH('home') || isH('work');
   const main = g.active ? `<button class="btn pri" data-src="via">${ICON.route}<span>${t('srVia')}</span></button>` : `<button class="btn pri" data-src="go">${ICON.go}<span>${t('srGo')}</span></button>`;
+  let menu = '';
+  if (sr.ask) {
+    const k = sr.ask, v = hw(k);
+    menu = `<div class="src-m src-ask"><b>${esc(t('srReplace', t(k === 'home' ? 'srHome' : 'srWork')))}</b><small>${esc(t('srReplaceTxt', v ? v.label : '—', p.label))}</small>
+      <div class="src-mb"><button class="btn sm" data-src="no">${t('srCancel')}</button><button class="btn sm pri" data-src="yes">${t('srReplaceYes')}</button></div></div>`;
+  } else if (sr.menu) {
+    const row = (k, ico, title, sub, on) => `<button class="src-mi${on ? ' on' : ''}" data-src="${k}" aria-pressed="${on}"><span class="src-mi-i">${ico}</span><span class="sr-tx"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
+    const sv = k => { const v = hw(k); return isH(k) ? t('srNow', v.label) : v ? t('srNow', v.label) : t('srNotSet'); };
+    menu = `<div class="src-m"><div class="src-mh">${t('srSave')}</div>${row('fav', ICON.heart, t('favHeart'), t(fav ? 'favDelAria' : 'favAddAria'), fav)}${row('home', ICON.home, t('srHome'), sv('home'), isH('home'))}${row('work', ICON.work, t('srWork'), sv('work'), isH('work'))}</div>`;
+  }
   return `<div class="src-t"><span class="src-pin">${ICON.pin}</span><div class="src-tx"><b>${esc(p.label)}</b><small>${esc([p.sub, d ? t('srFromMe', d) : ''].filter(Boolean).join(' · '))}</small></div>
-    <button class="src-fav${favs.has(p) ? ' on' : ''}" data-src="fav" aria-pressed="${favs.has(p)}" aria-label="${t(favs.has(p) ? 'favDelAria' : 'favAddAria')}">${ICON.heart}</button><button class="src-x" data-src="x" aria-label="${t('close')}">${ICON.x}</button></div>
-    <div class="src-b">${main}<button class="btn sm${isH('home') ? ' on' : ''}" data-src="home" aria-label="${t('srSaveHome')}">${ICON.home}<span>${t('srHome')}</span></button><button class="btn sm${isH('work') ? ' on' : ''}" data-src="work" aria-label="${t('srSaveWork')}">${ICON.work}<span>${t('srWork')}</span></button></div>`;
+    <button class="src-fav${saved ? ' on' : ''}${sr.menu ? ' open' : ''}" data-src="save" aria-expanded="${!!sr.menu}" aria-label="${t('srSave')}">${ICON.heart}</button><button class="src-x" data-src="x" aria-label="${t('close')}">${ICON.x}</button></div>
+    ${menu}<div class="src-b">${main}<button class="btn sm" data-src="share" aria-label="${t('srShare')}">${SHARE}<span>${t('srShare')}</span></button></div>`;
+}
+function cardPlace() {
+  const box = $('srCard'), p = sr.card; if (!p || box.hidden) return;
+  const top = $('top').getBoundingClientRect().bottom, bot = box.getBoundingClientRect().top, H = window.innerHeight;
+  mapM.flyTo(p, p.z || 15, Math.max(0, H / 2 - (top + bot) / 2)); mapM.view.lastTouch = Date.now() + 3600e3;
 }
 export function showCard(p) {
-  sr.card = p;
+  sr.card = p; sr.menu = ''; sr.ask = '';
   const box = $('srCard'); box.innerHTML = cardHtml(p); box.hidden = false; document.body.classList.add('src-on');
   // точка — посередині вільної частини карти (над карткою); карта стоїть на місці, поки картка відкрита
-  const top = $('top').getBoundingClientRect().bottom, bot = box.getBoundingClientRect().top, H = window.innerHeight;
-  mapM.showPick(p); mapM.flyTo(p, 15, Math.max(0, H / 2 - (top + bot) / 2)); mapM.view.lastTouch = Date.now() + 3600e3;
-  zbSync();
+  mapM.showPick(p); cardPlace();
+  zbSync(); if ($('srSug') && !$('srSug').hidden) relayout();
 }
 export function closeCard(follow = true) {
   if (!sr.card) return;
-  sr.card = null; const box = $('srCard'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('src-on');
+  sr.card = null; sr.menu = ''; sr.ask = ''; const box = $('srCard'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('src-on');
   mapM.showPick(null);
   if (follow) mapM.setFollow(true);
-  zbSync();
+  zbSync(); if ($('srSug') && !$('srSug').hidden) relayout();
+}
+function saveAs(k, p) { S[k] = { lat: p.lat, lon: p.lon, label: p.label, sub: p.sub || '' }; toast(t(k === 'home' ? 'srHomeSaved' : 'srWorkSaved', p.label), 'green', 4000); }
+async function share(p) {
+  const ll = p.lat.toFixed(5) + ', ' + p.lon.toFixed(5), url = 'https://www.google.com/maps/search/?api=1&query=' + p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
+  const text = [p.label, p.sub, ll, url].filter(Boolean).join('\n');
+  try { if (navigator.share) { await navigator.share({ title: p.label, text }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'abort'; }
+  try { await navigator.clipboard.writeText(text); toast(t('srShared'), 'green', 3500); return 'copy'; }
+  catch (_) { toast(text.replace(/\n/g, ' · '), '', 12000); return 'toast'; }
 }
 function onCardClick(e) {
   const b = e.target.closest('button'); if (!b || !sr.card) return;
-  const p = sr.card, k = b.dataset.src;
+  const p = sr.card, k = b.dataset.src, redraw = () => { $('srCard').innerHTML = cardHtml(p); zbSync(); };
   if (k === 'x') { closeCard(); return; }
   if (k === 'go') { closeCard(false); routeTo(p); return; }
   if (k === 'via') { closeCard(); setVia(p); toast(t('stopViaOk', p.label), 'green', 5000); return; }
-  if (k === 'fav') { const on = favs.toggle(p); toast(on ? t('favAdded', p.label) : t('favRemoved'), on ? 'green' : '', on ? 3000 : 4000, on ? undefined : () => { favs.add(p); $('srCard').innerHTML = cardHtml(p); }); $('srCard').innerHTML = cardHtml(p); return; }
-  if (k === 'home' || k === 'work') { S[k] = { lat: p.lat, lon: p.lon, label: p.label, sub: p.sub || '' }; toast(t(k === 'home' ? 'srHomeSaved' : 'srWorkSaved', p.label), 'green', 4000); $('srCard').innerHTML = cardHtml(p); }
+  if (k === 'share') { share(p); return; }
+  if (k === 'save') { sr.menu = sr.menu ? '' : 'save'; sr.ask = ''; redraw(); return; }
+  if (k === 'fav') { const on = favs.toggle(p); toast(on ? t('favAdded', p.label) : t('favRemoved'), on ? 'green' : '', on ? 3000 : 4000, on ? undefined : () => { favs.add(p); redraw(); }); redraw(); return; }
+  if (k === 'home' || k === 'work') {
+    const v = hw(k);
+    if (v && (Math.abs(v.lat - p.lat) > 1e-5 || Math.abs(v.lon - p.lon) > 1e-5)) { sr.ask = k; redraw(); return; }     // інше місце вже збережене — спершу питаємо
+    saveAs(k, p); redraw(); return;
+  }
+  if (k === 'yes' && sr.ask) { saveAs(sr.ask, p); sr.ask = ''; redraw(); return; }
+  if (k === 'no') { sr.ask = ''; redraw(); }
 }
 
 let wasActive = null;
@@ -201,7 +431,24 @@ function syncTrip() {
   document.body.classList.toggle('trip-on', a);
   if (sr.card && !$('srCard').hidden) $('srCard').innerHTML = cardHtml(sr.card);      // рейс почався чи скінчився — інша головна кнопка
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));             // у рейсі праворуч з'являється лупа — перерахувати місце кнопок
+  sugRender();
 }
+
+/* ---------- (п. 8) «Мабуть, сюди» на карті: дві-три кнопки під плашкою «Вказати адресу» ----------
+   Касання — одразу маршрут (повторний рейс — два касання замість чотирьох); ✕ — «не пропонувати». Без рейсу, від трьох поїздок. */
+let sugAt = 0;
+function sugRender(force = false) {
+  const el = $('srSug'); if (!el) return;
+  if (!force && Date.now() - sugAt < 1500) return; sugAt = Date.now();
+  const list = g.active || sr.open || S.sugHide ? [] : ctxM.suggest(new Date(), ctxM.anchor(), 3);
+  const html = list.map((s, i) => `<span class="sg"><button class="sg-go" data-sg="${i}" aria-label="${esc(t('srSugAria', s.label))}">${ICON.route}<span>${esc(s.label)}</span></button><button class="sg-x" data-sgx="${i}" aria-label="${t('srSugNo')}">${ICON.x}</button></span>`).join('');
+  el._list = list;
+  if (el.innerHTML === html && el.hidden === !list.length) return;
+  el.hidden = !list.length; el.innerHTML = html;
+  relayout();
+}
+// висота верхньої плашки змінилась (кнопки «Мабуть, сюди» з'явились чи сховались) — перерахувати, де стоять кнопки й сповіщення
+function relayout() { requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
 
 /* ---------- (1.1.32) повзунок масштабу: поки шукаєте на карті (місто вгадано) і поки відкрита картка знайденого місця ----------
    Праворуч, на тій самій осі, що й кнопки та повзунок нахилу; посередині вільної частини карти. Згори «+», знизу «−», між ними дорожка
@@ -247,14 +494,23 @@ function zbInit() {
 }
 
 export function initSearch() {
-  zbInit();
+  zbInit(); ctxM.init();
   // (1.1.32) шукаємо на карті й затримали на ній палець — пошук ховаємо, лишається меню точки (поставити, прокласти маршрут)
-  bus.on('mapPick', () => { if (sr.open && sr.city) closeSearch(); });
-  $('srBar').addEventListener('click', () => openSearch());
+  bus.on('mapPick', () => { if (sr.open && sr.city) closeSearch(false); });
+  // (1.1.40) мікрофон на плашці «Вказати адресу»: одне касання — пошук і одразу слухає
+  $('srBar').addEventListener('click', e => openSearch(null, null, { listen: !!e.target.closest('.sb-mic') }));
   bus.on('pickPlace', o => openSearch(null, o));                 // (1.1.36) інший екран просить вибрати місце
-  $('bSearch').addEventListener('click', e => { e.stopPropagation(); openSearch(); });
+  // у рейсі лупа відкриває пошук із мікрофоном, клавіатура — за кнопкою
+  $('bSearch').addEventListener('click', e => { e.stopPropagation(); openSearch(null, null, { listen: true }); });
   $('search').addEventListener('click', onSearchClick);
   $('srCard').addEventListener('click', onCardClick);
+  // «Мабуть, сюди» під плашкою пошуку
+  const sug = document.createElement('div'); sug.id = 'srSug'; sug.className = 'sr-sug'; sug.hidden = true; $('srBar').insertAdjacentElement('afterend', sug);
+  sug.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = (sug._list || [])[+(b.dataset.sg ?? b.dataset.sgx)]; if (!s) return;
+    if (b.dataset.sgx != null) { ctxM.sugNo(s); toast(t('srSugHidden', s.label), '', 3000); sugRender(true); return; }
+    routeTo({ lat: s.lat, lon: s.lon, label: s.label, sub: s.sub || '' }); });
+  bus.on('trips', () => sugRender(true)); bus.on('sug', () => sugRender(true)); bus.on('settings', k => { if (k === 'sugHide' || k === 'home' || k === 'work') sugRender(true); });
+  setInterval(() => sugRender(true), 120000); setTimeout(() => sugRender(true), 1200);
   bus.on('trip', syncTrip); bus.on('arrived', syncTrip); syncTrip();
   setInterval(syncTrip, 2000);
   bus.on('panel', name => { if (name) { closeSearch(); closeCard(false); } });
@@ -262,7 +518,9 @@ export function initSearch() {
   const prev = window.__reisBack;
   window.__reisBack = () => {
     if (sr.open) { backOut(); return true; }
-    if (sr.card) { closeCard(); return true; }
+    if (sr.card) { if (sr.menu || sr.ask) { sr.menu = ''; sr.ask = ''; $('srCard').innerHTML = cardHtml(sr.card); return true; } closeCard(); return true; }
     return prev ? prev() : false;
   };
+  // для перевірок і розбору (window.__app.search)
+  if (window.__app) window.__app.search = { sr, ctx: ctxM, offaddr, parseQuery, sayToQuery, openSearch, closeSearch, sugRender };
 }
