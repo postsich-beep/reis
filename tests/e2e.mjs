@@ -7303,8 +7303,9 @@ if (run('59')) try {
     ok(`(п. 39) поправку шини вивчено за GPS: шина 73,4 км/год проти GPS 72 → ×${k.k} (за ${k.m} м)`, Math.abs(k.k - 0.98) <= 0.006 && k.m >= 500, JSON.stringify(k));
     // GPS зник: швидкість — із шини (з поправкою), на спідометрі без «≈»
     for (let i = 0; i < 18; i++) { await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(500); }
+    await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(1100);
     const s1 = await app(page, () => { const N = window.__app.nav, sp = document.getElementById('speed'); return { mode: N.pos.mode, sv: N.speedView(), val: document.getElementById('spdVal').textContent, est: sp.classList.contains('est'), rd: Math.round(N.pos.rd), spd: +N.pos.spd.toFixed(1) }; });
-    await shot(page, '59-bus-speed');
+    await emitN('mod', { c: 'can', h: can(73.44) }); await sleep(300); await shot(page, '59-bus-speed');
     ok(`без GPS спідометр — справжня швидкість із шини: «${s1.val}» (${s1.sv.kind}, ${Math.round(s1.sv.kmh)} км/год), без «≈»; позначка їде з нею (${s1.spd} м/с)`,
       s1.mode === 'dr' && s1.sv.kind === 'bus' && Math.abs(s1.sv.kmh - 72) <= 1.5 && s1.val === '72' && !s1.est && Math.abs(s1.spd - 20) <= 1.5, JSON.stringify(s1));
     // фура стала (шина — 0): «стоїмо» — одразу з шини, позначка не повзе
