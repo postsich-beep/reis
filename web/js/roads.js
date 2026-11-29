@@ -146,8 +146,11 @@ export function kyivOnRoute(route, fromD, etaAt) {
 let warned = new Set();
 function onPos() {
   if (!g.active || !g.route || pos.rd == null || !S.voice && !S.popups) return;
+  // (п. 56) «Легкова»: обмеження для фур її не стосуються — не попереджаємо (до 29.11 попереджало й тут: перевірки виду рейсу не було)
+  if (S.vehicle === 'auto' || (g.trip && g.trip.costing === 'auto' && !g.trip.free)) return;
   const list = hazardsAlong(g.route);
   for (const x of list) {
+    if (x.kind === 'h') continue;                        // (п. 56) висота — окремо, трьома ступенями й навіть без звуку (hzwarn.js)
     const ahead = x.d0 - pos.rd;
     if (ahead < 0 || ahead > 1500) continue;
     const key = x.kind + ':' + Math.round(x.d0);
