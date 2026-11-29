@@ -1914,6 +1914,8 @@ if (run('11')) for (const sc of SCREENS.filter(x => ['S10', 'tiny', 'land', 'tal
 if (run('12')) try {
   NTFY.msgs.length = 0;
   const A = await newPage(true, { viewport: { width: 360, height: 670 } }), B = await newPage(true, { viewport: { width: 393, height: 800 }, keep: true });
+  // (п. 19) «Де я зараз» — дотиком; на завантаженому стенді за 3 с позначка може стати туди сама (той самий результат) — тоді дотику вже немає куди
+  const hereTap = pg => pg.click('#aim [data-aim="here"]', { timeout: 2500 }).catch(() => {});
   const em = (pg, type, d) => app(pg, ([type, d]) => window.__reis(type, d), [type, d]);
   // (1.1.40) обмін — лише в групі з однаковим кодом: обидва телефони вводять той самий код
   const CODE = 'Test Group 12 code', K12 = await grpKeys(CODE);
@@ -1957,11 +1959,11 @@ if (run('12')) try {
   // ще раз — «Де я зараз» (поліція тут же); через 8 с позначка йде іншим
   await app(A.page, () => window.__app.map.setFollow(true));
   await A.page.click('#tabRep'); await A.page.click('#repSheet [data-rep="police"]'); await sleep(200);
-  await A.page.click('#aim [data-aim="here"]'); await sleep(300);
+  await hereTap(A.page); await sleep(300);
   // одразу ще одна — ліміт: не частіше ніж раз на 15 с
   await app(A.page, () => { document.getElementById('toasts').innerHTML = ''; });
   await A.page.click('#tabRep'); await A.page.click('#repSheet [data-rep="transport"]'); await sleep(200);
-  await A.page.click('#aim [data-aim="here"]'); await sleep(300);
+  await hereTap(A.page); await sleep(300);
   const often = await A.page.textContent('#toasts');
   ok('ліміт: друга позначка за 15 с — «Зачекайте трохи», зайвої позначки немає', /Зачекайте трохи/.test(often) && await app(A.page, () => window.__app.reports.reps.list.length === 1), often.slice(0, 160) + ' ' + await app(A.page, () => JSON.stringify(window.__app.reports.reps.list.map(r => [r.t, r.at % 1e6]))));
   await sleep(8800);
@@ -2010,7 +2012,7 @@ if (run('12')) try {
   await app(A.page, () => localStorage.setItem('reis.repMine', '[]'));
   await A.page.reload(); await A.page.waitForFunction(() => window.__app && window.__app.reports);
   await em(A.page, 'loc', { prov: 'gps', lat: pA[0], lon: pA[1], acc: 5, spd: 0, brg: 315, t: Date.now() }); await sleep(600);
-  await A.page.click('#tabRep'); await A.page.click('#repSheet [data-rep="crash"]'); await A.page.click('#aim [data-aim="here"]'); await sleep(400);
+  await A.page.click('#tabRep'); await A.page.click('#repSheet [data-rep="crash"]'); await hereTap(A.page); await sleep(400);
   ok('немає звʼязку з сервером — своя позначка ДТП усе одно на карті', await app(A.page, () => document.querySelectorAll('.rpm-crash').length === 1));
   NTFY.fail = false;
   ok('прохід «позначки» без помилок JS', A.errors.length === 0 && B.errors.length === 0, A.errors.concat(B.errors).join(' | '));
