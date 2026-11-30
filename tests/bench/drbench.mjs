@@ -52,6 +52,12 @@ const ROADS = {
   // довга траса з рідкими поворотами — найважче: контрольних точок мало
   hwy: () => buildRoad([{ zone: 'hwy' }, { s: 3000 }, { t: 30, r: 1200 }, { s: 12000 }, { t: -50, r: 1100, name: 'дуга траси 50°' }, { s: 15000 }, { t: 25, r: 900 }, { s: 8000 }, { zone: 'ramp' }, { t: 95, r: 55, name: "з'їзд 95°" }, { zone: 'city' }, { s: 1500 }, { t: -90, r: 12, name: 'перехрестя ліворуч' }, { s: 1000 }]),
   // місто: багато прямих кутів, світлофори
+  // (1.1.48) «поворот плавніший, ніж чекали» (водій, М-06, 30.11): фура зупиняється посеред повороту (пропускає зустрічних, пішоходів)
+  // чи проходить його широкою дугою — курс на кілька секунд завмирає, коли повернули лише половину кута
+  soft: () => buildRoad([{ zone: 'city' }, { s: 400 }, { t: 45, r: 12 }, { stop: 8 }, { t: 45, r: 12, name: 'праворуч, пауза на 45°' }, { s: 600 },
+    { t: -50, r: 12 }, { stop: 10 }, { t: -40, r: 12, name: 'ліворуч, пауза на 50°' }, { s: 700 }, { t: 90, r: 45, name: 'праворуч широкою дугою' }, { s: 500 },
+    { t: 40, r: 12 }, { stop: 6 }, { t: 55, r: 15, name: 'праворуч 95°, пауза на 40°' }, { s: 800 }, { t: -60, r: 15, name: 'ліворуч 60°' }, { s: 600 },
+    { t: 50, r: 12 }, { stop: 12 }, { t: 50, r: 12, name: 'праворуч 100°, пауза на 50°' }, { s: 900 }, { zone: 'ramp' }, { t: -45, r: 30 }, { stop: 7 }, { t: -45, r: 30, name: "з'їзд ліворуч, пауза" }, { zone: 'city' }, { s: 700 }]),
   city: () => buildRoad([{ zone: 'city' }, { s: 400 }, { t: 90, r: 12, name: 'праворуч' }, { s: 350 }, { stop: 20 }, { t: -90, r: 12, name: 'ліворуч' }, { s: 600 }, { t: 90, r: 12, name: 'праворуч' }, { s: 300 }, { t: 90, r: 12, name: 'праворуч' },
     { s: 800 }, { stop: 40 }, { t: -90, r: 12, name: 'ліворуч' }, { s: 250 }, { t: -90, r: 12, name: 'ліворуч' }, { s: 1200 }, { t: 60, r: 20, name: 'праворуч 60°' }, { s: 500 }, { t: 90, r: 12, name: 'праворуч' }, { s: 600 }]),
 };
@@ -229,7 +235,7 @@ export function run(name, o = {}) {
       if (gW != null && !process.env.BENCH_NOGRAB) { const u = mvv(Rg, x.up); wX = u.map(c => c * gW); Rg = mmm(rotVec(wX.map(c => -c)), Rg); }
       imu = { a: mvv(Rg, x.a.map((c, i) => c - x.ba[i])).map((c, i) => c + x.ba[i]), w: mvv(Rg, x.w.map((c, i) => c - x.bw[i])).map((c, i) => c + x.bw[i] + wX[i]) };
     }
-    const yaw = o.noGyro ? undefined : s.yaw + bias * s.t + gauss() * 0.7 + w + yawOff;
+    const yaw = o.noGyro ? undefined : s.yaw * (o.gk || 1) + bias * s.t + gauss() * 0.7 + w + yawOff;   // o.gk — телефон недорахувує/перераховує повороти (не відкалібровано)
     if (busErr != null) { const k = Math.round(Math.max(0, s.v * 3.6 * (1 + busErr)) * 256); obd.feed('18FEF100', [0, k & 255, (k >> 8) & 255, 0, 0, 0, 0, 0]); }   // CCVS1: швидкість за колесами
     if (useMod) bus.emit('modSens', { yaw: s.yaw + modBias * s.t + gauss() * 0.3 + w });        // перестроювання фура робить сама — модуль його теж бачить
     bus.emit('sens', { var: s.v > 0.3 ? 0.08 + Math.abs(gauss()) * 0.02 : 0.0004 + Math.abs(gauss()) * 0.0001, yaw, ...imu });
@@ -275,13 +281,19 @@ export const SCEN_BUS = {
   'mix · шина': { road: 'mix', bus: 0.02 }, 'hwy · шина': { road: 'hwy', bus: 0.02 }, 'city:план÷2 · шина': { road: 'city', planK: 0.5, bus: 0.02 }, 'mix:зсув−500 · шина': { road: 'mix', place: -500, bus: 0.02 },
   'mix:крутили непомітно · шина': { road: 'mix', grab: 'slow', bus: 0.02 }, 'mix:крутили непомітно · модуль': { road: 'mix', grab: 'slow', bus: 0.02, mod: true }, 'mix:телефон ривком · модуль': { road: 'mix', grab: 'fast', bus: 0.02, mod: true },
 };
-const ALL = { ...SCEN, ...SCEN_BUS };
+// (1.1.48) повороти «плавніші, ніж чекали»: пауза посеред повороту, широка дуга; гіроскоп телефона недорахувує (0,85) чи перераховує (1,15).
+// Окремий набір (BENCH_SET=soft): загальні числа стенду лишаються порівнянними з попередніми.
+export const SCEN_SOFT = {
+  'soft': {}, 'soft:гіроскоп ×0,85': { road: 'soft', gk: 0.85 }, 'soft:гіроскоп ×1,15': { road: 'soft', gk: 1.15 }, 'soft:план÷2': { road: 'soft', planK: 0.5 },
+  'mix:гіроскоп ×0,85': { road: 'mix', gk: 0.85 }, 'city:гіроскоп ×0,85': { road: 'city', gk: 0.85 },
+};
+const ALL = { ...SCEN, ...SCEN_BUS, ...SCEN_SOFT };
 // Кожен сценарій — в окремому процесі: стан навігатора не переходить із прогону в прогін (як свіжий телефон)
 const one = process.argv.indexOf('--one');
 if (one > 0) { const k = process.argv[one + 1], seed = +process.argv[one + 2] || 7; const r = run(k, { ...ALL[k], seed }); if (process.argv.includes('--slim')) delete r.errs; else r.errs = r.errs.map(x => ({ e: x.e })); process.stdout.write(JSON.stringify(r)); }
 else if (process.argv[1] && process.argv[1].endsWith('drbench.mjs')) {
   const { execFileSync } = await import('child_process');
-  const pick = (process.argv[2] && !process.argv[2].startsWith('--')) ? process.argv[2].split(',') : Object.keys(process.env.BENCH_SET === 'bus' ? SCEN_BUS : SCEN);
+  const pick = (process.argv[2] && !process.argv[2].startsWith('--')) ? process.argv[2].split(',') : Object.keys(process.env.BENCH_SET === 'bus' ? SCEN_BUS : process.env.BENCH_SET === 'soft' ? SCEN_SOFT : SCEN);
   const rows = [];
   const seeds = (process.env.BENCH_SEEDS || '7').split(',').map(Number);
   for (const k of pick) for (const sd of seeds) { const r = JSON.parse(execFileSync(process.execPath, [process.argv[1], '--one', k, String(sd)], { maxBuffer: 64 << 20, env: process.env }).toString()); r.name = k + (seeds.length > 1 ? '#' + sd : ''); rows.push(r);

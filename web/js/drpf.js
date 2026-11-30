@@ -126,6 +126,13 @@ export const PF_DEFAULTS = {
   pair: true, pairHold: 'none', pairAhead: 4, pairOdoK: 0.15, pairOdoM: 40, pairTLo: 0.6, pairTHi: 1.7, pairTS: 8,
   // (п. 39) швидкість із шини фури (модуль): busK — наскільки кожна гіпотеза вірить, що шина бреше (розкид поправки, частка)
   busSig: 0.012,
+  // (1.1.48) «поворот плавніший, ніж чекали» (водій, М-06, 30.11): фура повернула пів кута й завмерла (пропускає зустрічних, пішоходів,
+  // широка дуга) — набраний кут більше НЕ скидаємо. gHold — тримати поворот «початим», поки курс не повернеться до в'їзного;
+  // gHoldMove — секунд у русі рівно після паузи, після яких поворот уже не доповниться: тоді, як і раніше, «хибна тривога», але
+  // з кутом ≥ gHoldK від кута повороту — ще й «був?» (кнопка блимає, водій підтверджує), а не мовчазне «чекаю».
+  gHold: true, gHoldMove: 20, gHoldK: 0.4,
+  // (1.1.48) відчутий поворот продовжився після паузи (до gCont секунд їзди рівно між частинами) — це той самий поворот, кут — сумарний
+  gCont: 8,
 };
 // поріг «це поворот»: 35° (для пологих контрольних точок 35–47° — три чверті їхнього кута)
 const gThr = c => clamp(0.75 * Math.abs(c.ang), 26, CP_MIN);
@@ -222,6 +229,7 @@ export class RouteTracker {
     if (sure) (this.conf || (this.conf = new Set())).add(this.cps.indexOf(c));
     if (this.cps[this.cpi] === c) this.cpi++; else this.cpi = Math.max(this.cpi, this.cps.indexOf(c) + 1);
     this.anchor = { d: c.d1, t, sure, sig: 20 }; this.eng = null; this.netAhead = 0;
+    this.lastPass = { t, sgn: c.sgn || Math.sign(c.ang || 0), by };                             // (1.1.48) для «поворот продовжився»
   }
   takeEvents() { const e = this.ev; this.ev = []; return e; }
   // куди фура доїхала б від d за dt секунд за планом рейсу й вивченим темпом (не далі за lim)
@@ -339,10 +347,10 @@ export class RouteTracker {
       // (1.1.34) a — увесь поворот телефона, разом із секундами, відкинутими як «телефон у руках»; u — куди в осях телефона дивиться «вгору»
       // (нахил телефона відносно землі; null — датчиків WebView немає). Потрібні, щоб зарахувати різкий поворот — див. gateStep.
       const up = hint && Array.isArray(hint.up) ? hint.up : null, um = up ? Math.hypot(up[0], up[1], up[2]) : 0;
-      this.yaw.push({ t, y, raw, c: this.cc, a: this.ca || 0, u: um > 0 ? [up[0] / um, up[1] / um, up[2] / um] : null });
+      this.yaw.push({ t, y, raw, c: this.cc, a: this.ca || 0, u: um > 0 ? [up[0] / um, up[1] / um, up[2] / um] : null, mv: this.movT });
     } else {
       if (last && Math.abs(raw - last.y) > 40 * Math.max(1, t - last.t)) this.handledUntil = t + this.o.windows[this.o.windows.length - 1] + 1;   // фура так швидко не повертає — телефон узяли в руки
-      this.yaw.push({ t, y: raw, raw, c: raw });
+      this.yaw.push({ t, y: raw, raw, c: raw, mv: this.movT });
     }
     const y = this.yaw[this.yaw.length - 1].y;
     while (this.yaw.length && t - this.yaw[0].t > 180) this.yaw.shift();
@@ -360,6 +368,8 @@ export class RouteTracker {
     const rate = (y1.y - y0.y) / (y1.t - y0.t);
     if (Math.abs(rate) < 0.2) this.bias = this.bias * 0.9 + rate * 0.1;
   }
+  // (1.1.48) скільки секунд у русі набігло на момент t (за записами гіроскопа)
+  mvAt(t) { const Y = this.yaw; let v = Y.length ? Y[0].mv : this.movT; for (const q of Y) { if (q.t > t) break; if (q.mv != null) v = q.mv; } return v != null ? v : 0; }
   // Свій детектор повороту (і різкого, і довгої дуги): курс був спокійний → змінився на ≥35° → знову спокійний.
   // Рахуємо всю дугу цілком (55° на кілометрі — це 55°, а не перші 28°). Він запускає пошук по поворотах рейсу.
   turnEvent(t, moving) {
@@ -375,14 +385,36 @@ export class RouteTracker {
       if (Math.abs(r) <= 0.35 && Math.abs(dyk) >= CP_MIN) { start = k; break; }
     }
     if (start == null) return;
-    const y0 = Y[start].y - this.bias * Y[start].t, dy = yNow - y0;
+    const y0 = Y[start].y - this.bias * Y[start].t; let dy = yNow - y0;
     for (let q = start; q < n; q++) if (Math.abs((Y[q].y - this.bias * Y[q].t) - y0) >= Math.abs(dy) / 2) { mid = Y[q].t; break; }
-    if (mid == null || (this.lastEv && this.lastEv > Y[start].t - 1)) return;               // цей поворот уже враховано
+    if (mid == null) return;
+    // (1.1.48) Поворот із паузою посередині (фура пропускає зустрічних, пішоходів; широка дуга з рівною вставкою): курс завмер на пів
+    // кута — першу частину вже відчули окремим поворотом. Раніше друга частина або пропадала («цей поворот уже враховано»), або
+    // йшла окремим поворотом — і хмару кидало на схожий поворот ПОЗАДУ (позначка відскакувала на сотні метрів назад).
+    // Тепер, якщо між частинами фура майже не їхала рівно (до gCont секунд у русі) і повертає в той самий бік, — це той самий
+    // поворот: кут сумарний від початку першої частини, у журналі відчутих — один запис замість двох.
+    const o = this.o, L = this.lastTurn, sT = Y[start].t, yT = q => Y[q].y - this.bias * Y[q].t;
+    let cont = false;
+    if (L && L.y0 != null && Math.sign(dy) === Math.sign(L.dy) && Math.abs(yNow - L.y0) >= Math.abs(L.dy) + 12) {
+      if (this.lastEv && this.lastEv > sT - 1) cont = true;                                    // пошук пішов назад крізь уже відчуту частину
+      else if (sT - L.tEnd <= 90 && this.mvAt(sT) - this.mvAt(L.tEnd) <= o.gCont) cont = true;  // нова частина почалась одразу після паузи
+    }
+    if (!cont && this.lastEv && this.lastEv > sT - 1) return;                                 // цей поворот уже враховано
+    let st = sT, y0c = y0;
+    if (cont) {
+      dy = yNow - L.y0; st = L.st; y0c = L.y0; mid = null;
+      for (let q = 0; q < n; q++) if (Y[q].t >= L.st && Math.abs(yT(q) - L.y0) >= Math.abs(dy) / 2) { mid = Y[q].t; break; }
+      if (mid == null) mid = L.t;
+    }
     this.lastEv = t;
-    this.lastTurn = { t, dy, ago: t - mid };
+    this.lastTurn = { t, dy, ago: t - mid, y0: y0c, st, tEnd: t - 6, cont };
     // (п. 31) у журнал відчутих поворотів: середина повороту, секунди в русі й пробіг за шиною на ту мить
-    const back = t - mid; this.felt.push({ t, mid, dy, mv: this.movT - back, od: this.odoOn ? this.odo - (this.busV || 0) * back : null });
+    const back = t - mid, rec = { t, mid, dy, mv: this.movT - back, od: this.odoOn ? this.odo - (this.busV || 0) * back : null };
+    if (cont && this.felt.length && this.felt[this.felt.length - 1].t === L.t) this.felt[this.felt.length - 1] = rec; else this.felt.push(rec);
     while (this.felt.length > 6) this.felt.shift();
+    // перша частина вже зарахувала свій контрольний поворот (і в той самий бік) — решта повороту нічого нового не каже: не шукаємо
+    // йому пари на рейсі й не просимо водія
+    if (cont && this.lastPass && this.lastPass.t >= L.st - 2 && this.lastPass.sgn === Math.sign(dy)) return null;
     const pr = this.pairCheck(t); if (pr) return pr;
     const r = this.onGyroTurn(t, dy, t - mid);
     if (!(r && r.passed)) { const pr2 = this.pairCheck(t); if (pr2) return pr2; }               // «був?» з'явилось саме зараз — теж перевіряємо
@@ -564,6 +596,23 @@ export class RouteTracker {
         if (g >= A - 12 || (!long && ended && g >= Math.max(thr, 0.6 * A))) { lo = c.d1; hi = Infinity; done = { c, calm: calm4 }; }
         else if (this.eng.free && e >= c.d1 - 5) done = { c, calm: calm4 };
         else if (ended && onArc) { /* лишаємось на дузі: межі lo/hi — за курсом телефона */ }
+        else if (ended && o.gHold && o.gStrict && g >= 0.5 * thr) {
+          // (1.1.48) Повернули менше, ніж 0,6 кута, і курс завмер: фура зупинилась посеред повороту чи йде ним плавніше, ніж малює
+          // карта. Раніше тут спрацьовувало «хибна тривога»: курс в'їзду переносили на поточний — набраний кут пропадав, а решти
+          // повороту (друга половина) вже не вистачало до 0,6 кута. Позначка стояла «чекаю», доки водій не торкнеться.
+          // Тепер кут тримаємо: позначка стоїть там, де курс рейсу збігається з курсом телефона; доверне — поворот пройдено.
+          // Їде рівно (gHoldMove секунд у русі) з таким кутом — рішення: кут ≥ gHoldK кута повороту — пройдено, менше — «був?».
+          const hd = this.eng.hold || (this.eng.hold = { t, mv: this.movT, g });
+          if (g > hd.g + 3) { hd.g = g; hd.t = t; hd.mv = this.movT; }
+          if (this.movT - hd.mv >= o.gHoldMove) {
+            // поїхали рівно, а поворот так і не доповнився: кут ≥ gHoldK кута — найімовірніше він (карта малює крутіше, ніж є),
+            // але й схожий менший поворот поруч (розвилка, з'їзд на АЗС) так само виглядає. Не вгадуємо: як і раніше, курс в'їзду —
+            // поточний, позначка там, де була, і просимо водія підтвердити («був?»), а не мовчимо.
+            if (g >= Math.max(thr, o.gHoldK * A)) this.suspect(t, 'turn', c.sgn * g);
+            if (this.eng.far) restore = Math.min(c.d0 - 5, this.eng.from + this.eng.v0 * (t - this.eng.t));
+            this.eng = null; this.off = y.c - c.H0; this.base = y.c; lo = -Infinity; hi = this.headD(c, o.gMargin);
+          }
+        }
         else if (ended) {
           // телефон повернув і заспокоївся, але це явно не цей поворот (кут замалий). Якщо кут пасує до наступної точки — це вона
           // (цю фура пройшла непомітно); якщо ні — хибна тривога (об'їзд ями, заїзд на АЗС): повертаємо позначку, де була.
@@ -587,6 +636,7 @@ export class RouteTracker {
     G.ask = this.ask && this.ask.d === c.d && t - this.ask.t < 90 ? this.ask.why : null;      // «схоже, цей поворот уже позаду — підтвердіть»
     const st = this.eng ? 'turn' : (e >= hi - 4 ? 'wait' : 'go');
     if (st !== G.state) { G.state = st; G.since = t; }
+    if (globalThis.__gLog) globalThis.__gLog({ t, e: Math.round(e), cpi: this.cpi, ang: c.ang, d0: Math.round(c.d0), d1: Math.round(c.d1), st: G.state, g: Math.round(c.sgn ? c.sgn * ((y.c - this.off) - c.H0) : 0), gr: Math.round(c.sgn ? c.sgn * rot : 0), eng: !!this.eng, done: !!done, lo: Math.round(lo), hi: Math.round(hi) });
     return { lo, hi, done, restore, vt: (done ? done.c : c).vt };
   }
   // крок у секунду: рух за фізикою → звірка з гіроскопом → відбір
@@ -857,6 +907,11 @@ export class RouteTracker {
     if (j0 >= 0) for (let i = 0; i < N; i++) { const dH = this.prof.at(this.hd[i * Hn + jn]) - this.prof.at(this.hd[i * Hn + j0]); if (Math.abs(dH - dy) < tol) sup += this.w[i]; }
     if (globalThis.__pfLog) globalThis.__pfLog({ t, dy: Math.round(dy), ago: Math.round(ago), sup: +sup.toFixed(3), j0, e: Math.round(this.est.d), cpi: this.cpi });
     if (sup >= o.supportMin) return { sup, seeded: 0 };
+    // (1.1.48) Замок щойно зарахував поворот (телефон перерахував кут — вистачило 0,6 кута, позначку поставлено на кінець повороту),
+    // а відчутий поворот — це він же, ще не до кінця (пауза посередині): гіпотези вже «проїхали» весь поворот і з меншим кутом не
+    // збігаються. Це не привід шукати схожий поворот деінде — раніше хмару кидало назад, на попередній такий самий поворот.
+    { const pv = this.cps[this.cpi - 1], lp = this.lastPass;
+      if (o.gHold && pv && lp && lp.by === 'gyro' && t - lp.t <= ago + 30 && Math.sign(pv.ang || pv.amp) === Math.sign(dy) && Math.abs(dy) <= Math.abs(pv.ang) + Math.max(25, 0.45 * Math.abs(dy)) && this.est.d - pv.d1 <= 300 + this.vmax * ago) return { sup, seeded: 0, part: true }; }
     const W = clamp(4 * this.est.sig + 2500, 3000, 15000), e = this.est.d;
     // (1.1.39) суворо: уперед через непідтверджений поворот запасний пошук не переставляє — лише назад (позначка забігла)
     //            або на той поворот, на який позначка й так чекає; відчутий поворот без пари на рейсі — прохання підтвердити
