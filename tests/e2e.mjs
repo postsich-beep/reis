@@ -7370,7 +7370,7 @@ if (run('57')) try {
   const ls = await app(page, () => [...document.querySelectorAll('#panelBody .vp-row')].map(r => ({ id: r.dataset.vpid, stars: (r.querySelector('.vp-stars') || {}).textContent || '', lv: (r.querySelector('.vp-lv') || {}).textContent || '', ad: !!r.querySelector('.vp-adtag'), img: !!r.querySelector('img'), ph: !!r.querySelector('.vp-noph') })));
   const ix = id => ls.findIndex(x => x.id === id), L = id => ls[ix(id)] || {};
   ok('п. 59: однакова відстань — спершу місце, де ми були, потім перевірене дистанційно (хоч у даних воно перше)', ix('ex-visit') >= 0 && ix('ex-visit') < ix('ex-remote'), JSON.stringify(ls.map(x => x.id)));
-  ok('п. 59: у списку — дистанційно перевірене без зірок, з «Перевірено дистанційно»; без фото — значок, а не порожня картинка', L('ex-remote').lv === 'Перевірено дистанційно' && !L('ex-remote').stars && L('ex-remote').ph && !L('ex-remote').img && L('ex-visit').stars === '★★★★★', JSON.stringify(ls));
+  ok('п. 59 (1.1.47): у списку — дистанційно перевірене з п\'ятьма порожніми зірками й «Перевірено дистанційно»; без фото — значок, а не порожня картинка', L('ex-remote').lv === 'Перевірено дистанційно' && L('ex-remote').stars === '☆☆☆☆☆' && L('ex-remote').ph && !L('ex-remote').img && L('ex-visit').stars === '★★★★★', JSON.stringify(ls));
   ok('п. 24: рекламне місце — «Реклама», без зірок і без «Перевірено»; стоїть за відстанню (не вище)', L('ex-ad').ad && !L('ex-ad').stars && !L('ex-ad').lv && ix('ex-ad') > ix('ex-remote') && ix('ex-ad') < ix('ex-oldad'), JSON.stringify(ls));
   ok('п. 24: реклама з минулим терміном — уже не реклама; зірки за перевірку на місці лишились', !L('ex-oldad').ad && L('ex-oldad').stars === '★★★★☆', JSON.stringify(L('ex-oldad')));
   await shot(page, '57-07-verified-list');
@@ -7378,7 +7378,7 @@ if (run('57')) try {
     return app(page, () => { const b = document.getElementById('panelBody'); return { title: document.getElementById('panelTitle').textContent, stars: (b.querySelector('.vp-stars') || {}).textContent || '', badge: [...b.querySelectorAll('.vp-badge')].map(x => x.textContent.trim()), sub: (b.querySelector('.vp-remote-sub') || {}).textContent || '',
       ad: (b.querySelector('.vp-ad') || {}).textContent || '', src: [...b.querySelectorAll('.vp-src [data-vpu]')].map(x => x.textContent + '=' + x.dataset.vpu), cx: !!b.querySelector('[data-vp="cx"]'), go: (b.querySelector('[data-vp="go"]') || {}).textContent || '', txt: b.textContent.replace(/\s+/g, ' ') }; }); };
   let c = await card('ex-remote');
-  ok('п. 59: картка «remote» — замість зірок «Перевірено дистанційно» з датою і «за відгуками й цінами, на місці ще не були»', !c.stars && c.badge.join() === 'Перевірено дистанційно · 29 листопада 2026 р.' && /на місці ще не були/.test(c.sub) && !c.ad, JSON.stringify(c).slice(0, 400));
+  ok('п. 59 (1.1.47): картка «remote» — п\'ять порожніх зірок, «Перевірено дистанційно» з датою і «за відгуками й цінами, на місці ще не були»', c.stars === '☆☆☆☆☆' && c.badge.join() === 'Перевірено дистанційно · 29 листопада 2026 р.' && /на місці ще не були/.test(c.sub) && !c.ad, JSON.stringify(c).slice(0, 400));
   ok('п. 59: на картці — ціни з датою й «Звідки відомо» (форум, сайт); «Поскаржитись»; без рейсу — «Їхати сюди» (п. 20.6)', /Ціни станом на 28\.11\.2026/.test(c.txt) && c.src.join() === 'Форум=https://example.com/forum/123,Сайт=http://example.org/menu' && c.cx && c.go === 'Їхати сюди', JSON.stringify(c).slice(0, 500));
   ok('п. 59: картка «remote» читається', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
   await shot(page, '57-08-card-remote');
@@ -7400,9 +7400,9 @@ if (run('57')) try {
   const cx = await app(page, async () => ({ list: JSON.parse(localStorage.getItem('reis.vpCx') || '[]'), st: JSON.parse(localStorage.getItem('reis.adStats') || '{}')['ex-ad'] || {}, toast: document.getElementById('toasts').textContent, clip: await navigator.clipboard.readText().catch(() => '?') }));
   ok('п. 24: «Поскаржитись» — скаргу записано в телефоні й скопійовано; лічильники показів — лише в телефоні', cx.list.length === 1 && cx.list[0].id === 'ex-ad' && cx.list[0].reason === 'ads' && /Скаргу записано/.test(cx.toast) && cx.st.card === 1 && cx.st.list >= 1 && cx.st.cx === 1 && (cx.clip === '?' || /Скарга на «Стоянка «Платна»»/.test(cx.clip)), JSON.stringify(cx));
   await page.click('#panelOk'); await sleep(200);
-  // карта: зірка — лише «visit», «remote» — галочка, реклама — без значка
-  const mk = await app(page, () => [...document.querySelectorAll('.vpm')].map(m => m.dataset.lv + ':' + (m.querySelector('.vpm-star') ? (m.querySelector('.vpm-remote') ? 'check' : 'star') : '-')).sort().join());
-  ok('п. 59 і 24: на карті зірка — лише там, де ми були; «remote» — галочка; рекламне без перевірки — без значка', mk === 'none:-,remote:check,visit:star,visit:star', mk);
+  // карта: зірка — «visit», порожня зірка — «remote» (1.1.47; було — галочка), реклама — без значка
+  const mk = await app(page, () => [...document.querySelectorAll('.vpm')].map(m => m.dataset.lv + ':' + (m.querySelector('.vpm-star') ? (m.querySelector('.vpm-remote') ? (m.querySelector('.vpm-remote path[fill="none"]') ? 'empty' : 'check') : 'star') : '-')).sort().join());
+  ok('п. 59 і 24: на карті повна зірка — лише там, де ми були; «remote» — порожня зірка (1.1.47); рекламне без перевірки — без значка', mk === 'none:-,remote:empty,visit:star,visit:star', mk);
 
   // у рейсі: шар вимкнено — мовчимо (п. 20.3); увімкнено — «remote» без зірок, реклама — лише голосом і зі слова «Реклама»
   const n = coords.length, trip = { id: 't-57', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },

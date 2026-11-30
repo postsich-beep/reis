@@ -669,6 +669,8 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .vp-stars{color:var(--amber-dk);letter-spacing:1px;font-size:var(--fs-s)}            /* удень темніше золото — на світлому тлі читається (контраст ≥ 3) */
 body[data-theme="night"] .vp-stars{color:#e2a400}
 .vp-stars.big{font-size:var(--fs-xl)}
+.vp-stars-empty{color:#3f5a78}                    /* 1.1.47: «перевірено дистанційно» — п'ять порожніх зірок, колір як у «Перевірено дистанційно» */
+body[data-theme="night"] .vp-stars-empty{color:#9fb6d0}
 .vp-photos{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -4px 6px;padding:0 4px}
 .vp-photos img{flex:0 0 86%;height:220px;object-fit:cover;border-radius:var(--rad-m);scroll-snap-align:start;background:var(--line);cursor:zoom-in}
 .vp-hint{font-size:var(--fs-xxs);margin-bottom:8px}

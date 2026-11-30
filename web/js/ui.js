@@ -1640,7 +1640,7 @@ function vpListHtml() {
   if (!list.length) return head + `<div class="card vp-empty">${t(trip ? 'vpNoneRoute' : 'vpNoneNear')}</div>`;
   return head + `<div class="list">` + list.map(p => { const lv = vpLevel(p), th = (p.thumbs || p.photos || [])[0];
     return `<button class="vp-row vp-${lv || 'none'}" data-vpid="${esc(p.id)}">
-      ${th ? `<img src="data/${esc(th)}" alt="" loading="lazy">` : `<span class="vp-noph" aria-hidden="true">${ICON.places}</span>`}<span class="grow"><b>${esc(p.name)}</b>${lv === 'visit' && vpStars(p) ? `<span class="vp-stars">${stars(vpStars(p))}</span>` : lv === 'remote' ? `<span class="vp-lv">${t('vpRemoteShort')}</span>` : ''}${vpAdOn(p) ? `<span class="vp-adtag">${t('vpAdShort')}</span>` : ''}
+      ${th ? `<img src="data/${esc(th)}" alt="" loading="lazy">` : `<span class="vp-noph" aria-hidden="true">${ICON.places}</span>`}<span class="grow"><b>${esc(p.name)}</b>${lv === 'visit' && vpStars(p) ? `<span class="vp-stars">${stars(vpStars(p))}</span>` : lv === 'remote' ? `<span class="vp-stars vp-stars-empty">${stars(0)}</span><span class="vp-lv">${t('vpRemoteShort')}</span>` : ''}${vpAdOn(p) ? `<span class="vp-adtag">${t('vpAdShort')}</span>` : ''}
       <small>${esc([t('vpKind_' + (p.kind || 'food')), p.road, vpTxt(p.town)].filter(Boolean).join(' · '))}</small><small class="vp-w">${esc(where(p))}</small></span></button>`; }).join('') + `</div>`;
 }
 function placesHtml() {
@@ -1664,7 +1664,7 @@ function placeHtml(p) {
   const ph = p.photos || [], lv = vpLevel(p), st = vpStars(p), src = (p.sources || []).filter(x => x && /^https?:\/\//.test(x.url || ''));
   return `${ph.length ? `<div class="vp-photos">${ph.map((src, i) => `<img src="data/${esc(src)}" alt="" ${i > 1 ? 'loading="lazy"' : ''} data-ph="${i}">`).join('')}</div>` : ''}
     ${ph.length > 1 ? `<div class="muted vp-hint">${t('vpSwipe', ph.length)}</div>` : ''}
-    <div class="vp-head"><b>${esc(p.name)}</b>${lv === 'visit' && st ? `<span class="vp-stars big">${stars(st)}</span>` : ''}</div>
+    <div class="vp-head"><b>${esc(p.name)}</b>${lv === 'visit' && st ? `<span class="vp-stars big">${stars(st)}</span>` : lv === 'remote' ? `<span class="vp-stars big vp-stars-empty">${stars(0)}</span>` : ''}</div>
     ${vpBadges(p, true)}
     <div class="muted">${esc([t('vpKind_' + (p.kind || 'food')), p.road, vpTxt(p.town)].filter(Boolean).join(' · '))}${p.side ? '<br>' + esc(vpTxt(p.side)) : ''}</div>
     ${vpWhereText(p) ? `<div class="vp-where">${esc(vpWhereText(p))}</div>` : ''}

@@ -174,7 +174,7 @@ const VP_ICON = { food: '<svg viewBox="0 0 32 32"><path d="M6 14a10 7 0 0 1 20 0
 VP_ICON.complex = VP_ICON.park = '<svg viewBox="0 0 32 32"><rect x="5" y="5" width="22" height="22" rx="5" fill="#1f6feb"/><path d="M12.5 22.5V9.5h5a4 4 0 0 1 0 8h-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const VP_STAR = '<i class="vpm-star"><svg viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .7-4.5 4.1 1.2 5.9L12 16.5l-5.3 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="#fff"/></svg></i>';
 // (п. 59) перевірено дистанційно — не зірка, а «галочка» на сірому: зірки лише там, де ми були; лише реклама — без значка (на карті реклами немає)
-const VP_REMOTE = '<i class="vpm-star vpm-remote"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4L18 8" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>';
+const VP_REMOTE = '<i class="vpm-star vpm-remote"><svg viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .7-4.5 4.1 1.2 5.9L12 16.5l-5.3 2.9 1.2-5.9L3.4 9.4l6-.7z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg></i>';   // 1.1.47: «перевірено дистанційно» — порожня зірка (рішення власника 30.11; було — галочка)
 export function drawVerified() {
   if (!map) return;
   const on = S.mapVerified !== false, keep = new Set();
