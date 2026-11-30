@@ -236,7 +236,7 @@ function quickClick(e) {
   else if (k === 'theme') { S.theme = THEME_NEXT[S.theme || 'auto']; applyTheme(); }
   else if (k === 'awake') { S.keepAwake = S.keepAwake === false; P.keepAwake(S.keepAwake); }
   else if (k === 'settings') { quickOpen(false); currentPanel() === 'settings' ? closePanel() : openPanel('settings'); return; }
-  else if (k === 'dev') { quickOpen(false); openPanel('dev'); return; }                       // (1.1.49) «Допомога в розробці»
+  else if (k === 'dev') { quickOpen(false); openPanel('dev'); return; }                       // (1.1.48) «Допомога в розробці»
   quickRender();
 }
 function toggleRec() {

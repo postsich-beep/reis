@@ -636,7 +636,6 @@ export class RouteTracker {
     G.ask = this.ask && this.ask.d === c.d && t - this.ask.t < 90 ? this.ask.why : null;      // «схоже, цей поворот уже позаду — підтвердіть»
     const st = this.eng ? 'turn' : (e >= hi - 4 ? 'wait' : 'go');
     if (st !== G.state) { G.state = st; G.since = t; }
-    if (globalThis.__gLog) globalThis.__gLog({ t, e: Math.round(e), cpi: this.cpi, ang: c.ang, d0: Math.round(c.d0), d1: Math.round(c.d1), st: G.state, g: Math.round(c.sgn ? c.sgn * ((y.c - this.off) - c.H0) : 0), gr: Math.round(c.sgn ? c.sgn * rot : 0), eng: !!this.eng, done: !!done, lo: Math.round(lo), hi: Math.round(hi) });
     return { lo, hi, done, restore, vt: (done ? done.c : c).vt };
   }
   // крок у секунду: рух за фізикою → звірка з гіроскопом → відбір

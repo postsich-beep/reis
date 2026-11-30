@@ -7868,7 +7868,7 @@ if (process.env.LOOK && run('look')) for (const sc of [{ n: 'x393', w: 393, h: 8
   ok(`знімки вигляду, ${sc.title}: 19 станів без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`знімки вигляду (${sc.n}) дійшли до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
-/* ============ прохід 64 (1.1.49): «Допомога в розробці» — значок у швидких налаштуваннях, журнал входів і виходів ведення, файл ============ */
+/* ============ прохід 64 (1.1.48): «Допомога в розробці» — значок у швидких налаштуваннях, журнал входів і виходів ведення, файл ============ */
 if (run('64')) try {
   const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
   await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');

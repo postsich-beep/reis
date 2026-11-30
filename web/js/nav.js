@@ -112,7 +112,7 @@ export function planSpeed(d) {
   return clamp(seg ? seg[2] : 16.7, 5, VMAX());        // невідомо — 60 км/год
 }
 export function setRoute(idx, mans = null) {
-  lastMans = mans; bus.emit('navRoute', { c: idx ? idx.c : null, mans });   // (1.1.49) журнал «Допомога в розробці»: рейс, як його бачить ведення
+  lastMans = mans; bus.emit('navRoute', { c: idx ? idx.c : null, mans });   // (1.1.48) журнал «Допомога в розробці»: рейс, як його бачить ведення
   const keepDr = pos.mode === 'dr' && route && idx && pos.onRoute;     // перебудова під час розрахунку — лишаємось на маршруті
   plan = makePlan(idx, mans); heldTurn = null; rejoinHold = 0;
   if (!idx || !keepDr) kf.on = false;
