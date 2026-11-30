@@ -1806,12 +1806,15 @@ body.trip-on .sr-sug,body.pts-on .sr-sug,body.sr-on .sr-sug,body.src-on .sr-sug,
 @media (orientation:landscape) and (max-height:520px){ .tb-main.drive #remain span{font-size:20px} .tb-main.drive b{font-size:13.5px;margin-top:1px} .tb-main.drive b svg{width:12px;height:12px} }
 /* (1.1.35) Модуль OBD у швидких налаштуваннях — просто значок «OBD» у заголовку, ліворуч від хрестика: сірий — пристрій не підключено
    чи вимкнено, зелений — підключено й увімкнено. Дотик — вікно модуля. (До 1.1.35 був окремий рядок на всю ширину під плитками.) */
-.q-obd{flex:none;height:46px;padding:0 2px;margin-right:-2px;display:grid;place-items:center;text-shadow:none}
-.q-obd span{display:grid;place-items:center;height:30px;min-width:46px;padding:0 6px;border-radius:9px;border:1.5px solid currentColor;color:var(--ink-2);font:800 var(--fs-xs)/1 var(--f-ui);letter-spacing:.05em}
+.q-obd,.q-dev{flex:none;height:46px;padding:0 2px;margin-right:-2px;display:grid;place-items:center;text-shadow:none}
+.q-obd span,.q-dev span{display:grid;place-items:center;height:30px;min-width:46px;padding:0 6px;border-radius:9px;border:1.5px solid currentColor;color:var(--ink-2);font:800 var(--fs-xs)/1 var(--f-ui);letter-spacing:.05em}
 .q-obd.on span{background:#2f9e62;border-color:#2f9e62;color:#fff}
-.q-obd:active span{transform:scale(.94)}
-@media (max-width:340px){ #quick .q-head b{font-size:var(--fs-m)} }
-@media (orientation:landscape) and (max-height:520px){ #quick .q-head b{font-size:var(--fs-m)} }
+.q-obd:active span,.q-dev:active span{transform:scale(.94)}
+/* (1.1.49) «Допомога в розробці» — значок ліворуч від «OBD»; увімкнено (пише журнал) — червоний, як запис треку */
+.q-dev span{min-width:34px;padding:0 3px}.q-dev svg{width:20px;height:20px}
+.q-dev.on span{background:var(--red);border-color:var(--red);color:#fff}
+@media (max-width:340px){ #quick .q-head b{font-size:var(--fs-m);white-space:normal;line-height:1.15} }   /* (1.1.49) у заголовку ще й значок «Допомога в розробці» — на вузькому назва у два рядки, не обрізана */
+@media (orientation:landscape) and (max-height:520px){ #quick .q-head b{font-size:var(--fs-m);white-space:normal;line-height:1.15} }
 /* вікно «Модуль OBD»: на весь екран; угорі назва й перемикач, унизу «Назад» */
 #obdBox{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;padding:calc(var(--st) + 6px) 0 calc(var(--sb) + 10px);background:var(--panel);color:var(--ink)}
 #obdBox[hidden]{display:none}

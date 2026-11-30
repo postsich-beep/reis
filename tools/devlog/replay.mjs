@@ -1,0 +1,52 @@
+// Повторення поїздки з журналу «Допомога в розробці» на стенді: ті самі точки GPS, датчики, рейс і дотики водія —
+// у той самий код ведення (web/js/nav.js), секунда в секунду. Так складне місце з дороги стає перевіркою: виправили —
+// прогнали журнал ще раз і бачимо, що позначка вже не стоїть.
+//   node tools/devlog/replay.mjs <журнал.json> [--from ГГ:ХХ] [--to ГГ:ХХ] [--every 10] [--opts '{"gHold":false}']
+// Друкує: щосекундно (кожні --every с) — режим, відстань уздовж рейсу, стан замка на повороті; події (пройдено, «був?»);
+// у кінці — де повторення розійшлося з тим, що записав телефон (ГПСЧ у хмарі інший, тож невеликі розбіжності — норма).
+// Журнали — особисті поїздки: у репозиторій не класти (тека devlogs/ у .gitignore).
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const args = process.argv.slice(2), file = args.find(a => !a.startsWith('--'));
+const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
+if (!file) { console.log('node tools/devlog/replay.mjs <журнал.json> [--from 14:05] [--to 14:40] [--every 10] [--opts JSON]'); process.exit(1); }
+let raw = readFileSync(file); if (raw[0] === 0x1f && raw[1] === 0x8b) raw = createRequire(import.meta.url)('zlib').gunzipSync(raw);
+const J = JSON.parse(raw.toString('utf8'));
+// той самий «браузер», що й у tests/bench/drbench.mjs
+globalThis.window = globalThis; globalThis.addEventListener = () => {};
+const mem = new Map(); globalThis.localStorage = { getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+globalThis.indexedDB = { open() { throw new Error('no idb'); } };
+try { Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, language: 'uk' }, configurable: true }); } catch (_) {}
+globalThis.document = { addEventListener() {}, hidden: false };
+const rows = J.rows.slice().sort((a, b) => a[1] - b[1]);
+let NOW = rows.length ? rows[0][1] : Date.now(); Date.now = () => NOW; globalThis.performance = { now: () => NOW };
+const core = await import('../../web/js/core.js'), nav = await import('../../web/js/nav.js');
+const { RouteIndex, bus, S } = core, M = J.meta || {};
+if (M.truck) S.truck = M.truck; if (M.drAlgo) S.drAlgo = M.drAlgo; if (M.accUse) S.accUse = M.accUse; if (M.gyroCal) S.gyroCal = M.gyroCal;
+S.drOpts = { ...(M.drOpts || {}), ...(opt('opts') ? JSON.parse(opt('opts')) : {}) };
+nav.benchStart();
+const hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0'); };
+const at = s => { if (!s) return null; const [h, m] = s.split(':').map(Number), d = new Date(rows[0][1]); d.setHours(h, m, 0, 0); return +d; };
+const from = at(opt('from')) || -Infinity, to = at(opt('to')) || Infinity, every = +(opt('every') || 10);
+bus.on('cpPass', e => NOW >= from && NOW <= to && console.log(hm(NOW), 'ПРОЙДЕНО', JSON.stringify(e).slice(0, 160)));
+bus.on('cpAsk', e => NOW >= from && NOW <= to && console.log(hm(NOW), '«БУВ?»', JSON.stringify(e).slice(0, 160)));
+const logged = new Map(); for (const r of rows) if (r[0] === 'p') logged.set(Math.round(r[1] / 1000), r[2]);
+let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [];
+const act = a => { if (!a) return; if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
+function tick() {
+  nav.benchTick();
+  const P = nav.pos, st = nav.debugState().pf, g = st && st.gate, sec = Math.round(NOW / 1000), L = logged.get(sec);
+  if (L && L.rd != null && P.rd != null && P.mode === 'dr') diff.push({ t: NOW, d: P.rd - L.rd });
+  if (NOW >= from && NOW <= to && (sec % every === 0)) console.log(hm(NOW), P.mode.padEnd(4), 'rd', P.rd == null ? '—' : Math.round(P.rd), 'тел.', L && L.rd != null ? Math.round(L.rd) : '—', g ? `| поворот ${g.ang ?? ''}° ${g.state ?? ''} ${g.prog ?? ''}°${g.ask ? ' «був?»' : ''}` : '');
+}
+for (const r of rows) {
+  while (nextTick <= r[1]) { NOW = nextTick; tick(); nextTick += 1000; }
+  NOW = r[1];
+  if (r[0] === 'r') { if (r[2] && r[2].c) nav.setRoute(new RouteIndex(r[2].c), r[2].mans); else nav.setRoute(null); }
+  else if (r[0] === 'g') bus.emit('gps', r[2]);
+  else if (r[0] === 's') bus.emit('sens', r[2]);
+  else if (r[0] === 'm') bus.emit('modSens', r[2]);
+  else if (r[0] === 'a') act(r[2]);
+}
+const ab = diff.map(x => Math.abs(x.d)).sort((a, b) => a - b);
+console.log(`\nБез GPS: ${diff.length} с; повторення проти телефона — медіана ${ab.length ? Math.round(ab[ab.length >> 1]) : 0} м, 95% ${ab.length ? Math.round(ab[Math.floor(0.95 * (ab.length - 1))]) : 0} м`);

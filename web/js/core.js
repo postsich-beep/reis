@@ -50,7 +50,7 @@ const DEFAULTS = {
   voice: true, popups: true, lookahead: true, cpSound: true,
   tg: true, air: true, cams: true, stops: true, drive: true,
   aiFilter: false, spoof: true, offline: true, rec: false,
-  vibrate: true, notify: true, keepAwake: true, channelsSeeded: false, weather: true, chDefVer: 0,
+  vibrate: true, notify: true, keepAwake: true, devHelp: false, channelsSeeded: false, weather: true, chDefVer: 0,
   mapMode: 'auto', offlineWifi: true, mapStops: true, mapStopTypes: { ...BASE_STOPS },
   truck: { height: 4.0, width: 2.55, length: 16.5, weight: 20, axle: 11.5, hazmat: false, vmax: 90 }, truckV: 1,
   stopKm: 30, aheadH: 3, nearKm: 100, vehicle: 'truck', routeMode: 'free', routeModeV: 2, keepChosen: true, offMode: 'auto', accUse: 'auto', ttsRate: 1, ttsVoice: 'system', mic: 'auto', hgvBan: 'ask', repShare: true, repTopic: '', glass: 'high', roughMapV: 2, routeCats: true, heatExempt: false, mapEvents: false, mapHazards: false, mapVerified: false, layersDefV: 1, passed: 'hide', rough: true, roughMap: false,

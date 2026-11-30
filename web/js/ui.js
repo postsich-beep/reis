@@ -197,7 +197,7 @@ function mapTypeTap() {
 function quickHtml() {
   // (1.1.35, власник) модуль OBD — просто значок у заголовку (зелений — пристрій підключено й увімкнено, сірий — ні), без окремого рядка
   const ob = obdTile();
-  const head = title => `<div class="q-head"><b>${title}</b><button class="q-obd${ob.on ? ' on' : ''}" data-q="obd" aria-label="${t('obdTitle')}: ${esc(ob.txt)}"><span>OBD</span></button><button class="q-x" data-q="close" aria-label="${t('close')}">${ICON.x}</button></div>`;
+  const head = title => `<div class="q-head"><b>${title}</b><button class="q-dev${S.devHelp ? ' on' : ''}" data-q="dev" aria-label="${t('devTitle')}: ${S.devHelp ? t('qDevOn') : t('qOff')}"><span>${ICON.dev}</span></button><button class="q-obd${ob.on ? ' on' : ''}" data-q="obd" aria-label="${t('obdTitle')}: ${esc(ob.txt)}"><span>OBD</span></button><button class="q-x" data-q="close" aria-label="${t('close')}">${ICON.x}</button></div>`;
   const tile = (k, icon, label, state, on, extra = '') => `<button class="q-tile${on ? ' on' : ''}${extra}" data-q="${k}" aria-pressed="${!!on}">${icon}<span class="q-l">${label}</span><span class="q-s">${state}</span></button>`;
   const th = S.theme || 'auto';
   return head(t('quickTitle')) + `<div class="q-grid">
@@ -236,6 +236,7 @@ function quickClick(e) {
   else if (k === 'theme') { S.theme = THEME_NEXT[S.theme || 'auto']; applyTheme(); }
   else if (k === 'awake') { S.keepAwake = S.keepAwake === false; P.keepAwake(S.keepAwake); }
   else if (k === 'settings') { quickOpen(false); currentPanel() === 'settings' ? closePanel() : openPanel('settings'); return; }
+  else if (k === 'dev') { quickOpen(false); openPanel('dev'); return; }                       // (1.1.49) «Допомога в розробці»
   quickRender();
 }
 function toggleRec() {
