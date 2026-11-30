@@ -112,6 +112,7 @@ export function planSpeed(d) {
   return clamp(seg ? seg[2] : 16.7, 5, VMAX());        // невідомо — 60 км/год
 }
 export function setRoute(idx, mans = null) {
+  lastMans = mans; bus.emit('navRoute', { c: idx ? idx.c : null, mans });   // (1.1.48) журнал «Допомога в розробці»: рейс, як його бачить ведення
   const keepDr = pos.mode === 'dr' && route && idx && pos.onRoute;     // перебудова під час розрахунку — лишаємось на маршруті
   plan = makePlan(idx, mans); heldTurn = null; rejoinHold = 0;
   if (!idx || !keepDr) kf.on = false;
@@ -235,10 +236,11 @@ export function snapToRoute(p = null) {
   return true;
 }
 // «Де ви?»: водій вибрав місто чи орієнтир на маршруті — ставимо туди позначку й ведемо далі.
-export function placeAtD(d) { if (!route) return false; placeOnRoute(d, 400, 'manual'); return true; }
+export function placeAtD(d) { if (!route) return false; bus.emit('drAct', { k: 'place', d }); placeOnRoute(d, 400, 'manual'); return true; }
 export const estimateNow = () => estimateRd();
 // Швидкість від водія (спідометр фури): поки GPS немає, рахуємо за нею. 0 — «стою». null — авто.
 export function setManualSpeed(kmh) {
+  bus.emit('drAct', { k: 'speed', kmh });
   manualSpd = kmh == null ? null : Math.max(0, kmh) / 3.6; manualSpdT = Date.now();
   if (kf.on) { if (manualSpd != null) { kf.v = manualSpd; kf.Pvv = 1; kf.src = 'manual'; } else { kf.src = 'plan'; kf.Pvv = 36; } }
   if (manualSpd != null && pos.mode !== 'dr' && pos.mode !== 'gps' && route) snapToRoute();
@@ -599,6 +601,7 @@ export function setManual(p) {
 }
 
 export function acceptPending() {
+  bus.emit('drAct', { k: 'accept' });
   const f = cand[cand.length - 1];
   if (pos.mode === 'dr' && f) exitDR(f);
 }
@@ -606,6 +609,7 @@ export function acceptPending() {
 // Ручна поправка: водій бачить орієнтир і зсуває розрахункову точку вперед або назад.
 export function nudge(d) {
   if (pos.lat == null) return;
+  bus.emit('drAct', { k: 'nudge', d });
   if (pos.mode !== 'dr') enterDR('manual');
   if (route && pos.onRoute && pos.rd != null) {
     pos.rd = clamp(pos.rd + d, 0, route.total);
@@ -712,6 +716,7 @@ function gateEvents(now) {
 // Кнопка «Поворот»: водій каже, що він на наступному контрольному повороті (телефон його не відчув або позначка відстала)
 export function passTurn() {
   if (!drTracker() || !route || !trk.o.gate) return null;
+  bus.emit('drAct', { k: 'turn' });
   const c = trk.passNext(Date.now() / 1000); if (!c) return null;
   syncFromTracker(); gateEvents(Date.now()); bus.emit('pos', pos);
   return c;
@@ -719,6 +724,7 @@ export function passTurn() {
 // (1.1.34) Дотик до контрольного повороту на карті без GPS: позначка переходить на нього (d — місце повороту на рейсі)
 export function jumpToCp(d) {
   if (pos.mode !== 'dr' || !route || !pos.onRoute) return null;
+  bus.emit('drAct', { k: 'cp', d });
   if (drTracker() && trk.o.gate) {
     const i = trk.cps.findIndex(c => Math.abs(c.d - d) < 1); if (i < 0) return null;
     const r = trk.jumpTo(i, Date.now() / 1000); if (!r) return null;
@@ -870,6 +876,8 @@ export function start() {
   } catch (_) {}
 }
 export const routeTurns = () => turns.slice();
+let lastMans = null;
+bus.on('devlogNeedRoute', () => { if (route) bus.emit('navRoute', { c: route.c, mans: lastMans }); });
 // Стенд перевірки ведення без GPS (tests/bench): ті самі обробники, але час і такт задає стенд
 export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); lastTick = Date.now(); }
 /** Стенд: забути поправку шини й курс модуля (свіжий телефон). */

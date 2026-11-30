@@ -43,6 +43,7 @@ import * as backup from './backup.js';
 import * as sec from './sec.js';
 import { initSecUi } from './ui_sec.js';
 import * as review from './review.js';
+import { devlogInit } from './devlog.js';
 
 async function boot() {
   log('info', `Рейс ${VERSION.name}, web ${VERSION.web}, ${P.isNative ? 'застосунок' : 'браузер'}`);
@@ -58,7 +59,7 @@ async function boot() {
   initUI(); initLab(); lab.initLabApp(); uiJourney.initJourneyUi(); initOfferUi(); initSearch(); initObdUi(); pipWin.init(); initSecUi();
   await route.loadTrips();
   await feed.init();
-  stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init();
+  stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init(); devlogInit();   // (1.1.48) «Допомога в розробці»
   P.nativeReady(); P.startLocation(); P.keepAwake(S.keepAwake !== false);
   resumeTrip().catch(() => false).then(() => journey.afterResume());   // (1.1.25) рейс не відновлено — недописаний пройдений шлях завершуємо й питаємо, чи зберегти
   initOnboard();                          // (п. 17) перший запуск — екран «навіщо місце»; немає доступу — плашка «Дозволити»

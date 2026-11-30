@@ -10,3 +10,7 @@ android/local.properties
 .idea/
 __pycache__/
 android/app/src/main/jniLibs/
+
+# журнали «Допомога в розробці» — особисті поїздки, у репозиторій не класти
+devlogs/
+reis-dev-*.json

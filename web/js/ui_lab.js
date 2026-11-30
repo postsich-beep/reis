@@ -21,6 +21,7 @@ import { micName } from './chat.js';
 import { logoHtml } from './lab.js';
 import { packInfo, packDownloadAll, packStop, packDeleteAll, autoSet } from './addr.js';
 import { repKeyHtml, repKeySet, repKeyAct, trailHtml, trailToggle, trailAct, dataHtml, dataAct } from './ui_sec.js';
+import { devId, devlogStat, devlogFile, devlogClear } from './devlog.js';
 
 /* =====================  ЛАБОРАТОРІЯ  ===================== */
 const TG = [
@@ -444,6 +445,37 @@ definePanel('gps', {
       else if (a === 'locset') P.openLocationSettings(); else if (a === 'appset') P.openAppSettings();
       else if (a === 'accToggle') S.accUse = S.accUse === 'off' ? 'auto' : 'off';
       refresh('gps');
+    };
+  }
+});
+
+/* =====================  ДОПОМОГА В РОЗРОБЦІ (1.1.48)  ===================== */
+function devHtml() {
+  const st = devlogStat();
+  return `<div class="muted">${t('devHint')}</div>
+    <div class="muted" style="margin-top:8px">${t('devTwo')}</div>
+    <div class="list" style="margin-top:10px">
+      <div class="item"><div class="grow">${esc(t('devId', devId()))}</div></div>
+      <div class="item"><div class="grow">${S.devHelp ? esc(t('devStat', st.min, st.mb)) : t('devOff')}</div></div>
+    </div>
+    <div class="btns"><button class="btn wide${S.devHelp ? '' : ' pri'}" data-act="devToggle">${t(S.devHelp ? 'devOffBtn' : 'devOnBtn')}</button></div>
+    <div class="btns"><button class="btn wide${S.devHelp ? ' pri' : ''}" data-act="devSave">${t('devSave')}</button></div>
+    <div class="btns"><button class="btn sm wide" data-act="devClear">${t('devClear')}</button></div>`;
+}
+definePanel('dev', {
+  title: () => t('devTitle'),
+  render(body) {
+    body.innerHTML = devHtml();
+    body.onclick = async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const a = b.dataset.act;
+      if (a === 'devToggle') S.devHelp = !S.devHelp;
+      else if (a === 'devSave') {
+        if (!devlogStat().n) toast(t('devEmpty'), 'yellow');
+        else { const f = devlogFile(); if (!P.saveText(f.name, 'application/json', f.text)) toast(t('saveErr'), 'yellow'); else toast(t('devSaved', f.name), 'green', 8000); }
+      }
+      else if (a === 'devClear') { await devlogClear(); toast(t('devCleared'), '', 2000); }
+      refresh('dev');
     };
   }
 });
