@@ -49,6 +49,7 @@ export const ICON = {
   places: I('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><path d="m12 6.6 1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.3-2.3 1.3.5-2.5-1.8-1.7 2.5-.3Z" fill="currentColor" stroke-width="1"/>'),
   route: I('<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="6" r="2.6"/><path d="M8.6 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.4"/>', 'stroke-width="2.4"'),
   rec: I('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/>'),
+  dev: I('<rect x="8" y="7.5" width="8" height="12" rx="4"/><path d="M12 7.5V11M9.5 4.5l1.5 3M14.5 4.5l-1.5 3M8 11.5H4.5M8 15.5H5M16 11.5h3.5M16 15.5h3"/>'),   // (1.1.49) «Допомога в розробці»
   awake: I('<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M12 7.5v4l2.5 1.5"/>'),
   check: I('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   trash: I('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),

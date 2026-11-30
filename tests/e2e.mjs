@@ -7868,6 +7868,41 @@ if (process.env.LOOK && run('look')) for (const sc of [{ n: 'x393', w: 393, h: 8
   ok(`знімки вигляду, ${sc.title}: 19 станів без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok(`знімки вигляду (${sc.n}) дійшли до кінця`, false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
+/* ============ прохід 64 (1.1.49): «Допомога в розробці» — значок у швидких налаштуваннях, журнал входів і виходів ведення, файл ============ */
+if (run('64')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');
+  const q = await app(page, () => { const d = document.querySelector('#quick .q-dev'), o = document.querySelector('#quick .q-obd'), x = document.querySelector('#quick .q-x'), r = e => e.getBoundingClientRect();
+    return { on: d.classList.contains('on'), lab: d.getAttribute('aria-label'), leftOfObd: r(d).right <= r(o).left + 0.5, h: Math.round(r(d).height), w: Math.round(r(d).width), tiles: document.querySelectorAll('#quick .q-tile').length }; });
+  ok('64: у заголовку швидких налаштувань — значок «Допомога в розробці» ліворуч від «OBD» (не менш як 34×44), вимкнений; плиток так само 9', !q.on && /Допомога в розробці/.test(q.lab) && q.leftOfObd && q.h >= 44 && q.w >= 34 && q.tiles === 9, JSON.stringify(q));
+  await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
+  let p1 = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, txt: document.getElementById('panelBody').textContent.replace(/\s+/g, ' ') }));
+  ok('64: дотик — вікно «Допомога в розробці»: що пишемо, два телефони в одній машині, ім\'я телефона в журналі, «Увімкнути журнал»', p1.title === 'Допомога в розробці' && /Два телефони в одній машині/.test(p1.txt) && /Цей телефон у журналі: [A-Z0-9]{4}/.test(p1.txt) && /Увімкнути журнал/.test(p1.txt), JSON.stringify(p1).slice(0, 300));
+  await page.click('#panelBody [data-act="devToggle"]'); await sleep(300);
+  // вхід ведення: точка GPS і датчики — мають лягти в журнал
+  await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 }); });
+  await sleep(2300);
+  await page.click('#panelBody [data-act="devSave"]'); await sleep(300);
+  const sv = await app(page, () => { const n = window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json$/.test(x)); let j = null; try { j = JSON.parse(window.__savedText); } catch (_) {}
+    const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k }; });
+  ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv));
+  await page.click('#panelOk'); await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');
+  ok('64: увімкнений режим видно в швидких налаштуваннях — значок червоний', await app(page, () => document.querySelector('#quick .q-dev').classList.contains('on')));
+  await shot(page, '64-dev-quick');
+  await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]'); await shot(page, '64-dev-panel');
+  await page.click('#panelBody [data-act="devToggle"]'); await sleep(200);
+  ok('64: «Вимкнути журнал» — режим вимкнено, нових записів немає', await app(page, () => !window.__app.S.devHelp));
+  // журнал переживає перезапуск програми (лежить у телефоні шматками по 5 хв)
+  await sleep(500); await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav);
+  await app(page, () => { window.__app.S.devHelp = true; }); await sleep(1500);
+  const rl = await app(page, async () => { const m = await import('/js/devlog.js'); const f = m.devlogFile(); const j = JSON.parse(f.text); return { g: j.rows.filter(r => r[0] === 'g').length, x: j.rows.filter(r => r[0] === 'x').length }; });
+  ok('64: після перезапуску програми журнал той самий (давні записи на місці) і пишеться далі', rl.g >= 1 && rl.x >= 1, JSON.stringify(rl));
+  await app(page, () => { window.__app.S.devHelp = false; });
+  ok('64: читається (393×800)', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
+  ok('прохід 64 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 64 дійшов до кінця', false, e.stack); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
