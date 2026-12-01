@@ -974,6 +974,26 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 #spdGps.g-ok{color:#2f9e62}
 #spdGps.g-bad{color:#fff;background:var(--red);border-color:var(--red)}
 #spdGps:active{transform:scale(.93)}
+/* (1.1.53) «Де я?» — над кругом швидкості (над знаком обмеження), під ліву руку. Спокійна — місце підтверджене (без GPS);
+   блимає жовтим повільно — «перевіряю»; червоним часто — «не знаю, де ви». Блимає, доки місце не підтвердиться. */
+#bWhere{position:absolute;left:-29px;top:-106px;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;padding:0;border:1px solid var(--edge);background:rgba(var(--glass-rgb),var(--ga));color:var(--ink)}
+#bWhere[hidden]{display:none}
+#bWhere svg{width:32px;height:32px;filter:none}
+#bWhere:active{transform:scale(.93)}
+#bWhere.check{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);animation:whPulse 1.7s ease-in-out infinite}
+#bWhere.lost{background:var(--red);color:#fff;border-color:var(--red);animation:whPulse .75s ease-in-out infinite}
+@keyframes whPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.9)}}
+/* телефон набік: над кругом місця немає (там верхня плашка) — кнопка праворуч від круга, над плашкою камери */
+@media (orientation:landscape) and (max-height:520px){ #bWhere{left:calc(100% + 16px);top:-34px} }
+/* екран «Перевірка місця» */
+.wh-state{border-radius:var(--rad-m);padding:12px 14px;margin-bottom:10px;font-size:var(--fs-m);line-height:1.3;border:2px solid var(--green)}
+.wh-state b{display:block;font-size:var(--fs-xl)}
+.wh-state.wh-check{border-color:var(--amber)} .wh-state.wh-lost{border-color:var(--red)}
+.wh-key{align-items:flex-start;gap:10px} .wh-key > i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 16px/1 var(--f-ui);font-style:normal;background:var(--line);color:var(--ink-2)}
+.wh-k-ok > i{background:var(--green);color:#fff} .wh-k-half > i{background:var(--amber);color:var(--amber-ink)} .wh-k-bad > i{background:var(--red);color:#fff}
+.wh-q{font:800 var(--fs-xxl)/1.2 var(--f-ui);margin:16px 0 4px} .wh-note{margin:4px 0 8px}
+.wh-row{width:100%;text-align:left;min-height:56px} .wh-row .t{font-weight:700;font-size:var(--fs-l)}
+.wh-row.wh-hyp{border:2px solid var(--amber)} .wh-row.wh-far{opacity:.6} .wh-row.wh-sure{border:2px solid var(--red)}
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
 #tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:var(--rad-s);transition:background .2s,color .2s}
 #tabs .tc svg{width:27px;height:27px}
