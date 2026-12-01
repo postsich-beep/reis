@@ -26,9 +26,13 @@
     <div class="man-then" id="manThen" hidden><span id="manThenLbl"></span><i id="manThenIco"></i></div>
     <button class="man-snap" id="manSnap" hidden></button>
   </div>
-  <button id="strip" class="strip alone" data-level="none">
-    <span class="strip-dot"></span><span class="strip-text" id="stripText"></span><span class="strip-counts" id="stripCounts"></span>
-  </button>
+  <!-- (1.1.55) рядок під плашкою маневру: плашка подій і табличка «де їдемо» (населений пункт або номер дороги) -->
+  <div class="top-row">
+    <button id="strip" class="strip alone" data-level="none">
+      <span class="strip-dot"></span><span class="strip-text" id="stripText"></span><span class="strip-counts" id="stripCounts"></span>
+    </button>
+    <div id="here" class="here" hidden></div>
+  </div>
 </header>
 <div id="toasts"></div>
 

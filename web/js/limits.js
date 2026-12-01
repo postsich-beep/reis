@@ -38,10 +38,15 @@ let cache = { t: 0, lat: null, lon: null, town: null };
 export function limitNow() {
   const cam = S.cams !== false ? poi.nextCam : null;
   if (cam && cam.max && cam.ahead < 400 && cam.ahead > -150) return { max: cam.max, src: 'cam' };
+  const tw = townNow();
+  return tw ? { max: TOWN_MAX, src: 'town', name: tw[3] } : null;
+}
+// населений пункт, у якому зараз позначка (рядок довідника) — той самий, за яким з'являється знак «50» і табличка вгорі (here.js)
+export function townNow() {
   if (pos.lat == null) return null;
   const now = Date.now();
   if (now - cache.t > 3000 || cache.lat == null || hav(cache, pos) > 150) cache = { t: now, lat: pos.lat, lon: pos.lon, town: townAt(pos) };
-  return cache.town ? { max: TOWN_MAX, src: 'town', name: cache.town[3] } : null;
+  return cache.town;
 }
 export const overLimit = (kmh, lim) => !!lim && kmh > lim.max + FINE_OVER;
 export function init() { load(); }

@@ -580,6 +580,29 @@ function tuneLabels() {
   // Офлайн-карта: шар номерів уже в стилі (джерело — addr.js, із запасом у телефоні); ставимо його теж під назви вулиць
   else if (map.getLayer('reis-house') && firstRoad) { try { map.moveLayer('reis-house', firstRoad); } catch (_) {} }
 }
+// Номер дороги під точкою — з плиток карти, що вже в пам'яті (жодних запитів у мережу): найближча лінія з номером не далі
+// maxM метрів. OpenFreeMap тримає номери в шарі «transportation_name» (поле ref), офлайн-карта Protomaps — у «roads» (shield_text).
+// → рядок із плитки («М-06», «Т-18-17;E 40») або null, якщо поруч дороги з номером немає чи плитку ще не завантажено.
+export function roadAt(p, maxM = 35) {
+  if (!map || !p || p.lat == null) return null;
+  let ls; try { ls = map.getStyle().layers || []; } catch (_) { return null; }
+  const seen = new Set(), kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110540;
+  let best = null, bd = maxM;
+  for (const l of ls) {
+    const sl = l['source-layer']; if (sl !== 'transportation_name' && sl !== 'roads') continue;
+    const key = l.source + '|' + sl; if (seen.has(key)) continue; seen.add(key);
+    let fs = []; try { fs = map.querySourceFeatures(l.source, { sourceLayer: sl, filter: ['any', ['has', 'ref'], ['has', 'shield_text']] }); } catch (_) { continue; }
+    for (const f of fs) {
+      const gm = f.geometry, lines = !gm ? [] : gm.type === 'LineString' ? [gm.coordinates] : gm.type === 'MultiLineString' ? gm.coordinates : [];
+      for (const ln of lines) for (let i = 1; i < ln.length; i++) {
+        const ax = (ln[i - 1][0] - p.lon) * kx, ay = (ln[i - 1][1] - p.lat) * ky, dx = (ln[i][0] - p.lon) * kx - ax, dy = (ln[i][1] - p.lat) * ky - ay;
+        const L2 = dx * dx + dy * dy, k = L2 ? clamp(-(ax * dx + ay * dy) / L2, 0, 1) : 0, d = Math.hypot(ax + k * dx, ay + k * dy);
+        if (d < bd) { bd = d; best = f.properties && (f.properties.ref || f.properties.shield_text); }
+      }
+    }
+  }
+  return best ? String(best) : null;
+}
 // Контрольні повороти рейсу: видно, коли GPS немає, або коли водій увімкнув їх у Лабораторії.
 // (1.1.36, власник: «був перехрестя і не було точки; навіть коли перехрестя пройдено, точка має лишатись, щоб я міг на неї повернутись;
 // кожен поворот на маршруті») Показуємо ВСІ повороти рейсу, а не лише 12 найближчих попереду: пройдені лишаються (p: 1 — білі з обідком),

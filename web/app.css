@@ -580,6 +580,24 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .strip.mini{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;gap:0}
 .strip.mini .strip-dot,.strip.mini .strip-text{display:none}
 .strip.mini .strip-counts{font-size:var(--fs-m);gap:9px}
+/* (1.1.55) рядок під плашкою маневру: плашка подій + табличка «де їдемо». Табличка — мовою дорожніх знаків: біла з чорною
+   рамкою — населений пункт (знак 5.45), перекреслена червоним — щойно виїхали (5.46), кольорова — номер дороги (5.61.1;
+   ДСТУ 4100:2014: Е — зелене тло, М і Н — червоне, Р і Т — жовте, О і С — синє). Не кнопка: дотики йдуть на карту. */
+.top-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.top-row .strip{flex:1 1 100%}
+.top-row .strip.mini,.top-row .strip.alone.calm{flex:0 1 auto;align-self:center}
+.here{flex:0 1 auto;min-width:0;max-width:100%;box-sizing:border-box;margin-top:6px;padding:3px 9px;border:2px solid #14171c;border-radius:6px;background:#fff;color:#14171c;font:700 var(--fs-m)/1.3 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+.here[hidden]{display:none}
+.strip:not(.mini):not(.calm):not([hidden]) ~ .here{display:none}      /* розкрита подія важливіша: на ці секунди табличку ховаємо */
+.strip.mini ~ .here,.strip.alone.calm ~ .here{margin-top:0}
+.here.out{background-image:linear-gradient(to top right,transparent calc(50% - 1.5px),#d3232f calc(50% - 1.5px),#d3232f calc(50% + 1.5px),transparent calc(50% + 1.5px))}
+.here.road{font-family:var(--f-num);letter-spacing:.02em;border-color:#fff;color:#fff}
+.here.road.red{background:#c8202c} .here.road.green{background:#0a7d3c} .here.road.blue{background:#1c5db8}
+.here.road.yellow{background:#f3c200;color:#14171c;border-color:#14171c}
+.here.pop{animation:herein .45s ease-out}
+@keyframes herein{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:none}}
+body[data-theme="night"] .here:not(.road){background-color:#9aa2ab;color:#0b0d10;border-color:#0b0d10}
+body[data-theme="night"] .here.road{filter:brightness(.8)}
 .ev.dim{opacity:.7}
 .ev .meta .ev-d{font-weight:700;color:var(--ink)}
 .evm.far{opacity:.7}

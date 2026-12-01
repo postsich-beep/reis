@@ -2076,6 +2076,17 @@ export function initUI() {
   setInterval(() => { hud(); if (currentPanel() === 'trip' && g.active) refresh('trip'); }, 1000);
   bus.on('pos', hud); bus.on('pos', autoStart); bus.on('guide', hud); bus.on('poi', () => { hud(); refresh('trip'); });
   bus.on('feed', () => { stripUpdate(); refresh('feed'); if (g.active) refresh('trip'); });
+  // (1.1.55) табличка «де їдемо» під верхньою плашкою: назва населеного пункту / перекреслена назва / номер дороги (here.js)
+  bus.on('here', h => {
+    const el = $('here'), was = el.hidden;
+    el.hidden = !h.kind;
+    if (h.kind) {
+      el.className = 'here ' + h.kind + (h.cls ? ' ' + h.cls : ''); el.textContent = h.text;
+      el.setAttribute('aria-label', h.kind === 'town' ? t('hereTown', h.text) : h.kind === 'out' ? t('hereOut', h.text) : t('hereRoad', h.text));
+      if (h.kind !== 'out') { void el.offsetWidth; el.classList.add('pop'); }
+    }
+    if (was !== el.hidden) requestAnimationFrame(layoutVars);
+  });
   bus.on('chat', () => refresh('chat'));
   bus.on('micLevel', v => { const e = $('micLvl'); if (e) e.style.width = Math.round(v * 100) + '%'; });
   bus.on('vplaces', () => { refresh('places'); refresh('place'); });
