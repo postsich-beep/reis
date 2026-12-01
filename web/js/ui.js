@@ -290,7 +290,7 @@ function whereBtn() {
   if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
 }
-const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont' };
+const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont', agent: 'locBy_agent' };
 const LOC_WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', unknown: 'whyUnknown' };
 let locVoiceT = 0, locAskVoiceT = 0;
 function locEvents() {
@@ -304,7 +304,7 @@ function locEvents() {
       if (d.prev === 'lost') say(t('voiceLocOk'));
     } else if (d.st === 'check') {
       const k = 'locCheck_' + d.why;
-      if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
+      if (d.why === 'net' || d.why === 'seek' || d.why === 'agent' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
       // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран

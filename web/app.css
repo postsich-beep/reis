@@ -994,6 +994,9 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .wh-k-ok > i{background:var(--green);color:#fff} .wh-k-half > i{background:var(--amber);color:var(--amber-ink)} .wh-k-bad > i{background:var(--red);color:#fff}
 .wh-q{font:800 var(--fs-xxl)/1.2 var(--f-ui);margin:16px 0 4px} .wh-note{margin:4px 0 8px} .wh-q2{font-size:var(--fs-l);margin-top:20px}
 .wh-row{width:100%;text-align:left;min-height:56px} .wh-row .t{font-weight:700;font-size:var(--fs-l)}
+.wh-ag-title{display:flex;align-items:center;justify-content:space-between;gap:10px} .wh-ag-title .btn.sm{flex:none}
+.wh-ag-head{font:700 var(--fs-l)/1.3 var(--f-ui);margin:4px 0 8px} .wh-ag-head.ok{color:var(--green)} .wh-ag-odd{margin:0 0 8px;color:var(--amber)}
+.wh-row.wh-ag{margin-bottom:6px;border:1px solid var(--line)} .wh-row.wh-ag-here{border:2px solid var(--green)}
 .wh-row.wh-hyp{border:2px solid var(--amber)} .wh-row.wh-far{opacity:.6} .wh-row.wh-sure{border:2px solid var(--red)}
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
 #tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:var(--rad-s);transition:background .2s,color .2s}

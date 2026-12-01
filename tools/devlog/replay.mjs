@@ -26,6 +26,7 @@ globalThis.document = { addEventListener() {}, hidden: false };
 const rows = J.rows.slice().sort((a, b) => a[1] - b[1]);
 let NOW = rows.length ? rows[0][1] : Date.now(); Date.now = () => NOW; globalThis.performance = { now: () => NOW };
 const core = await import('../../web/js/core.js'), nav = await import('../../web/js/nav.js'), locate = await import('../../web/js/locate.js');
+const agent = await import('../../web/js/agent.js'); agent.agInit();                                   // (1.1.54) «Штурман» — на тих самих подіях
 locate.locInit({ noTimer: true });                                     // (1.1.53) протокол «Де я?» — крок щосекунди разом із веденням
 const { RouteIndex, bus, S } = core, M = J.meta || {};
 if (M.truck) S.truck = M.truck; if (M.drAlgo) S.drAlgo = M.drAlgo; if (M.accUse) S.accUse = M.accUse; if (M.gyroCal) S.gyroCal = M.gyroCal;
@@ -39,14 +40,16 @@ bus.on('cpAsk', e => NOW >= from && NOW <= to && console.log(hm(NOW), '«БУВ?
 const logged = new Map(); for (const r of rows) if (r[0] === 'p') logged.set(Math.round(r[1] / 1000), r[2]);
 let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [], firstI = true;
 const noDr = args.includes('--no-drstate');
-for (const ev of ['drStart', 'posUnconf', 'netReloc', 'netOff', 'drResume', 'locState', 'locHyp', 'locAsk', 'locClaim', 'hand', 'feltTurn']) bus.on(ev, e => NOW >= from && NOW <= to && (ev !== 'feltTurn' || args.includes('--felt')) && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 200)));
+for (const ev of ['drStart', 'posUnconf', 'netReloc', 'netOff', 'drResume', 'locState', 'locHyp', 'locAsk', 'locClaim', 'agFound', 'agDrill', 'hand', 'feltTurn']) bus.on(ev, e => NOW >= from && NOW <= to && (ev !== 'feltTurn' || args.includes('--felt')) && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 200)));
 const act = a => { if (!a) return; if (a.k === 'claim') locate.declare(a.by || 'operator'); else if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
 function tick() {
   nav.benchTick(); locate.locTick(NOW);
   const P = nav.pos, st = nav.debugState().pf, g = st && st.gate, sec = Math.round(NOW / 1000), L = logged.get(sec);
   if (L && L.rd != null && P.rd != null && P.mode === 'dr') diff.push({ t: NOW, d: P.rd - L.rd });
-  if (NOW >= from && NOW <= to && (sec % every === 0)) console.log(hm(NOW), P.mode.padEnd(4), 'rd', P.rd == null ? '—' : Math.round(P.rd), 'тел.', L && L.rd != null ? Math.round(L.rd) : '—', g ? `| поворот ${g.ang ?? ''}° ${g.state ?? ''} ${g.prog ?? ''}°${g.ask ? ' «був?»' : ''}` : '');
+  if (NOW >= from && NOW <= to && (sec % every === 0)) console.log(hm(NOW), P.mode.padEnd(4), 'rd', P.rd == null ? '—' : Math.round(P.rd), 'тел.', L && L.rd != null ? Math.round(L.rd) : '—', g ? `| поворот ${g.ang ?? ''}° ${g.state ?? ''} ${g.prog ?? ''}°${g.ask ? ' «був?»' : ''}` : '', agLine());
 }
+// (1.1.54) що думає «Штурман»: стан і версії (км, ±м, %)
+function agLine() { const v = agent.view(); return v.st === 'off' || v.st === 'idle' ? '' : v.st === 'gps' ? '| Штурман: GPS' + (v.drilling ? ', тренується' : '') : `| Штурман ${v.st === 'found' ? 'ЗНАЙШОВ' : v.st === 'near' ? 'майже' : 'шукає'}: ` + v.peaks.slice(0, 3).map(p => `${(p.d / 1000).toFixed(1)} км ±${p.sig} ${Math.round(p.mass * 100)}%`).join(', ') + (v.odd ? ' (не на рейсі?)' : '') + (v.drilling ? ' +трен.' : ''); }
 if (J.sum) console.log('Зведення телефона:', JSON.stringify(J.sum).slice(0, 600));
 for (const r of rows) {
   if (r[1] - nextTick > 120000) nextTick = r[1] - 1000;               // перерва в журналі — пропускаємо

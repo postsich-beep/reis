@@ -54,6 +54,9 @@ function tracker() {
   return trk;
 }
 export const drTracker = () => (trk && trk.on && pos.mode === 'dr') ? trk : null;
+// (1.1.54) «Штурману» (agent.js): рейс, яким зараз веде ведення, і стеля швидкості фури
+export const navRoute = () => route;
+export const vmaxNow = () => VMAX();
 // звідки контрольні точки рейсу (для карти й підказок): є навіть до втрати GPS
 export function routeCps() { const t = tracker(); return t ? t.cps : []; }
 /* ---------- фільтр «місце і швидкість уздовж маршруту» (без GPS) ----------
@@ -792,6 +795,7 @@ function judge(f) {
     if ((f.prov === 'network' || (f.prov === 'fused' && (f.acc || 0) >= 150)) && inUkraine(f)) {
       const fresh = !net || net.t !== f.t || net.lat !== f.lat;
       net = { lat: f.lat, lon: f.lon, acc: f.acc || 2000, rt: now, t: f.t }; netSpeed(net);
+      if (fresh) bus.emit('netFix', { lat: net.lat, lon: net.lon, acc: net.acc });        // (1.1.54) «Штурману»: кожна нова точка вишок і Wi-Fi
       if (fresh && !netOffCheck(now)) netCorrect();
     }
     return approx(f);
@@ -1087,6 +1091,14 @@ function accUse() {
 }
 /** Стан для екрана «GPS» і журналу: скільки рушань звірено з GPS, чи сходиться, чи береться в розрахунок. */
 export const accelState = () => acc ? { ...acc.stats(), use: !!accUse(), mode: S.accUse || 'auto', v: accOut ? +accOut.v.toFixed(1) : null, sig: accOut ? +accOut.sig.toFixed(1) : null, age: accOut ? Math.round(accOut.age) : null, fresh: Date.now() - accT < 2500 } : null;
+// (1.1.54) «Штурману» — щосекунди: на скільки повернула фура (той самий курс, яким користується ведення: гіроскоп телефона
+// з калібруванням або курс модуля), чи їдемо, чи телефон у руках, рівень вібрації
+let ysPrev = null, ysT = 0;
+function yawStepEmit(s) {
+  const now = Date.now(), dt = ysT ? (now - ysT) / 1000 : 1, y = yawNow; ysT = now;
+  const dy = y != null && ysPrev != null && dt > 0.3 && dt < 3 && !calBusy() ? y - ysPrev : null; ysPrev = y;
+  bus.emit('yawStep', { dy, dt: clamp(dt, 0.2, 3), moving, hand: handOn, v: s.var == null ? null : s.var });
+}
 function onSens(s) {
   if (s.hdg != null) compass = s.hdg;
   handNat(s, Date.now());
@@ -1098,7 +1110,7 @@ function onSens(s) {
       else onYaw(yy);
     }
   }
-  if (s.var == null) { accStep(s, false); return; }
+  if (s.var == null) { accStep(s, false); yawStepEmit(s); return; }
   lastVar = s.var;
   // Самокалібрування: запам'ятовуємо рівень вібрації на стоянці й у русі, поки GPS живий.
   if (pos.mode === 'gps' && Date.now() - lastFixT < 2500) {
@@ -1110,6 +1122,7 @@ function onSens(s) {
   if (bm != null) { moving = bm; stillT = bm ? 0 : 6; }   // (п. 39) «їдемо / стоїмо» — з шини фури, а не з вібрації телефона
   else if (s.var > thr) { moving = true; stillT = 0; } else if (++stillT >= 6) moving = false;
   accStep(s, s.var <= thr);
+  yawStepEmit(s);
   // (до 1.1.12 сильну тряску вважали «телефон у руках» і на хвилину глушили гіроскоп — але фуру на бруківці трясе так само.
   //  Тепер «у руках» визначаємо за нахилом телефона — див. sensors.js.)
 }
