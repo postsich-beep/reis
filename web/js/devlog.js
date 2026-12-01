@@ -68,7 +68,7 @@ function tick() {
   }]);
 }
 const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc',
-  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
+  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHeard', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,

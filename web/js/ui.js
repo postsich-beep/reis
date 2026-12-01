@@ -2102,8 +2102,10 @@ export function initUI() {
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
   bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse');
     // (1.1.54) програма оголосила подію, що стоїть згори, — показати її в плашці ще раз
-    { const st = strip(); if (x && x.id && st.top && st.top.id === x.id) { stripShow(x.id, STRIP_MS[st.top.level] || 10000); stripUpdate(); } }
-    if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
+    const st = strip(), same = !!(S.lookahead && x && x.id && st.top && st.top.id === x.id);
+    if (same) { stripShow(x.id, STRIP_MS[st.top.level] || 10000); stripUpdate(); }
+    // (1.1.55, розбір інтерфейсу) те саме повідомлення двічі не показуємо: воно вже розкрите в плашці згори — спливного напису не треба
+    if (S.popups && !(same && !$('strip').hidden)) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним

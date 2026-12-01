@@ -70,7 +70,10 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 .strip-counts{flex:none;display:flex;gap:6px;font:700 var(--fs-base)/1 var(--f-num)}
 .strip-counts i{font-style:normal;display:inline-flex;align-items:center;gap:3px}
 .strip-counts i::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
-.strip[data-level="none"] .c-red{color:var(--red)} .strip[data-level="none"] .c-yellow{color:#c99700} .strip[data-level="none"] .c-green{color:var(--green)}
+.strip[data-level="none"] .strip-counts i{color:var(--ink)}
+.strip[data-level="none"] .c-red::before{background:#c5252b} .strip[data-level="none"] .c-yellow::before{background:#8a6500} .strip[data-level="none"] .c-green::before{background:#1f7a49}
+body[data-theme="night"] .strip[data-level="none"] .c-red::before{background:var(--red)} body[data-theme="night"] .strip[data-level="none"] .c-yellow::before{background:#e0a800} body[data-theme="night"] .strip[data-level="none"] .c-green::before{background:var(--green)}
+.strip:not([data-level="none"]) .strip-counts{display:none}      /* (1.1.55) у кольоровій плашці крапки одного кольору нічого не кажуть */
 .strip[data-level="red"]{background:var(--red);color:#fff;font-weight:600}
 .strip[data-level="yellow"]{background:var(--yellow);color:#231a00;font-weight:600}
 .strip[data-level="green"]{background:var(--green);color:#fff;font-weight:600}
@@ -81,6 +84,9 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 
 /* ---- права рейка ---- */
 #rail{position:absolute;right:10px;top:calc(var(--st) + var(--th,140px) + 18px);display:flex;flex-direction:column;gap:9px;z-index:4}
+/* (1.1.55, розбір інтерфейсу) плашка подій розкривається й згортається, а кнопки праворуч стоять: місце рахуємо під найвищий звичайний
+   верхній блок (маневр 62 + подія у два рядки 53); вищий блок — посуває, як і раніше. Лише на високих екранах: на низьких стовпчику тісно. */
+@media (orientation:portrait) and (min-height:700px){ #rail{top:calc(var(--st) + max(var(--th,140px), 115px) + 18px)} }
 .rb{width:50px;height:50px;border-radius:50%;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);display:grid;place-items:center;font:700 var(--fs-m)/1 var(--f-num)}
 .rb svg{width:26px;height:26px}
 .rb.on{background:var(--ink);color:var(--panel)}
@@ -99,6 +105,7 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 #speed{position:absolute;left:34px;bottom:calc(var(--bl,var(--bh,150px)) + 24px);width:110px;height:110px;border-radius:50%;border:6px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:4;cursor:pointer}
 #speed b{font:800 48px/.9 var(--f-num);font-variant-numeric:tabular-nums}
 #speed span{font-size:var(--fs-xs);color:var(--ink-2)}
+#speed.est span{transform:translateX(9px)}      /* (1.1.55) «за планом», «без GPS»: перша літера не під кружком GPS */
 /* червоний — перевищення понад 20 км/год (штраф за КУпАП ст. 122); без GPS — червоно-помаранчевий (1.1.4) */
 #speed.over{border-color:var(--red);border-width:7px;box-shadow:0 0 0 3px rgba(229,72,77,.25),var(--shadow)} #speed.over b{color:var(--red)}
 #speed.est{border-style:dashed;border-color:var(--amber)}
@@ -324,7 +331,7 @@ body[data-theme="night"]{
 .rb.on{background:var(--ink);border-color:transparent}
 .rb.rec.on{background:var(--red)}
 #bCenter.need{background:var(--amber)}
-#speed{background:rgba(var(--glass-rgb),var(--ga));box-shadow:none}
+#speed{background:rgba(var(--glass-rgb),max(var(--ga),.72));box-shadow:none}      /* (1.1.55) під цифрою швидкості карта не просвічує */
 #cam{background:rgba(var(--glass-rgb),var(--ga));box-shadow:none;border:1px solid var(--edge)}
 .tb-fill{fill:rgba(var(--glass-rgb),var(--ga))} .tb-edge{stroke:var(--edge);stroke-width:1}
 #tabs button.act{background:rgba(var(--glass2-rgb),calc(var(--ga) + .15))}
@@ -577,26 +584,29 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 #top.nostrip .man{border-radius:var(--rad-m)}
 .strip.alone.calm{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
 /* (1.1.54) згорнута плашка подій: лише лічильники за кольорами; дотик — розкрити */
-.strip.mini{width:auto;max-width:100%;align-self:flex-start;min-height:40px;padding:6px 14px;gap:0}
+.strip.mini{width:auto;max-width:100%;align-self:flex-start;min-height:48px;min-width:56px;justify-content:center;padding:6px 14px;gap:0}
 .strip.mini .strip-dot,.strip.mini .strip-text{display:none}
-.strip.mini .strip-counts{font-size:var(--fs-m);gap:9px}
+.strip.mini .strip-counts{font-size:var(--fs-l);gap:10px} .strip.mini .strip-counts i::before{width:11px;height:11px}
 /* (1.1.55) рядок під плашкою маневру: плашка подій + табличка «де їдемо». Табличка — мовою дорожніх знаків: біла з чорною
    рамкою — населений пункт (знак 5.45), перекреслена червоним — щойно виїхали (5.46), кольорова — номер дороги (5.61.1;
    ДСТУ 4100:2014: Е — зелене тло, М і Н — червоне, Р і Т — жовте, О і С — синє). Не кнопка: дотики йдуть на карту. */
-.top-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
-.top-row .strip{flex:1 1 100%}
-.top-row .strip.mini,.top-row .strip.alone.calm{flex:0 1 auto;align-self:center}
-.here{flex:0 1 auto;min-width:0;max-width:100%;box-sizing:border-box;margin-top:6px;padding:3px 9px;border:2px solid #14171c;border-radius:6px;background:#fff;color:#14171c;font:700 var(--fs-m)/1.3 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+.top-row{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0}
+.top-row .strip{flex:1 1 100%;min-width:0}
+.top-row .strip.mini{flex:0 0 auto;align-self:center}
+.top-row .strip.alone.calm{flex:0 1 auto;align-self:center}
+.top-row .strip.alone.calm .strip-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.here{flex:0 0 auto;min-width:0;max-width:62%;box-sizing:border-box;height:36px;margin-top:6px;padding:0 10px;border:2px solid #14171c;border-radius:6px;background:#fff;color:#14171c;font:700 var(--fs-xl)/32px var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .here[hidden]{display:none}
 .strip:not(.mini):not(.calm):not([hidden]) ~ .here{display:none}      /* розкрита подія важливіша: на ці секунди табличку ховаємо */
 .strip.mini ~ .here,.strip.alone.calm ~ .here{margin-top:0}
-.here.out{background-image:linear-gradient(to top right,transparent calc(50% - 1.5px),#d3232f calc(50% - 1.5px),#d3232f calc(50% + 1.5px),transparent calc(50% + 1.5px))}
-.here.road{font-family:var(--f-num);letter-spacing:.02em;border-color:#fff;color:#fff}
+.here.out{background-image:linear-gradient(to top right,transparent calc(50% - 2px),#d3232f calc(50% - 2px),#d3232f calc(50% + 2px),transparent calc(50% + 2px))}
+.here.road{font-family:var(--f-num);font-size:21px;letter-spacing:.02em;border-color:#fff;color:#fff}
 .here.road.red{background:#c8202c} .here.road.green{background:#0a7d3c} .here.road.blue{background:#1c5db8}
 .here.road.yellow{background:#f3c200;color:#14171c;border-color:#14171c}
 .here.pop{animation:herein .45s ease-out}
 @keyframes herein{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:none}}
 body[data-theme="night"] .here:not(.road){background-color:#9aa2ab;color:#0b0d10;border-color:#0b0d10}
+body[data-theme="night"] .here.out{background-image:linear-gradient(to top right,transparent calc(50% - 2px),#8f1a22 calc(50% - 2px),#8f1a22 calc(50% + 2px),transparent calc(50% + 2px))}
 body[data-theme="night"] .here.road{filter:brightness(.8)}
 .ev.dim{opacity:.7}
 .ev .meta .ev-d{font-weight:700;color:var(--ink)}
@@ -614,7 +624,7 @@ body[data-theme="night"] .here.road{filter:brightness(.8)}
 @keyframes qdown{from{transform:translateY(-14px);opacity:0}to{transform:none;opacity:1}}
 .q-head{display:flex;align-items:center;gap:6px;min-height:48px}
 .q-head b{flex:1;min-width:0;font:600 var(--fs-l) var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
-.q-x{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
+.q-x{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .q-x svg{width:24px;height:24px}
 .q-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .q-tile{min-height:80px;padding:8px 4px 6px;border-radius:var(--rad-m);background:rgba(var(--glass2-rgb),.72);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;min-width:0}
@@ -764,7 +774,7 @@ body[data-theme="night"] .vp-lv{color:#9fb6d0}
 .rp-btns .btn.pri{flex:1.6;gap:6px}
 .rp-btns .btn svg{width:20px;height:20px}
 .rp-btns .rp-x{flex:0 0 50px;padding:0}
-body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail){visibility:hidden}
+body:has(#routePick:not([hidden])) :is(#speed,#cam,#zoom,#spdPop,#rail,.here){visibility:hidden}
 @media (orientation:landscape) and (max-height:520px){
   #routePick{left:auto;width:calc(46% - 16px)}
 }
@@ -995,6 +1005,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 #spdGps svg{width:26px;height:26px;filter:none}
 #spdGps.g-ok{color:#2f9e62}
 #spdGps.g-bad{color:#fff;background:var(--red);border-color:var(--red)}
+body[data-theme="night"] #spdGps.g-bad{background:var(--panel);color:#ff7b80;border-color:#c5353b}      /* (1.1.55) */
 #spdGps:active{transform:scale(.93)}
 /* (1.1.53) «Де я?» — над кругом швидкості (над знаком обмеження), під ліву руку. Спокійна — місце підтверджене (без GPS);
    блимає жовтим повільно — «перевіряю»; червоним часто — «не знаю, де ви». Блимає, доки місце не підтвердиться. */
@@ -1020,6 +1031,12 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .wh-ag-head{font:700 var(--fs-l)/1.3 var(--f-ui);margin:4px 0 8px} .wh-ag-head.ok{color:var(--green)} .wh-ag-odd{margin:0 0 8px;color:var(--amber)}
 .wh-row.wh-ag{margin-bottom:6px;border:1px solid var(--line)} .wh-row.wh-ag-here{border:2px solid var(--green)}
 .wh-row.wh-hyp{border:2px solid var(--amber)} .wh-row.wh-far{opacity:.6} .wh-row.wh-sure{border:2px solid var(--red)}
+/* (1.1.55) «Орієнтир»: рядок людини в джерелах — кнопка; список того, що за вікном; «сказати, що бачите» */
+button.wh-key{width:100%;text-align:left;font:inherit;color:inherit;border:2px solid var(--amber);border-radius:var(--rad-m);min-height:60px;align-items:center}
+.wh-go{flex:none;font:700 26px/1 var(--f-ui);color:var(--ink-2);padding:0 2px 3px 6px}
+.wh-row.wh-lm{min-height:60px;align-items:center;gap:12px} .wh-dot{flex:none;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--line)}
+.wh-row.wh-say{min-height:64px;align-items:center;gap:12px;border:2px solid var(--amber);margin-bottom:8px} .wh-mic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--amber);color:var(--amber-ink)} .wh-mic svg{width:22px;height:22px}
+.wh-row.wh-say.on .wh-mic{background:var(--red);color:#fff;animation:pulse 1s ease-in-out infinite} .wh-lm-heard{font-size:var(--fs-m)}
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
 #tabs .tc{display:grid;place-items:center;width:34px;height:30px;border-radius:var(--rad-s);transition:background .2s,color .2s}
 #tabs .tc svg{width:27px;height:27px}
@@ -1244,7 +1261,7 @@ body[data-theme="night"].mapsat .maplibregl-canvas{filter:brightness(.8) saturat
 #repSheet .rep-grid button[data-rep]:not(.q-x){flex-direction:column;justify-content:center;gap:3px;min-height:66px;padding:5px 3px;border-radius:var(--rad-m);background:rgba(var(--glass-rgb),.82);color:var(--ink);font:700 var(--fs-xs)/1.12 var(--f-ui);text-shadow:none}
 #repSheet .rep-grid button[data-rep] span:last-child{max-width:100%}
 #repSheet .rep-ic{width:38px;height:38px;background:none} #repSheet .rep-ic svg{width:34px;height:34px}
-#repSheet .q-x{position:absolute;right:0;top:-50px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(var(--glass-rgb),.82);border:1px solid var(--edge);color:var(--ink)}
+#repSheet .q-x{position:absolute;right:0;top:-56px;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(var(--glass-rgb),.82);border:1px solid var(--edge);color:var(--ink)}
 #repSheet .q-x svg{width:22px;height:22px}
 /* позначки попереду — один низький рядок: «Попереду» і кружечки-плитки «значок + відстань» (гортається вбік, якщо їх більше, ніж влазить) */
 #repSheet .rep-near{display:flex;align-items:stretch;gap:6px;margin:0 0 6px;padding:0;background:none}
@@ -1570,6 +1587,8 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
   body.turn-on #cam{left:max(7px,calc(var(--ex,32px) - 25px));bottom:calc(var(--bl,var(--bh,150px)) + 170px)}
   /* (1.1.53) …а коли над кругом ще й кнопка «Де я?» — камера стає над нею */
   body.turn-on.wh-on #cam{bottom:calc(var(--bl,var(--bh,150px)) + 244px)}
+  /* (1.1.55) на дуже низькому екрані (до 600 px) так високо камера впирається у верхню плашку: стає праворуч від «Де я?» */
+  @media (max-height:600px){ body.turn-on.wh-on #cam{left:73px;bottom:calc(var(--bl,var(--bh,150px)) + 169px)} }
   /* круги ліворуч — дзеркально до правого стовпчика: значки знака й GPS так само далеко від лівого краю, як кнопки від правого */
   #speed{left:calc(max(7px,calc(var(--ex,32px) - 25px)) + 23px);bottom:calc(var(--bl,var(--bh,150px)) + 14px)}
   #cam{left:calc(max(7px,calc(var(--ex,32px) - 25px)) + 143px);bottom:calc(var(--bl,var(--bh,150px)) + 43px)}
@@ -1685,6 +1704,8 @@ body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
 #bSnd{margin-top:9px;padding:0;width:50px;height:50px;border-radius:50%;display:grid;place-items:center}
 #bSnd svg{width:28px;height:28px}
 #bSnd.off{color:var(--amber-ink);background:var(--amber);border-color:var(--amber)}      /* (власник: червона дуже відволікає) — помаранчева */
+/* (1.1.55, власник: «уночі — сірий, але перекреслений, щоб не брав на себе увагу») стан видно з малюнка: динамік, перекреслений навскіс */
+body[data-theme="night"] #bSnd.off{color:var(--ink-2);background:rgba(var(--glass-rgb),var(--ga));border-color:var(--edge)}
 #bSnd:active{transform:scale(.94)}
 @media (orientation:landscape) and (max-height:520px){ #bSnd{margin-top:0;margin-right:9px} }
 @media (max-width:1009px) and (orientation:portrait), (max-width:1009px) and (min-height:521px){ #bSnd{margin-top:10px} }
@@ -1808,7 +1829,8 @@ body.sr-map :is(#rail,#zoom,#speed,#cam,#spdPop,#attr,#tilt,#top,#nudge){visibil
 .sr-item.sr-city .sr-ico{background:var(--amber);color:var(--amber-ink)}
 /* (1.1.40) пошук «від людини»: мікрофон у рядку й на плашці, підказки, «Мабуть, сюди», картка «Зберегти як…» і «Поділитись» */
 .sr-bar.has-mic{padding-right:5px}
-.sr-bar .sb-mic{flex:none;display:grid;place-items:center;width:40px;height:40px;margin-left:4px;border-radius:50%;background:rgba(127,127,127,.2);font-style:normal}
+.sr-bar .sb-mic{flex:none;position:relative;display:grid;place-items:center;width:40px;height:40px;margin-left:4px;border-radius:50%;background:rgba(127,127,127,.2);font-style:normal}
+.sr-bar .sb-mic::after{content:"";position:absolute;inset:-5px}      /* (1.1.55) палець: ціль 50 px, кружок лишається 40 */
 .sr-bar .sb-mic svg{width:22px;height:22px}
 .sr-mic,.sr-kb{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .sr-mic svg,.sr-kb svg{width:24px;height:24px}
