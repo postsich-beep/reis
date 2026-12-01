@@ -48,7 +48,7 @@ export const SH = {
   proof: 2, blk: 15, blkBits: 2, blkCalm: 2, blkLong: 4,  // …і доказів не менше двох. Доказ — відрізок дороги, що «сказав» ≥ 2 біт за 15 с; новий —
                                                        // після 30 с рівної дороги; довга дуга (≥ 4 блоки поспіль) — два докази; згодна точка вишок — теж доказ
   oddHold: 90,                                         // після «повороту, якого на рейсі немає» 90 с руху нічого не стверджуємо
-  jump: 2500, back: 3000,                              // стрибок версії понад 2,5 км — нова версія; після «знайшов» коридор — 3 км назад і вперед «скільки доїде»
+  jump: 2500, back: 3000, reanchor: 60,                              // стрибок версії понад 2,5 км — нова версія; після «знайшов» коридор — 3 км назад і вперед «скільки доїде»
   conc: 0.6, odd: 12, oddN: 6,                                    // поворот від 12° за вікно, якого не пояснює жодна версія, 6 с поспіль — «не на рейсі?»
 };
 
@@ -134,9 +134,9 @@ export class Belief {
   /** Місце відоме (GPS, збережене): дзвін довкола d. */
   seed(d, sig = 50) {
     const { K, PI, cell, n } = this.g, s = Math.max(sig, cell), c0 = this.cellOf(d - 4 * s), c1 = this.cellOf(d + 4 * s);
-    this.cLo = 0; this.cHi = n - 1; this.cHiM = this.g.total; this.lo = c0; this.hi = c1;
+    this.cLo = this.cellOf(d - 4 * s - SH.back); this.cHiM = Math.min(this.g.total, d + 4 * s + SH.back); this.cHi = Math.max(c1, Math.min(n - 1, this.cellOf(this.cHiM))); this.lo = c0; this.hi = c1;
     for (let k = 0; k < K; k++) { const b = this.b[k]; b.fill(0); for (let i = c0; i <= c1; i++) { const z = (i * cell - d) / s; b[i] = PI[k][i] * Math.exp(-0.5 * z * z); } }
-    this.norm(); this.held = SH.hold; this.info = 9; this.odd = 0; this.oddT = 0; this.proof = 9; this.sum = null; this.blind = false; this.fixes = 0; this.lastTop = d; this.anchored = false;
+    this.norm(); this.held = SH.hold; this.info = 9; this.odd = 0; this.oddT = 0; this.proof = 9; this.sum = null; this.blind = false; this.fixes = 0; this.lastTop = d; this.anchored = true; this.anchorAt = this.mov;
   }
   norm() {
     const { K } = this.g; let s = 0;
@@ -250,7 +250,8 @@ export class Belief {
     if (s0.one) { this.held += dt; this.sum = null; } else { if (this.held > 0) this.sum = null; this.held = 0; }
     // «знайшов» — далі фура звідси нікуди не дінеться: коридор — від цього місця вперед, скільки встигне доїхати (grow)
     const s1 = this.summary();
-    if (s1.found && !this.anchored) { this.anchored = true; this.bound(Math.max(0, s1.d - 3 * s1.sig - SH.back), Math.min(this.g.total, s1.d + 3 * s1.sig + SH.back)); this.cHiM = this.cHi * cell; }
+    // (і щохвилини підтягуємо коридор до версії: рахувати доводиться кілька кілометрів, а не весь рейс)
+    if (s1.found && (!this.anchored || this.mov - this.anchorAt >= SH.reanchor)) { this.anchored = true; this.anchorAt = this.mov; this.bound(Math.max(0, s1.d - 3 * s1.sig - SH.back), Math.min(this.g.total, s1.d + 3 * s1.sig + SH.back)); this.cHiM = this.cHi * cell; }
     else if (!s1.found && this.anchored && s1.top < 0.5) this.anchored = false;
   }
   /** Точка вишок чи Wi-Fi (або GPS — тоді acc малий): версії далеко від неї слабшають. Повертає, чи лежить точка біля рейсу взагалі. */

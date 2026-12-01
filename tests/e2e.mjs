@@ -8347,6 +8347,7 @@ if (run('68')) try {
   ok('68: без GPS — картка «Штурман» на екрані «Перевірка місця»: «Знайшов: … від початку», версія з вагою й позначкою «тут стоїть позначка», атестат («тренувань 1, знайшов 1»), «радник», кнопка «Вимкнути»',
     pv.st === 'found' && Math.abs(pv.d - pv.rd) < 600 && /Штурман/.test(pv.txt) && /Знайшов: /.test(pv.txt) && pv.rows.length >= 1 && / %/.test(pv.rows[0]) && pv.here === 1 && /тут стоїть позначка/.test(pv.txt) && /Атестат: тренувань 1, знайшов 1, помилився 0/.test(pv.txt) && /Зараз він радник/.test(pv.txt) && pv.btn === 'Вимкнути', JSON.stringify(pv).slice(0, 700));
   ok('68: серед джерел — рядок «Штурман: знайшов те саме місце» (вага радника — 0,4: сам місця не підтверджує)', /Штурман.*знайшов те саме місце/.test(pv.key), pv.key);
+  await shot(page, '68-shturman-ok'); await app(page, () => { const b = document.querySelector('#panelBody .wh-ag-title'); if (b) b.scrollIntoView({ block: 'start' }); }); await sleep(300); await shot(page, '68-shturman-card');
   await app(page, async () => { const m = await import('./js/ui_base.js'); m.closePanel(); }); await sleep(300);
   // г) радник не діє: місце втрачено, Штурман своє місце знає — але позначку сам не ставить
   const st = () => app(page, async () => { const L = (await import('/js/locate.js')).loc, P = window.__app.nav.pos; return { loc: L.st, why: L.why, rd: P.rd == null ? null : Math.round(P.rd), unconf: !!P.unconf, acc: P.acc }; });

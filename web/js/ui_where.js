@@ -62,9 +62,9 @@ function towns(ev) {
   if (!showAll && list.length > 8) { const ref = ev.rd != null && !ev.unconf ? ev.rd : cor ? cor.d : 0; list = list.slice().sort((a, b) => Math.abs(a.d - ref) - Math.abs(b.d - ref)).slice(0, 8).sort((a, b) => a.d - b.d); }
   return { list, more: all.length > list.length, inC };
 }
-// «біля <міста>» — найближче місто рейсу в межах 6 км; інакше — кілометр від початку
+// «біля <міста>» — найближче місто рейсу в межах 4 км; інакше — кілометр від початку
 function whereName(d) {
-  let best = null; for (const x of ((g.trip && g.trip.towns) || [])) if (x.name && Math.abs(x.d - d) < 6000 && (!best || Math.abs(x.d - d) < Math.abs(best.d - d))) best = x;
+  let best = null; for (const x of ((g.trip && g.trip.towns) || [])) if (x.name && Math.abs(x.d - d) < 4000 && (!best || Math.abs(x.d - d) < Math.abs(best.d - d))) best = x;
   return best ? t('whNear', best.name) : t('whKm', fmtDist(d));
 }
 // що розрізнить версії: найближчий контрольний поворот попереду кожної

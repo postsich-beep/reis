@@ -133,7 +133,7 @@ function onYaw(e) {
   } else {
     if (ag.gps) { ag.gps = false; place(); }                            // GPS щойно зник — від його останнього місця
     const B = ag.B;
-    if (ag.moving && B.cHi < ag.geo.n - 1) B.grow(ag.geo.vmax * e.dt);
+    if (ag.moving && B.cHi < ag.geo.n - 1) B.grow(1.25 * ag.geo.vmax * e.dt);
     B.step(dy, e.dt, ag.moving, !e.hand && dy != null);
     ag.sum = B.summary();
     if (ag.sum.found && !ag.wasFound) { ag.foundAt = { t: now, d: ag.sum.d, sig: ag.sum.sig }; bus.emit('agFound', { d: ag.sum.d, sig: ag.sum.sig, mass: Math.round(ag.sum.top * 100), proof: ag.sum.proof, trust: trust() }); }
