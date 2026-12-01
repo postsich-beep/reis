@@ -3,7 +3,7 @@
 // відлік від точної точки — кожен рядок із позначкою ✓ / ✗ / —. Нижче — питання «Де ви зараз?»: здогадка програми, міста вздовж рейсу
 // (лише ті, до яких фура могла доїхати), «Показати на карті», «Позначка стоїть правильно», «Не знаю».
 // Відповідь людини — один ключ із двох, не істина: позначка стає туди, а кнопка ліворуч блимає, доки не з'явиться другий ключ.
-import { bus, fmtDist } from './core.js';
+import { bus, fmtDist, sleep } from './core.js';
 import { pos, placeAtD, locEvidence, navRoute } from './nav.js';
 import { loc, keysNow, declare, answer } from './locate.js';
 import { view as agView, agHint, agReset } from './agent.js';
@@ -14,6 +14,7 @@ import { $, ICON, toast, definePanel, openPanel, closePanel, refresh, currentPan
 import * as P from './platform.js';
 import { TYPES } from './stopsdb.js';
 import { buildLandmarks, landmarkList, matchLandmark } from './landmarks.js';
+import { chat } from './chat.js';
 import { t } from './i18n.js';
 
 const mins = s => s == null ? '' : s < 90 ? t('whSec', Math.max(1, Math.round(s))) : s < 5400 ? t('whMin', Math.round(s / 60)) : t('whHour', Math.round(s / 360) / 10);
@@ -57,18 +58,18 @@ const MARK = { ok: '✓', half: '✓', bad: '✗', no: '—' };
 const WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', human: 'whyHuman', seek: 'whySeek', unknown: 'whyUnknown', off: 'whyOff', agent: 'whyAgent' };
 let showAll = false, sure = null, asking = false;
 // (1.1.55) «Орієнтир»: список того, що водій бачить за вікном (landmarks.js), і «сказати, що бачите»
-const lm = { open: false, more: false, rows: [], heard: null, mic: false, err: '' };
+const lm = { open: false, more: 0, rows: [], heard: null, mic: false, err: '' };
 const LM_TY = { f: 'lmTyFuel', e: 'lmTyFood', m: 'lmTyMotel', s: 'lmTySvc', p: 'lmTyPark', c: 'lmTyCam', vp: 'lmTyVp', town: 'lmTyTown', turn: '' };
 const LM_COLOR = { vp: '#7c3aed', town: '#f2f3f5', turn: '#c8202c' };      // населений пункт — білий, як знак; з'їзд — червоний, як номер траси
-function lmCtx(ev, extra = {}) { return { rd: ev.mode === 'dr' || ev.mode === 'gps' ? ev.rd : null, unconf: !!ev.unconf, cor: ev.cor || null, net: ev.net || null, ...extra }; }
+function lmCtx(ev, extra = {}) { return { rd: ev.mode === 'dr' || ev.mode === 'gps' ? ev.rd : null, unconf: !!ev.unconf, cor: ev.cor || null, net: ev.net || null, ...extra }; }      // landmarkList сам зважить «не вірити позначці»
 function lmAll() { const idx = navRoute(); return idx ? buildLandmarks(idx, (g.route && g.route.mans) || []) : []; }
 const lmTitle = x => x.ty === 'f' ? (x.name === 'АЗС' ? x.name : t('lmFuel', x.name)) : x.ty === 'turn' ? t('lmTurn', x.name) : x.ty === 'c' ? t('lmCam') : x.name || t(x.ty === 'p' ? 'lmPark' : 'lmSvc');
 function lmSub(x) {
   const rel = x.rel == null ? t('lmKm', fmtDist(x.d)) : Math.abs(x.rel) < 150 ? t('lmHere') : t(x.rel > 0 ? 'lmAhead' : 'lmBehind', fmtDist(Math.abs(x.rel)));
   return [LM_TY[x.ty] ? t(LM_TY[x.ty]) : '', rel, x.side ? t(x.side === 'r' ? 'lmR' : x.side === 'l' ? 'lmL' : 'lmB') : ''].filter(Boolean).join(' · ');
 }
-function lmRow(x, i) {
-  const key = 'lm:' + i, color = (TYPES[x.ty] && TYPES[x.ty].color) || LM_COLOR[x.ty] || '#5a6470';
+function lmRow(x) {
+  const key = 'lm:' + x.k, color = (TYPES[x.ty] && TYPES[x.ty].color) || LM_COLOR[x.ty] || '#5a6470';
   return `<button class="item wh-row wh-lm${sure === key ? ' wh-sure' : x.inCor ? '' : ' wh-far'}" data-w="${key}"><i class="wh-dot" style="background:${color}"></i><div class="grow"><div class="t">${esc(lmTitle(x))}</div><div class="muted">${esc(sure === key ? t('whSure') : lmSub(x) + (x.inCor ? '' : ' · ' + t('whFar')))}</div></div></button>`;
 }
 /** Екран «Що ви проїжджаєте?»: сказати голосом, список за порядком шляху, «Ще орієнтири», карта, назад. */
@@ -96,6 +97,8 @@ function lmPlace(x, key, by) {
 async function lmListen() {
   if (lm.mic) { P.stopListen(); return; }
   try { P.stopSpeak(); } catch (_) {}
+  // слухач у програмі один (platform.js): якщо слухає чат — спершу зупиняємо його (як у пошуку)
+  if (chat.listening || chat.live) { chat.live = false; P.stopListen(); await sleep(200); }
   lm.mic = true; lm.err = ''; lm.heard = null; refresh('where');
   let text = '', err = '';
   try { text = await P.listen(); } catch (e) { err = String(e && e.message || e || 'stt'); }
@@ -103,10 +106,10 @@ async function lmListen() {
   if (currentPanel() !== 'where' || !lm.open) return;
   if (err) { lm.err = /denied|not-allowed|permission/i.test(err) ? 'lmMicDenied' : 'lmMicErr'; refresh('where'); return; }
   if (!String(text).trim()) { lm.err = 'lmNoHear'; refresh('where'); return; }
-  const ev = locEvidence(), m = matchLandmark(text, landmarkList(lmAll(), lmCtx(ev, { more: true, full: true })).rows);
+  const ev = locEvidence(), m = matchLandmark(text, landmarkList(lmAll(), lmCtx(ev, { full: true })).rows);
   bus.emit('locHeard', { n: m.cands.length, pick: !!m.pick, words: m.words.length });
   // збіг один і в межах досяжності — ставимо одразу й кажемо вголос, що зрозуміли; інакше — список на вибір
-  if (m.pick && m.pick.inCor) { lm.heard = null; say(t('lmSayPlaced', lmTitle(m.pick)), { force: true }); lm.rows = [m.pick]; lmPlace(m.pick, 'lm:0', 'voice'); return; }
+  if (m.pick && m.pick.inCor) { lm.heard = null; say(t('lmSayPlaced', lmTitle(m.pick))); lmPlace(m.pick, 'lm:' + m.pick.k, 'voice'); return; }
   lm.heard = m; refresh('where');
 }
 
@@ -118,8 +121,8 @@ function towns(ev) {
   if (!showAll && list.length > 8) { const ref = ev.rd != null && !ev.unconf ? ev.rd : cor ? cor.d : 0; list = list.slice().sort((a, b) => Math.abs(a.d - ref) - Math.abs(b.d - ref)).slice(0, 8).sort((a, b) => a.d - b.d); }
   return { list, more: all.length > list.length, inC };
 }
-// чотири найближчі до позначки орієнтири, за порядком шляху
-const nearest = (rows, n) => rows.slice().sort((a, b) => Math.abs(a.rel == null ? 0 : a.rel) - Math.abs(b.rel == null ? 0 : b.rel)).slice(0, n).sort((a, b) => a.d - b.d);
+// чотири найімовірніші орієнтири (за вагою близькості до позначки чи іншої опори), за порядком шляху
+const nearest = (rows, n) => rows.slice().sort((a, b) => b.wt - a.wt).slice(0, n).sort((a, b) => a.d - b.d);
 // «біля <міста>» — найближче місто рейсу в межах 4 км; інакше — кілометр від початку
 function whereName(d) {
   let best = null; for (const x of ((g.trip && g.trip.towns) || [])) if (x.name && Math.abs(x.d - d) < 4000 && (!best || Math.abs(x.d - d) < Math.abs(best.d - d))) best = x;
@@ -171,7 +174,7 @@ function html() {
     if (hasMarker && !ev.unconf) out.push(row('ok', t('whMarkerOk'), t('whMarkerOkSub', fmtDist(ev.rd))));
     // (1.1.55) те, що за вікном: до чотирьох орієнтирів біля позначки (чи біля місця від вишок) і вхід у повний список із голосом
     { const L = landmarkList(lmAll(), lmCtx(ev)); lm.rows = L.rows.length > 4 ? nearest(L.rows, 4) : L.rows;
-      lm.rows.forEach((x, i) => out.push(lmRow(x, i)));
+      lm.rows.forEach(x => out.push(lmRow(x)));
       out.push(row('lm', t('lmOpen'), t(P.canListen() ? 'lmOpenSubSay' : 'lmOpenSub'))); }
     for (const x of T.list) {
       const far = !T.inC(x), key = 'd:' + Math.round(x.d) + ':1500';
@@ -198,11 +201,11 @@ definePanel('where', {
       const w = b.dataset.w;
       if (w === 'declare') { const r = declare('driver'); asking = true; if (r.res === 'confirmed') toast(t('locConfirmed'), 'green', 6000, undefined, { reply: true }); refresh('where'); return; }
       if (w === 'all') { showAll = true; refresh('where'); return; }
-      if (w === 'lm') { lm.open = true; lm.more = false; lm.heard = null; lm.err = ''; sure = null; refresh('where'); body.scrollTop = 0; return; }
+      if (w === 'lm') { lm.open = true; lm.more = 0; lm.heard = null; lm.err = ''; sure = null; refresh('where'); body.scrollTop = 0; return; }
       if (w === 'lmBack') { lm.open = false; lm.heard = null; lm.err = ''; sure = null; refresh('where'); return; }
-      if (w === 'lmMore') { lm.more = true; lm.heard = null; refresh('where'); return; }
+      if (w === 'lmMore') { lm.more += 60; lm.heard = null; refresh('where'); return; }
       if (w === 'lmSay') { lmListen(); return; }
-      if (w.startsWith('lm:')) { const x = lm.rows[+w.slice(3)]; if (x) lmPlace(x, w, 'tap'); return; }
+      if (w.startsWith('lm:')) { const x = lm.rows.find(r => r.k === w.slice(3)); if (x) lmPlace(x, w, 'tap'); return; }
       if (w === 'agToggle') { S.shturman = S.shturman === false; refresh('where'); return; }
       if (w.startsWith('ag:')) {                                          // версія Штурмана: людина з нею згодна — позначка туди (слово людини + Штурман)
         const [, d, sig] = w.split(':').map(Number);
@@ -223,7 +226,7 @@ definePanel('where', {
       }
     };
   },
-  close() { asking = false; showAll = false; sure = null; if (lm.mic) { try { P.stopListen(); } catch (_) {} } lm.open = false; lm.more = false; lm.heard = null; lm.err = ''; lm.mic = false; }
+  close() { asking = false; showAll = false; sure = null; if (lm.mic) { try { P.stopListen(); } catch (_) {} } lm.open = false; lm.more = 0; lm.heard = null; lm.err = ''; lm.mic = false; }
 });
 function done(msg, ms = 6000) { closePanel(); toast(msg, 'green', ms, undefined, { reply: true }); }
 // стан змінився, поки екран відкритий, — перемалювати

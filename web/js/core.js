@@ -236,7 +236,7 @@ export class RouteIndex {
     return { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, brg: len > 0 ? bearing(pa, pb) : 0, seg: i };
   }
   // Найближча точка маршруту. hint — очікувана відстань уздовж; шукаємо спершу у вікні, потім усюди.
-  locate(p, hint, back = 150, fwd = 1500) {
+  locate(p, hint, back = 150, fwd = 1500, okOff = 60) {      // okOff — наскільки близько у вікні «досить», щоб не шукати по всьому маршруту
     const scan = (i0, i1) => {
       let best = null;
       const kx = Math.cos(p.lat * D2R) * 111320, ky = 110540;
@@ -261,7 +261,7 @@ export class RouteIndex {
     if (hint != null) {
       const i0 = Math.max(0, this.segAt(Math.max(0, hint - back))), i1 = Math.min(n, this.segAt(Math.min(this.total, hint + fwd)) + 1);
       const w = scan(i0, i1);
-      if (w && w.off < 60) return w;
+      if (w && w.off < okOff) return w;
     }
     return scan(0, n);
   }

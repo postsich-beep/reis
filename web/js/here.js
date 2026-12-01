@@ -14,8 +14,9 @@ import { roadAt } from './map.js';
 
 // tick — як часто перевіряємо, мс; accMax — без GPS показуємо лише з похибкою до стількох метрів; gone — скільки висить
 // перекреслена назва після виїзду, мс; roadN — стільки перевірок поспіль має триматись новий номер; roadGap — стільки перевірок
-// без номера терпимо (міст, розв'язка, плитка ще не завантажилась); snap — як далеко від позначки шукаємо лінію дороги, м
-export const HERE = { tick: 2500, accMax: 350, gone: 5000, roadN: 2, roadGap: 8, snap: 35 };
+// без чинного номера терпимо (міст, розв'язка, плитка ще не завантажилась); snap — як далеко від позначки шукаємо лінію дороги, м;
+// outN — стільки перевірок поспіль поза населеним пунктом, щоб вважати, що виїхали (на межі кола табличка не блимає)
+export const HERE = { tick: 2500, accMax: 350, gone: 5000, roadN: 2, roadGap: 8, snap: 35, outN: 2 };
 export const here = { kind: '', text: '', cls: '' };          // kind: '' | 'town' | 'out' | 'road'; cls — колір знака номера
 
 const CYR = { M: 'М', H: 'Н', P: 'Р', T: 'Т', O: 'О', C: 'С', E: 'Е' }, RANK = 'МНРТОСЕ';
@@ -35,33 +36,43 @@ export function roadRef(names) {
   return best;
 }
 
-const st = { town: '', goneT: 0, road: null, cand: '', candN: 0, last: 0 };
+const st = { town: '', goneT: 0, outN: 0, road: null, cand: '', candN: 0, miss: 0, last: 0 };
 // чи можна вірити позначці настільки, щоб називати село: GPS або ведення без GPS у стані «впевнено» з малою похибкою
 const sure = () => pos.lat != null && (pos.mode === 'gps' || (pos.mode === 'dr' && loc.st === 'ok' && !pos.unconf && (pos.acc || 0) <= HERE.accMax));
 function roadNow() {
-  if (g.active && g.route && !g.offRoute) { const m = (g.route.mans || [])[g.manI], r = m && roadRef(m.streets); if (r) return r; }
+  // номер із маневру — лише поки позначка на рейсі (з'їхали — маневр уже не про цю дорогу)
+  if (g.active && g.route && !g.offRoute && pos.onRoute !== false) { const m = (g.route.mans || [])[g.manI], r = m && roadRef(m.streets); if (r) return r; }
   return pos.mode === 'gps' ? roadRef(roadAt(pos, HERE.snap)) : null;
 }
-// номер на екрані не блимає: новий — після roadN однакових перевірок, зник — після roadGap
+// номер на екрані не блимає: новий — коли той самий прийшов roadN разів (порожні перевірки між ними не заважають);
+// чинний зникає, коли його не видно roadGap перевірок (хоч би що приходило замість нього)
 function roadSteady(r) {
   const key = r ? r.text : '', cur = st.road ? st.road.text : '';
-  if (key === cur) { st.cand = key; st.candN = 0; return st.road; }
-  if (key === st.cand) st.candN++; else { st.cand = key; st.candN = 1; }
-  if (st.candN >= (key ? HERE.roadN : HERE.roadGap)) { st.road = r; st.candN = 0; }
+  if (key && key === cur) { st.miss = 0; st.cand = ''; st.candN = 0; return st.road; }
+  if (cur) st.miss++;
+  if (key) {
+    if (key === st.cand) st.candN++; else { st.cand = key; st.candN = 1; }
+    if (st.candN >= HERE.roadN) { st.road = r; st.miss = 0; st.cand = ''; st.candN = 0; return st.road; }
+  }
+  if (cur && st.miss >= HERE.roadGap) { st.road = null; st.miss = 0; }
   return st.road;
 }
+const roadReset = () => { st.road = null; st.cand = ''; st.candN = 0; st.miss = 0; };
 export function tick(now = Date.now()) {
   let kind = '', text = '', cls = '';
   if (sure()) {
     const tw = townNow();
-    if (tw) { st.town = tw[3]; st.goneT = 0; kind = 'town'; text = st.town; st.road = null; st.cand = ''; st.candN = 0; }
+    if (tw) { st.town = tw[3]; st.goneT = 0; st.outN = 0; kind = 'town'; text = st.town; roadReset(); }
     else {
-      if (st.town && !st.goneT) st.goneT = now;                       // щойно виїхали
       const r = roadSteady(roadNow());
-      if (st.town && now - st.goneT < HERE.gone) { kind = 'out'; text = st.town; }
-      else { st.town = ''; if (r) { kind = 'road'; text = r.text; cls = r.cls; } }
+      if (st.town && !st.goneT && ++st.outN < HERE.outN) { kind = 'town'; text = st.town; }      // одна перевірка «поза» на межі — ще не виїзд
+      else {
+        if (st.town && !st.goneT) st.goneT = now;                     // виїхали
+        if (st.town && now - st.goneT < HERE.gone) { kind = 'out'; text = st.town; }
+        else { st.town = ''; st.outN = 0; if (r) { kind = 'road'; text = r.text; cls = r.cls; } }
+      }
     }
-  } else { st.town = ''; st.goneT = 0; st.road = null; st.cand = ''; st.candN = 0; }
+  } else { st.town = ''; st.goneT = 0; st.outN = 0; roadReset(); }
   if (kind === here.kind && text === here.text) return;
   const from = here.kind;
   here.kind = kind; here.text = text; here.cls = cls;

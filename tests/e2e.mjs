@@ -8461,26 +8461,34 @@ if (run('70')) try {
   const step = (p, t, mode = 'gps', extra = {}) => app(page, async ([p, t, mode, extra]) => { const m = await import('/js/here.js'), P = window.__app.nav.pos; const keep = { lat: P.lat, lon: P.lon, mode: P.mode, acc: P.acc, unconf: P.unconf };
     Object.assign(P, { lat: p[0], lon: p[1], mode, acc: 6, unconf: null }, extra); m.tick(t); const e = document.getElementById('here'), r = { kind: m.here.kind, text: m.here.text, cls: e.className, hidden: e.hidden }; Object.assign(P, keep); return r; }, [p, t, mode, extra]);
   const T0 = Date.now() + 60000;
-  const c0 = await step(coords[0], T0), c1 = await step(out, T0 + 3000), c2 = await step(out, T0 + 6000), c3 = await step(out, T0 + 8200);
-  ok('70: виїхали з міста — та сама назва перекреслена (як знак 5.46) близько 5 с, далі табличка зникає, якщо номера дороги немає', !!out && c0.kind === 'town' && c1.kind === 'out' && c1.text === 'Харків' && /here out/.test(c1.cls) && c2.kind === 'out' && c3.kind === '' && c3.hidden, JSON.stringify({ out, c0, c1, c2, c3 }));
+  const c0 = await step(coords[0], T0), c1 = await step(out, T0 + 3000), c2 = await step(out, T0 + 6000), c3 = await step(out, T0 + 8200), c4 = await step(out, T0 + 11500);
+  ok('70: виїхали з міста — одна перевірка «поза» ще не виїзд (на межі не блимає); далі та сама назва перекреслена (як знак 5.46) близько 5 с, потім табличка зникає, якщо номера дороги немає', !!out && c0.kind === 'town' && c1.kind === 'town' && c2.kind === 'out' && c2.text === 'Харків' && /here out/.test(c2.cls) && c3.kind === 'out' && c4.kind === '' && c4.hidden, JSON.stringify({ out, c0, c1, c2, c3, c4 }));
   // г) номер дороги з плиток карти: найближча лінія з номером у межах 35 м; новий номер — після двох перевірок поспіль
   const tiles = await app(page, async ([p]) => { const M = window.__app.map, mp = M.map, gs = mp.getStyle, qf = mp.querySourceFeatures;
     mp.getStyle = () => ({ layers: [{ id: 'rn', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name' }] });
     const line = (dLat, ref) => ({ properties: { ref }, geometry: { type: 'LineString', coordinates: [[p[1] - 0.01, p[0] + dLat], [p[1] + 0.01, p[0] + dLat]] } });
     mp.querySourceFeatures = () => [line(0.0001, 'Н-03;E 95'), line(0.002, 'М-12')];              // 11 м і 220 м від точки
+    M.roadSourcesReset();
     const near = M.roadAt({ lat: p[0], lon: p[1] }), far = M.roadAt({ lat: p[0] - 0.001, lon: p[1] });
-    window.__restoreMap = () => { mp.getStyle = gs; mp.querySourceFeatures = qf; };
+    window.__restoreMap = () => { mp.getStyle = gs; mp.querySourceFeatures = qf; M.roadSourcesReset(); };
     return { near, far }; }, [out]);
   const d1 = await step(out, T0 + 12000), d2 = await step(out, T0 + 14500);
   const dEl = await H();
   ok('70: номер дороги під позначкою — з плитки карти («Н-03», червона табличка); лінія за 220 м не рахується; з\'являється після двох перевірок поспіль', tiles.near === 'Н-03;E 95' && tiles.far === null && d1.kind === '' && d2.kind === 'road' && d2.text === 'Н-03' && /here road red/.test(d2.cls) && dEl.bg === 'rgb(200, 32, 44)', JSON.stringify({ tiles, d1, d2, bg: dEl.bg }));
   await shot(page, '70-here-road');
+  // чинний номер зникає, коли його не видно вісім перевірок, — навіть якщо замість нього то інший номер, то нічого (розв'язка)
+  const alt = await app(page, async ([p, t]) => { const m = await import('/js/here.js'), M = window.__app.map, mp = M.map, P = window.__app.nav.pos, keep = { lat: P.lat, lon: P.lon, mode: P.mode, acc: P.acc, unconf: P.unconf }, qf = mp.querySourceFeatures, seq = [];
+    const line = ref => [{ properties: { ref }, geometry: { type: 'LineString', coordinates: [[p[1] - 0.01, p[0] + 0.0001], [p[1] + 0.01, p[0] + 0.0001]] } }];
+    Object.assign(P, { lat: p[0], lon: p[1], mode: 'gps', acc: 6, unconf: null });
+    for (let i = 0; i < 12; i++) { mp.querySourceFeatures = () => i % 2 ? [] : line(i % 4 ? 'Т-21-04' : 'Р-46'); M.roadSourcesReset(); m.tick(t + i * 2500); seq.push(m.here.text || '-'); }
+    mp.querySourceFeatures = qf; M.roadSourcesReset(); Object.assign(P, keep); return seq; }, [out, T0 + 15000]);
+  ok('70: номери чергуються з порожніми перевірками — старий «Н-03» не висить безстроково (зникає за вісім перевірок)', alt[0] === 'Н-03' && alt[6] === 'Н-03' && alt[7] !== 'Н-03' && alt[11] !== 'Н-03', JSON.stringify(alt));
   // ґ) програма не певна, де фура, — таблички немає
-  const e1 = await step(out, T0 + 17000, 'approx'), e2 = await step(out, T0 + 19500, 'dr', { acc: 900 });
+  const e1 = await step(out, T0 + 47000, 'approx'), e2 = await step(out, T0 + 49500, 'dr', { acc: 900 });
   await app(page, () => window.__restoreMap());
   ok('70: місце приблизне (за вишками) або похибка без GPS понад 350 м — таблички немає', e1.kind === '' && e1.hidden && e2.kind === '' && e2.hidden, JSON.stringify({ e1, e2 }));
   // д) розкрита подія важливіша: на ці секунди табличку ховаємо; довга назва не виходить за екран
-  await step(coords[0], T0 + 22000);
+  await step(coords[0], T0 + 52000);
   await app(page, p => window.__app.bus.emit('feedPush', { src: 'rep', level: 'yellow', key: 't70-a', text: 'Попереду ремонт дороги, одна смуга', lat: p[0], lon: p[1] }), coords[0]); await sleep(900);
   const f1 = await H();
   await app(page, () => { window.__app.feed.clearFeed(); window.__app.bus.emit('here', { kind: 'town', text: 'Кам’янець-Подільський-на-Дністрі-Великому', cls: '' }); }); await sleep(600);
@@ -8491,8 +8499,8 @@ if (run('70')) try {
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), { id: 't-70', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' }, route: { coords, mans, dist: 26800, time: 1700 } }); await sleep(500);
   const g1 = await app(page, async ([p, t]) => { const m = await import('/js/here.js'), A = window.__app, P = A.nav.pos, G = A.guide.g, k = G.route.mans.findIndex(x => (x.streets || []).includes('М-03'));
     const keep = { lat: P.lat, lon: P.lon, mode: P.mode, acc: P.acc, unconf: P.unconf, manI: G.manI };
-    Object.assign(P, { lat: p[0], lon: p[1], mode: 'gps', acc: 6, unconf: null }); G.manI = k; m.tick(t); m.tick(t + 2500); m.tick(t + 6000);
-    const r = { k, kind: m.here.kind, text: m.here.text, cls: document.getElementById('here').className }; Object.assign(P, { lat: keep.lat, lon: keep.lon, mode: keep.mode, acc: keep.acc, unconf: keep.unconf }); G.manI = keep.manI; return r; }, [out, T0 + 30000]);
+    Object.assign(P, { lat: p[0], lon: p[1], mode: 'gps', acc: 6, unconf: null }); G.manI = k; m.tick(t); m.tick(t + 2500); m.tick(t + 6000); m.tick(t + 9000);
+    const r = { k, kind: m.here.kind, text: m.here.text, cls: document.getElementById('here').className }; Object.assign(P, { lat: keep.lat, lon: keep.lon, mode: keep.mode, acc: keep.acc, unconf: keep.unconf }); G.manI = keep.manI; return r; }, [out, T0 + 60000]);
   ok('70: у рейсі на маневрі «М-03» — червона табличка «М-03»', g1.k >= 0 && g1.kind === 'road' && g1.text === 'М-03' && /here road red/.test(g1.cls), JSON.stringify(g1));
   // є) значок «звук вимкнено»: динамік, перекреслений навскіс; уночі — сірий без заливки (власник: «щоб не брав на себе багато уваги»), удень — помаранчевий, як було
   const snd = async theme => { await app(page, th => { const A = window.__app; A.S.theme = th; A.map.applyTheme(); A.S.voice = false; A.bus.emit('settings', 'voice'); }, theme); await sleep(500);
@@ -8565,6 +8573,18 @@ if (run('71')) try {
     return [f('заправка окко'), f('шелл'), f('Shell'), f('проїжджаю село Калинівку'), f('поворот на м 06'), f('бачу'), f('кафе дорога'), f('бачу заправку'), f('кафе окко')]; });
   ok('71: звіряння сказаного — «окко» при двох OKKO лишає вибір людині (ближча перша); «шелл» = «Shell»; «село Калинівку» = «Калинівка»; «м 06» = «М-06»; самі службові слова — нічого; «заправку» — усі АЗС на вибір; «кафе окко» — нічого (OKKO не кафе)',
     JSON.stringify(m) === JSON.stringify(['2:OKKO@1000,OKKO@9000', 'pick:Shell', 'pick:Shell', 'pick:Калинівка', 'pick:М-06', '0:', 'pick:Кафе Дорога', '3:OKKO@1000,Shell@4000,OKKO@9000', '0:']), JSON.stringify(m));
+  const m2 = await app(page, async () => { const L = await import('/js/landmarks.js'), R = [{ ty: 'f', name: 'АЗС', d: 40000, rel: 39500 }, { ty: 'f', name: 'OKKO', d: 1000, rel: 500 }, { ty: 'f', name: 'SOCAR', d: 5000, rel: 4500 }, { ty: 'e', name: 'Мотор', d: 6000, rel: 5500 }, { ty: 'town', name: 'Буча', d: 7000, rel: 6500 }, { ty: 'turn', name: 'О-02-01-05', d: 8000, rel: 7500 }, { ty: 'e', name: 'Кафе', d: 9000, rel: 8500 }];
+    const f = s => { const r = L.matchLandmark(s, R); return (r.pick ? 'pick:' + r.pick.name : r.cands.length + ':' + r.cands.map(x => x.name).join(',')); };
+    return [f('бачу АЗС'), f('Сокаль'), f('сокар'), f('мото'), f('Бучач'), f('проїжджаю Бучу'), f('о'), f('кафе'), f('їду повз заправку праворуч')]; });
+  ok('71: звіряння сказаного не ставить позначку навмання — «АЗС» не вибирає АЗС без назви за 40 км (список усіх АЗС); «Сокаль» ≠ SOCAR, «мото» ≠ «Мотор», «Бучач» ≠ «Буча»; одна літера — нічого; «кафе» — список кафе, а не кафе на ім\'я «Кафе»',
+    JSON.stringify(m2) === JSON.stringify(['3:OKKO,SOCAR,АЗС', '0:', 'pick:SOCAR', '0:', '0:', 'pick:Буча', '0:', '2:Мотор,Кафе', '3:OKKO,SOCAR,АЗС']), JSON.stringify(m2));
+  // «показати всі»: найближчі до позначки з усього рейсу, за межами досяжності — з позначкою «далі, ніж можна було доїхати»; місто важиться від свого відрізка
+  const l2 = await app(page, async () => { const L = await import('/js/landmarks.js'), all = []; for (let i = 0; i < 150; i++) all.push({ k: 's' + i, ty: i % 2 ? 'f' : 'e', name: 'N' + i, d: 10000 + i * 1000, sig: 250, side: '' });
+    all.push({ k: 't0', ty: 'town', name: 'Велике', d: 12000, d0: 0, d1: 24000, sig: 5000, side: '' }); all.sort((a, b) => a.d - b.d);
+    const ctx = { rd: 120000, unconf: false, cor: { lo: 100000, hi: 130000, d: 105000 } }, A = L.landmarkList(all, ctx), B = L.landmarkList(all, { ...ctx, more: 60 }), C = L.landmarkList(all, { rd: 3000, unconf: false, cor: { lo: 0, hi: 9000, d: 1000 } });
+    return { a: [A.rows.length, A.more, Math.round(A.rows[0].d / 1000), Math.round(A.rows[A.rows.length - 1].d / 1000)], b: [B.rows.length, B.more, Math.round(B.rows[0].d / 1000), Math.round(B.rows[B.rows.length - 1].d / 1000), B.rows.filter(x => !x.inCor).length > 0], town: C.rows.some(x => x.name === 'Велике' && x.rel === 0 && Math.abs(x.d - 3000) < 1) }; });
+  ok('71: список — 12 найімовірніших біля позначки (120-й км: 117…128 км — попереду більше, ніж позаду); «Показати всі орієнтири» — 60 найближчих з усього рейсу (90…149 км), далекі позначені; місто, в якому стоїть позначка, у списку є й ставить позначку там, де вона вже стоїть',
+    l2.a[0] === 12 && l2.a[1] && l2.a[2] >= 116 && l2.a[3] <= 129 && l2.b[0] === 60 && l2.b[1] && l2.b[2] >= 88 && l2.b[3] <= 150 && l2.b[4] && l2.town, JSON.stringify(l2));
   // є) орієнтири рахуються з даних у телефоні: сторона дороги з геометрії, пара через дорогу — одна стрічка, населені пункти — від в'їзду до виїзду
   const u = await app(page, async () => { const L = await import('/js/landmarks.js'), A = window.__app, idx = A.nav.navRoute(), all = L.buildLandmarks(idx, A.guide.g.route.mans);
     const z = all.find(x => x.name === 'Зона сервісу Тест');

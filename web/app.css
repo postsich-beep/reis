@@ -331,7 +331,7 @@ body[data-theme="night"]{
 .rb.on{background:var(--ink);border-color:transparent}
 .rb.rec.on{background:var(--red)}
 #bCenter.need{background:var(--amber)}
-#speed{background:rgba(var(--glass-rgb),max(var(--ga),.72));box-shadow:none}      /* (1.1.55) під цифрою швидкості карта не просвічує */
+#speed{background:rgba(var(--glass-rgb),var(--ga));box-shadow:none}
 #cam{background:rgba(var(--glass-rgb),var(--ga));box-shadow:none;border:1px solid var(--edge)}
 .tb-fill{fill:rgba(var(--glass-rgb),var(--ga))} .tb-edge{stroke:var(--edge);stroke-width:1}
 #tabs button.act{background:rgba(var(--glass2-rgb),calc(var(--ga) + .15))}
