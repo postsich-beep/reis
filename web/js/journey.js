@@ -203,6 +203,19 @@ export function syncRun(c, R, rd, t, kmh) {
   }
   return false;
 }
+// (1.1.50) Після перезапуску програми (оновлення інтерфейсу) відрізок без GPS у пам'яті (run) пропадає, а точки шляху лишаються.
+// Позначка після перезапуску могла стати позаду (на останню справжню точку GPS) — і пунктир «проїханого без GPS» тягнувся
+// ПОПЕРЕДУ машини (власник, 01.12: «снова пунктирные артефакты»). Тож коли відрізка в пам'яті немає, а позначка (чи GPS) на рейсі
+// позаду кінця шляху без GPS, — хвіст без GPS попереду неї стираємо, як і при звичайному поверненні позначки назад.
+export function trimAhead(c, idx, rd) {
+  let n = 0;
+  while (c.pts.length > 1) {
+    const q = c.pts[c.pts.length - 1]; if (!q[4]) break;                      // лише точки без GPS
+    const l = idx.locate({ lat: q[0], lon: q[1] }, rd); if (!l || l.off > 60 || l.d <= rd + JR.BACK_M) break;
+    c.pts.pop(); n++;
+  }
+  return n;
+}
 function onPos() {
   const c = jr.cur; if (!c || !g.active || !g.trip || g.trip.id !== c.tripId || pos.lat == null) return;
   if (pos.sim) c.sim = true;
@@ -210,6 +223,7 @@ function onPos() {
   if (pos.mode !== 'gps' && onLine) {
     if (run && run.idx === g.idx) { if (syncRun(c, run, pos.rd, now(), kmh)) { if (c.pts.length > JR.MAX_PTS) { c.pts.splice(0, 2000); } dirty = true; changed(false); } return; }
     // початок відрізка без GPS на цій лінії рейсу: GPS щойно зник, рейс перебудували чи позначку поставили на рейс
+    if (trimAhead(c, g.idx, pos.rd)) dirty = true;
     const p = pointNow(), last = c.pts[c.pts.length - 1]; if (teleport(last, p)) p[5] = 1;
     run = { idx: g.idx, rds: [pos.rd] }; push(c, p); changed(false);
     return;
@@ -219,7 +233,7 @@ function onPos() {
     // місця дорогою рейсу (відстали) або стираємо зайве (забігли)
     if (pos.mode === 'gps' && onLine && run.idx === g.idx) syncRun(c, run, pos.rd, now(), kmh);
     run = null; dirty = true;
-  }
+  } else if (pos.mode === 'gps' && onLine && trimAhead(c, g.idx, pos.rd)) dirty = true;   // (1.1.50) відрізка в пам'яті немає (перезапуск)
   const p = pointNow(), last = c.pts[c.pts.length - 1];
   if (teleport(last, p)) p[5] = 1;                           // позначку переставили — пряму через карту не малюємо
   if (!p[5] && !wantPoint(last, p)) return;
