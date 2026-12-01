@@ -405,7 +405,7 @@ function hud() {
     } else { $('manIco').innerHTML = manIcon(4); $('manDist').textContent = fmtDist(g.remain); $('manText').textContent = g.trip.b.label || ''; $('manThen').hidden = true; }
   }
   // «На маршрут»: рейс іде, а GPS ненадійний — одним дотиком ставимо позначку на маршрут і ведемо без GPS
-  const snapOn = g.active && !!g.route && pos.mode !== 'gps' && (pos.mode === 'approx' || !pos.onRoute);
+  const snapOn = g.active && !!g.route && pos.mode !== 'gps' && (pos.mode === 'approx' || !pos.onRoute || !!pos.unconf);   // (1.1.52) і коли місце не підтверджене
   const sb = $('manSnap');
   if (sb.hidden === snapOn) { sb.hidden = !snapOn; if (snapOn) sb.innerHTML = ICON.pin + '<span>' + t('snapRoute') + '</span>'; }
   if (man.hidden === show) { man.hidden = !show; stripEl.classList.toggle('alone', !show); stripUpdate(); requestAnimationFrame(layoutVars); }
@@ -2039,10 +2039,19 @@ export function initUI() {
   });
   // (1.1.50) перезапуск програми посеред їзди без GPS (оновлення інтерфейсу): позначка продовжила з того місця, де була
   bus.on('drResume', d => toast(t('drResumed', fmtDist(d.sig)), 'yellow', 8000, () => openPanel('gps'), { reply: false, head: true }));
+  // (1.1.52) місце не підтверджене: остання справжня точка давня — позначку без GPS не ведемо; дотик — «Де ви зараз?»
+  bus.on('posUnconf', d => {
+    const ago = d.age == null ? t('unconfLong') : d.age >= 5400 ? t('unconfH', Math.round(d.age / 3600)) : t('unconfM', Math.max(1, Math.round(d.age / 60)));
+    toast(t('posUnconf', ago), 'yellow', 20000, () => { const sb = $('manSnap'); if (sb && !sb.hidden) sb.click(); }, { reply: false, head: true });
+    say(t('voicePosUnconf'), { urgent: true });
+  });
+  // (1.1.52) вишки/Wi-Fi двічі поспіль показали, що позначка далеко, — переставили
+  bus.on('netReloc', d => toast(t('netReloc', fmtDist(Math.abs(d.to - d.from)), t(d.to > d.from ? 'netRelocFwd' : 'netRelocBack')), 'yellow', 9000, undefined, { reply: false }));
   // GPS зник: пояснюємо водієві, що нічого страшного — ведемо тим самим рейсом і де саме звіримо місце
   bus.on('gpsLost', d => {
     P.vibrate(300);
     if (d.reason === 'manual' || d.reason === 'resume') return;     // (1.1.50) після перезапуску програми — окрема коротка плашка нижче
+    if (pos.unconf) return;                                         // (1.1.52) місце не підтверджене — своя плашка «Де ви зараз — невідомо», «звірю на повороті» тут неправда
     if (d.reason === 'spoof') { say(t('voiceSpoof'), { urgent: true }); return; }
     const c = nextCp();
     if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps'), { reply: false, head: true }); }

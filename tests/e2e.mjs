@@ -8046,6 +8046,60 @@ if (run('65')) try {
   await ctx.close();
 } catch (e) { ok('прохід 65 дійшов до кінця', false, e.stack); }
 
+/* ============ прохід 66 (1.1.52): журнали власника 01.12 — місце не підтверджене, вишки переставляють, чесна похибка на «чекаю» ============ */
+if (run('66')) try {
+  const { page, ctx, errors } = await newPage(true);
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const n = coords.length;
+  const trip = { id: 't-66', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700 } };
+  const at = d => app(page, d => { const R = window.__app.core.RouteIndex, c = window.__app.guide.g.route.coords; const p = new R(c).at(d); return { lat: p.lat, lon: p.lon, brg: p.brg }; }, d);
+  const st = () => app(page, () => { const P = window.__app.nav.pos; return { mode: P.mode, rd: P.rd == null ? null : Math.round(P.rd), acc: P.acc, reason: P.reason, unconf: P.unconf }; });
+  await app(page, () => { window.__ev66 = []; for (const k of ['netReloc', 'posUnconf', 'drStart']) window.__app.bus.on(k, e => window.__ev66.push([k, e])); });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  // а) вишки: GPS зник біля 3 км; дві мережеві точки поспіль кажуть «13 км», точність 60 м — позначку переставлено туди
+  { const p = await at(3000); await emitN('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 6, spd: 15, brg: p.brg, t: Date.now() }); }
+  await page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 12000 });
+  const r0 = await st();
+  for (let i = 0; i < 2; i++) { const p = await at(13000 + i * 30); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(5000); }
+  const r1 = await st(), ev1 = await app(page, () => window.__ev66.filter(e => e[0] === 'netReloc'));
+  const tt1 = await app(page, () => document.getElementById('toasts').textContent);
+  ok('66: без GPS біля 3 км, а вишки/Wi-Fi двічі поспіль (±60 м) кажуть «13 км» — позначку переставлено туди, водієві сказано', r0.mode === 'dr' && r1.mode === 'dr' && Math.abs(r1.rd - 13030) < 400 && ev1.length === 1 && /Вишки й Wi-Fi: ви на [\d,]+ км далі, ніж була позначка/.test(tt1), JSON.stringify({ r0, r1, ev1, tt1 }));
+  // одна мережева точка далеко — ще не переставляємо (мережеве місце буває хибним на кілометри)
+  { const p = await at(22000); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(800); }
+  const r2 = await st();
+  ok('66: одна мережева точка за 9 км — позначку не переставляємо', Math.abs(r2.rd - r1.rd) < 2500, JSON.stringify({ r1, r2 }));
+  // б) «чекаю» на повороті, а фура їде: похибка на позначці росте (раніше хмара стискалась об поворот до ±15 м)
+  const cpD = await app(page, () => { const c = window.__app.nav.routeCps().find(c => c.d > window.__app.nav.pos.rd + 200); return c ? c.d : null; });
+  if (cpD) await app(page, d => window.__app.nav.placeAtD(d - 150), cpD);
+  await app(page, () => window.__app.nav.setManualSpeed(50)); await sleep(300);
+  let w0 = null, w1 = null;
+  for (let k = 0; k < 60; k++) { await emitN('sens', { var: 0.3, yaw: 0 }); await sleep(1000); const g = await app(page, () => { const d = window.__app.nav.debugState(); return { st: d.pf && d.pf.gate && d.pf.gate.state, sig: d.pf && d.pf.sig, acc: window.__app.nav.pos.acc }; }); if (g.st === 'wait') { if (!w0) w0 = { ...g, k }; w1 = { ...g, k }; } if (w0 && k - w0.k >= 40) break; }
+  // показана похибка — не менша за половину шляху, який фура проїхала б у русі за час «чекаю» (≥ 8 м/с), і не менша за хмару
+  ok('66: позначка «чекає» на повороті, а фура їде — показана похибка не менша за половину можливого шляху (не «±15 м», як хмара)', !!w0 && !!w1 && w1.k - w0.k >= 20 && w1.acc >= 0.5 * 8 * (w1.k - w0.k) - 10 && w1.acc >= w1.sig, JSON.stringify({ cpD, w0, w1 }));
+  // в) перезапуск програми без GPS, остання справжня точка — 2 години тому, збереженого розрахунку немає: позначку не ведемо
+  // (спершу GPS — інакше перед перезавантаженням сторінка сама збереже свіжий розрахунок без GPS, і програма продовжить з нього)
+  { await app(page, () => window.__app.nav.setManualSpeed(null));
+    for (let i = 0; i < 6; i++) { const q = await at(5000 + i * 15); await emitN('loc', { prov: 'gps', lat: q.lat, lon: q.lon, acc: 6, spd: 15, brg: q.brg, t: Date.now() }); await sleep(300); }
+    const p = await at(5000); await page.waitForFunction(() => window.__app.nav.pos.mode === 'gps', null, { timeout: 5000 });
+    await app(page, p => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: p.lat, lon: p.lon, t: Date.now() - 7200000 })); localStorage.removeItem('reis.drState'); localStorage.removeItem('reis.motion'); }, p); }
+  await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav && window.__app.guide); await sleep(500);
+  await app(page, () => { window.__ev66 = []; window.__app.bus.on('posUnconf', e => window.__ev66.push(['posUnconf', e])); window.__app.bus.on('drStart', e => window.__ev66.push(['drStart', e])); });
+  await page.waitForFunction(() => window.__ev66.length > 0, null, { timeout: 90000 });        // ~45 с без GPS
+  await sleep(1500);
+  const r3 = await st(), ev3 = await app(page, () => window.__ev66.map(e => e[0])), tt3 = await app(page, () => document.getElementById('toasts').textContent),
+    snap = await app(page, () => !document.getElementById('manSnap').hidden);
+  // (позначка йде за планом, як і раніше — щоб не «зависала на першій точці», прохід 5 «nonet», — але з похибкою «невідомо де» й без звірки поворотів)
+  const trkOn = await app(page, () => !!window.__app.nav.drTracker());
+  ok('66: перезапуск без GPS, остання точка 2 год тому — «Де ви зараз — невідомо», похибка ±8 км, повороти не звіряємо, кнопка «На маршрут»', r3.mode === 'dr' && !!r3.unconf && r3.acc >= 5000 && !trkOn && ev3.includes('posUnconf') && /Де ви зараз — невідомо/.test(tt3) && /2 год тому/.test(tt3) && snap, JSON.stringify({ r3, ev3, snap, trkOn, tt3 }));
+  await app(page, () => window.__app.nav.placeAtD(9000)); await sleep(1500);
+  const r4 = await st(), trk4 = await app(page, () => !!window.__app.nav.drTracker());
+  ok('66: водій вибрав «Де ви?» — ведемо без GPS звідти, «не підтверджене» знято, повороти знову звіряємо', r4.mode === 'dr' && Math.abs(r4.rd - 9000) < 300 && !r4.unconf && trk4 && r4.acc < 1000, JSON.stringify({ r4, trk4 }));
+  await shot(page, '66-unconf');
+  ok('прохід 66 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 66 дійшов до кінця', false, e.stack); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

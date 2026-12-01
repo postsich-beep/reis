@@ -13,7 +13,7 @@ export const pos = {
   lostSince: 0, reason: '', drDist: 0, accRef: 0, accBase: 15,
   pending: null,           // GPS повернувся, але показує іншу точку: чекаємо рішення водія
   rd: null, onRoute: false, off: 0,   // положення вздовж маршруту
-  sats: null, sim: false, approxSrc: '', approxAge: 0,
+  sats: null, sim: false, approxSrc: '', approxAge: 0, unconf: null,
   spoofAt: 0               // коли востаннє відкинули підроблену точку (за межами України, неможлива швидкість, програма-підміна)
 };
 
@@ -36,8 +36,13 @@ const MAX_SPD = 50;                          // 180 км/год — фура т�
 const vmaxKmh = () => { if (S.vehicle === 'auto') return 0; const v = +((S.truck || {}).vmax); return v > 0 ? v : 0; };   // легковик — без обмежувача
 const VMAX = () => vmaxKmh() ? vmaxKmh() / 3.6 : MAX_SPD;          // м/с — стеля для будь-якої оцінки
 const SUS_SPD = () => vmaxKmh() ? (vmaxKmh() + 15) / 3.6 : MAX_SPD; // м/с — вище цього GPS для фури неправдоподібний
-const startT = Date.now();
+let startT = Date.now();          // (1.1.52) let — повторення журналу на стенді «перезапускає» програму (benchRestart)
 let lockT = 0, netInnov = [], manualSpd = null, manualSpdT = 0;
+// (1.1.52) оцінка місця з похибкою понад 5 км — не ведемо, «місце не підтверджене»; вишки, що 2 рази поспіль кажуть «далеко» — переставляємо;
+// позначка «чекає» на повороті, а фура їде — показана похибка росте (waitMv — з якого часу в русі чекаємо)
+const UNCONF_SIG = 5000, UNCONF_ACC = 8000;
+let netRel = [], waitMv = null, manualAt = 0;
+bus.on('drAct', a => { if (a && a.k !== 'speed') manualAt = Date.now(); });     // водій сам поправив позначку — вишкам 5 хв не переставляти
 let turns = [], yawHist = [], lastTurnEv = 0, holdSince = 0, gyroSeen = 0, heldTurn = null, plan = [];
 // 1.1.8: без GPS по рейсу веде «хмара» можливих положень (drpf.js), звірена з гіроскопом на кожному повороті.
 // Старий фільтр (kf) лишився запасним: без рейсу і для порівняння на стенді (S.drAlgo = 'kf').
@@ -132,7 +137,7 @@ function saveDr(force) {
   if (pos.sim || simOn || !route || pos.mode !== 'dr' || !pos.onRoute || pos.rd == null) return;
   if (!force && now - drSavedT < 5000) return; drSavedT = now;
   const v = Number.isFinite(pos.spd) ? pos.spd : vCruise;
-  try { localStorage.setItem(DR_KEY, JSON.stringify({ rd: Math.round(pos.rd), v: Math.round(Math.max(0, v) * 10) / 10, sig: Math.round(pos.acc || 300), t: now, rk: routeKey(route), lat: pos.lat, lon: pos.lon })); drStored = true; } catch (_) {}
+  try { localStorage.setItem(DR_KEY, JSON.stringify({ rd: Math.round(pos.rd), v: Math.round(Math.max(0, v) * 10) / 10, sig: Math.round(pos.acc || 300), t: now, rk: routeKey(route), lat: pos.lat, lon: pos.lon, un: pos.unconf ? pos.unconf.t : undefined })); drStored = true; } catch (_) {}
 }
 function clearDr() { if (!drStored && !resumeDr) return; drStored = false; resumeDr = null; try { localStorage.removeItem(DR_KEY); } catch (_) {} }
 
@@ -180,12 +185,12 @@ function estimateRd() {
     if (lg && lg.lat != null && Date.now() - lg.t < 30 * 60000) {
       const l = route.locate(lg, null), age = (Date.now() - lg.t) / 1000;
       // (1.1.34) до 1,5 км від рейсу (АЗС, стоянка): похибка — скільки було вбік; раніше далі 300 м остання точка не бралась
-      if (l && l.off < REJOIN_MAX) a = { d: Math.min(route.total, l.d + (vCruise > 0.5 ? vCruise * age * 0.85 : 0)), sig: 150 + l.off + 0.25 * vCruise * age, src: 'last' };
+      if (l && l.off < REJOIN_MAX) a = { d: Math.min(route.total, l.d + (vCruise > 0.5 ? vCruise * age * 0.85 : 0)), sig: 150 + l.off + 0.25 * vCruise * age, src: 'last', age };
     }
   } catch (_) {}
   if (net && Date.now() - net.rt < 120000) {
     const l = route.locate(net, a ? a.d : pos.rd);
-    if (l && l.off < Math.max(6000, 3 * net.acc)) b = { d: l.d, sig: Math.max(1500, net.acc), src: 'net' };
+    if (l && l.off < Math.max(6000, 3 * net.acc)) b = { d: l.d, sig: Math.max(1500, net.acc), src: 'net', age: (Date.now() - net.rt) / 1000 };
   }
   if (a && b) return Math.abs(a.d - b.d) < 2 * b.sig + a.sig ? a : b;
   if (a || b) return a || b;
@@ -194,10 +199,13 @@ function estimateRd() {
   const cands = [];
   try { const lg = JSON.parse(localStorage.getItem('reis.lastGood') || 'null'); if (lg && lg.lat != null) cands.push(lg); } catch (_) {}
   if (pos.lat != null) cands.push({ lat: pos.lat, lon: pos.lon });
-  for (const p of cands) { const l = route.locate(p, null); if (l && l.off < 5000) return { d: l.d, sig: 1500, src: 'stale' }; }
+  for (const p of cands) { const l = route.locate(p, null); if (l && l.off < 5000) return { d: l.d, sig: 1500, src: 'stale', age: p.t > 0 ? (Date.now() - p.t) / 1000 : null }; }
   return null;
 }
-function placeOnRoute(d, accBase, reason) {
+function placeOnRoute(d, accBase, reason, keepUnconf = false) {
+  if (!keepUnconf) pos.unconf = null;
+  waitMv = null;
+  bus.emit('drPlace', { reason, d: Math.round(d), sig: Math.round(accBase) });        // (1.1.52) у журнал розробника: звідки й з якою похибкою
   pos.rd = clamp(d, 0, route.total); pos.onRoute = true; pos.off = 0;
   const p = route.at(pos.rd); pos.lat = p.lat; pos.lon = p.lon; pos.hdg = p.brg;
   if (pos.mode !== 'dr') { pos.mode = 'approx'; enterDR(reason); carry = 0; }    // оцінка вже врахувала час
@@ -235,7 +243,9 @@ function kfInit(d, sig) {
   else if (apSpd != null && now - apSpdT < 60000) { v = Math.min(apSpd, VMAX()); sv = Math.max(3, apSpdErr || 3); src = 'net'; }
   else { v = planSpeed(d); sv = 7; src = 'plan'; }
   Object.assign(kf, { on: true, d, v, Pdd: sig * sig, Pdv: 0, Pvv: sv * sv, src, out: [], measT: 0 });
-  if (usePf() && tracker()) { trk.init(d, Math.max(sig, 15), v, Math.max(sv, 1.5), now / 1000, src === 'gps' || src === 'manual'); trkCal = { sig: trk.est.sig, t: now }; }
+  // (1.1.52) місце не підтверджене — без хмари й замка: простий розрахунок за планом, повороти не звужують похибку
+  if (usePf() && tracker() && !pos.unconf) { trk.init(d, Math.max(sig, 15), v, Math.max(sv, 1.5), now / 1000, src === 'gps' || src === 'manual'); trkCal = { sig: trk.est.sig, t: now }; }
+  else if (trk) trk.on = false;
 }
 // Вишки/Wi-Fi: точка, спроєктована на маршрут. Викиди (стрибок вишки на 10 км) ігноруємо, доки 3 поспіль не скажуть те саме.
 function kfMeasure(z, acc) {
@@ -259,6 +269,7 @@ function tryLock() {
   const now = Date.now();
   if (!route || pos.mode !== 'approx' || now - lockT < 5000) return;
   // (1.1.50) перезапуск посеред розрахунку без GPS: той самий рейс — продовжуємо з того місця, де були (5 с — раптом GPS уже є)
+  if (resumeDr && lastFixT < startT && now - startT <= 5000) return;          // (1.1.52) перші 5 с — чекаємо: продовжимо збережений розрахунок
   if (resumeDr && lastFixT < startT && now - startT > 5000) {
     const r = resumeDr; resumeDr = null;
     if (r.rk && r.rk === routeKey(route)) {
@@ -267,6 +278,8 @@ function tryLock() {
       if (v > 0.5) { vCruise = Math.min(v, VMAX()); vCruiseT = now; }
       lockT = now;
       log('info', `ведення без GPS: продовжуємо після перезапуску програми (перерва ${Math.round(age)} с), ±${Math.round(sig)} м`);
+      // (1.1.52) до перезапуску місце було не підтверджене — таким і лишається (перезапуск нічого не підтвердив)
+      if (r.un) { pos.unconf = { t: r.un, age: null, src: 'stale' }; placeOnRoute(d, UNCONF_ACC, 'resume', true); bus.emit('posUnconf', { ...pos.unconf, acc: UNCONF_ACC }); return; }
       placeOnRoute(d, sig, 'resume');
       bus.emit('drResume', { age: Math.round(age), d: Math.round(d), sig: Math.round(sig) });
       return;
@@ -276,7 +289,22 @@ function tryLock() {
   if (!noGps && !spoof) return;
   lockT = now;
   const e = estimateRd(); if (!e) return;
+  // (1.1.52, журнал власника 01.12) Місце не підтверджене. Програму відкрили (чи перезапустили) без GPS, а остання справжня точка —
+  // давня: «stale» (старша за 30 хв) або оцінка з похибкою понад 5 км. Раніше позначка ставала на рейс біля неї з «±1,5 км», хоч точці
+  // були години, і звірка поворотів «упевнювалась» у ній: на дорозі — 200 км позаду при «±53 м». Тепер чесно: позначка йде за планом
+  // рейсу (як і раніше — щоб не «зависала на першій точці», замечание з S10), але з похибкою «невідомо де» (до 8 км), без звірки
+  // поворотів і замка (простий розрахунок, не хмара); повідомлення «Де ви зараз — невідомо…» і кнопка «На маршрут». Знімається, щойно
+  // водій скаже, де він, прийде GPS або вишки.
+  if (e.src === 'stale' || e.sig > UNCONF_SIG) {
+    pos.unconf = { t: now, age: e.age == null ? null : Math.round(e.age), src: e.src };
+    log('warn', `ведення без GPS: місце не підтверджене (остання справжня точка ${e.age == null ? 'невідомо коли' : Math.round(e.age / 60) + ' хв тому'}) — веду за планом приблизно, повороти не звіряю`);
+    bus.emit('drStart', { src: e.src, age: pos.unconf.age, d: Math.round(e.d), sig: UNCONF_ACC, unconf: true });
+    placeOnRoute(e.d, UNCONF_ACC, spoof ? 'spoof' : 'timeout', true);
+    bus.emit('posUnconf', { ...pos.unconf, acc: UNCONF_ACC });
+    return;
+  }
   log('info', `ведення по маршруту без GPS: старт з ${e.src === 'last' ? 'останньої справжньої точки' : 'вишок'}, ±${Math.round(e.sig)} м`);
+  bus.emit('drStart', { src: e.src, age: e.age == null ? null : Math.round(e.age), d: Math.round(e.d), sig: Math.round(e.sig) });
   placeOnRoute(e.d, clamp(e.sig, 100, 3000), spoof ? 'spoof' : 'timeout');
 }
 // Вручну: «На маршрут» — з найкращої оцінки або з точки, яку водій указав на карті.
@@ -289,7 +317,7 @@ export function snapToRoute(p = null) {
   return true;
 }
 // «Де ви?»: водій вибрав місто чи орієнтир на маршруті — ставимо туди позначку й ведемо далі.
-export function placeAtD(d) { if (!route) return false; bus.emit('drAct', { k: 'place', d }); placeOnRoute(d, 400, 'manual'); return true; }
+export function placeAtD(d) { if (!route) return false; bus.emit('drAct', { k: 'place', d }); placeOnRoute(d, 400, 'manual'); manualAt = Date.now(); return true; }
 export const estimateNow = () => estimateRd();
 // Швидкість від водія (спідометр фури): поки GPS немає, рахуємо за нею. 0 — «стою». null — авто.
 export function setManualSpeed(kmh) {
@@ -306,6 +334,32 @@ function netCorrect() {
   // водій щойно сам поставив точку — перші 1,5 км вишкам не перебивати (відлік від його точки, а не від останньої вишки)
   if (pos.reason === 'manual' && pos.drDist - (pos.manRef ?? pos.accRef) < 1500) return;
   const l = route.locate(net, kf.d); if (!l || l.off > Math.max(6000, 3 * net.acc)) return;
+  // (1.1.52) місце не підтверджене — перша ж мережева точка на рейсі краща за давню: ставимо туди, звідти — звичайне ведення
+  if (pos.unconf) {
+    const was = pos.rd;
+    log('info', `місце підтверджене вишками/Wi-Fi (±${Math.round(net.acc)} м)`);
+    placeOnRoute(l.d, clamp(Math.max(1500, net.acc), 300, 3000), 'net');
+    bus.emit('netReloc', { from: Math.round(was), to: Math.round(l.d), acc: Math.round(net.acc), unconf: true });
+    return;
+  }
+  // (1.1.52, журнал власника 01.12) Вишки й Wi-Fi кажуть «ви за 40 км попереду» з точністю 20–120 м, кілька разів поспіль, а позначка
+  // стоїть «чекаю» на давно пройденому повороті з похибкою «±15 м»: м'яка поправка (нижче) таке відкидала як випадковий викид.
+  // Дві мережеві точки за 2 хв, що збігаються між собою, далеко (понад 5 км і 5 своїх точностей) від позначки — переставляємо
+  // позначку туди. Мережеве місце буває хибним на 5–10 км (так було на М-03), тому — лише великий розрив і лише двічі поспіль;
+  // і не в перші 5 хв після того, як водій сам поставив позначку (він бачить дорогу).
+  { const now = Date.now();
+    netRel = netRel.filter(x => now - x.t <= 120000); netRel.push({ t: now, d: l.d, acc: net.acc });
+    const far = Math.abs(l.d - pos.rd) > Math.max(5000, 5 * net.acc) && net.acc <= 2000;
+    const twin = far && netRel.some(x => x.t < now - 4000 && Math.abs(x.d - l.d) < Math.max(1500, 2 * Math.max(x.acc, net.acc)));
+    if (twin && now - manualAt > 300000) {
+      const was = pos.rd;
+      log('warn', `розрахунок переставлено за вишками/Wi-Fi: ${Math.round((l.d - was) / 100) / 10} км (±${Math.round(net.acc)} м)`);
+      placeOnRoute(l.d, clamp(3 * net.acc, 300, 3000), 'net');
+      bus.emit('netReloc', { from: Math.round(was), to: Math.round(l.d), acc: Math.round(net.acc) });
+      netRel = [];
+      return;
+    }
+  }
   if (drTracker()) {
     const was = trk.est.d; trk.measure(l.d, net.acc, Date.now() / 1000); kf.d = trk.est.d; kf.measT = Date.now();
     if (Math.abs(trk.est.d - was) > 300) log('info', `розрахунок виправлено за вишками на ${Math.round(trk.est.d - was)} м`);
@@ -355,6 +409,7 @@ export function findTurns(idx) {
 // Гіроскоп відчув поворот: знаходимо такий самий поворот маршруту поблизу й ставимо позначку точно на нього.
 function onTurn(ang, ago) {
   if (drTracker()) return;                                            // хмара звіряє повороти сама, безперервно
+  if (pos.unconf) return;                                             // (1.1.52) місце не підтверджене — один схожий поворот нічого не доводить
   if (pos.mode !== 'dr' || !route || !pos.onRoute || pos.rd == null || !turns.length) return;
   const v = curSpeed(), at = pos.rd - v * ago;                        // де ми були посеред повороту
   const w = clamp(300 + 0.25 * (pos.drDist - pos.accRef) + pos.accBase, 400, 3000);
@@ -483,7 +538,7 @@ function accept(f) {
   vCruise = vCruise > 0.5 ? vCruise * 0.6 + sv * 0.4 : sv;
   vCruiseT = now; saveMotion(now);
   if (inUkraine(f)) hadUA = true;
-  pos.raw = f; lastFixT = now; pos.mode = 'gps';
+  pos.raw = f; lastFixT = now; pos.mode = 'gps'; pos.unconf = null;
   pos.lat = f.lat; pos.lon = f.lon; pos.acc = f.acc == null ? null : Math.round(f.acc); pos.spd = spd; pos.hdg = hdg;
   const loc = matchRoute(f, spd);
   if (loc && loc.off < 35) {              // притискаємо позначку до дороги
@@ -581,6 +636,7 @@ function exitDR(f) {
 function onGps(f) {
   const v = judge(f);
   if (f.sim) return;
+  bus.emit('gpsV', v);                                       // (1.1.52) рішення щодо точки — у журнал розробника (прийнято, відкинуто й чому)
   journal.push({ k: 'loc', rt: Date.now(), prov: f.prov, lat: +(+f.lat).toFixed(5), lon: +(+f.lon).toFixed(5), acc: f.acc == null ? null : Math.round(f.acc),
     spd: f.spd == null ? null : Math.round(f.spd * 10) / 10, brg: f.brg == null ? null : Math.round(f.brg), t: f.t, age: f.age, mock: f.mock || undefined,
     sats: f.prov === 'gps' && pos.sats ? `${pos.sats.used}/${pos.sats.vis}` + (pos.sats.cn0 != null ? '@' + Math.round(pos.sats.cn0) : '') : undefined, v, mode: pos.mode });
@@ -664,6 +720,7 @@ function judge(f) {
 
 // «Я тут»: водій сам ставить точку на карті (GPS підмінено, а вишки мовчать). Далі — розрахунок і кнопки ±100.
 export function setManual(p) {
+  manualAt = Date.now();
   if (route) { const l = route.locate(p, pos.rd); if (l && l.off < 300) { placeOnRoute(l.d, 50, 'manual'); saveGood(); return; } }
   const was = pos.mode;
   pos.lat = p.lat; pos.lon = p.lon; pos.acc = 50; pos.spd = 0;
@@ -721,7 +778,13 @@ function tick() {
     if (trk.o.gate) gateEvents(now); else calibrationCheck(now, before, e);
     const step = Math.max(0, e.d - pos.rd);
     pos.rd = e.d; const a = route.at(pos.rd); pos.lat = a.lat; pos.lon = a.lon; pos.hdg = a.brg;
-    pos.drDist += step; pos.spd = kf.v; pos.acc = Math.round(clamp(e.sig, 15, 9999));
+    // (1.1.52) позначка «чекає» на повороті, а фура їде (час у русі росте): найпевніше, вона вже за поворотом, і невідомо, наскільки.
+    // Хмара ж стискається об поворот (журнал 01.12: ±1164 → ±15 м за 6 хв «чекаю», а позначка відстала на 33 км). Показуємо чесно:
+    // похибка — не менше за половину шляху, який фура проїхала б за цей час у русі.
+    const gw = trk.g && trk.g.state === 'wait';
+    if (gw) { if (!waitMv) waitMv = { mv: trk.movT || 0 }; } else waitMv = null;
+    const waitGrow = waitMv ? 0.5 * Math.max(vCruise, 8) * Math.max(0, (trk.movT || 0) - waitMv.mv) : 0;
+    pos.drDist += step; pos.spd = kf.v; pos.acc = Math.round(clamp(Math.max(e.sig, waitGrow), 15, 99999));
     bus.emit('pos', pos);
     return;
   }
@@ -938,24 +1001,12 @@ export function start() {
   bus.on('gnssq', onGq);
   lastTick = Date.now();
   timer = setInterval(tick, 1000);
-  try {                                     // чесна швидкість до перезапуску (не старша 10 хв)
-    const m = JSON.parse(localStorage.getItem('reis.motion') || 'null');
-    if (m && m.v > 0.5 && Date.now() - m.t < 10 * 60000) { vCruise = Math.min(m.v, VMAX()); vCruiseT = m.t; }
-  } catch (_) {}
   setInterval(() => {                       // раз на 10 с — стан супутників і руху до журналу
     journal.push({ k: 'st', rt: Date.now(), mode: pos.mode, sats: pos.sats ? { ...pos.sats } : null, moving, vCruise: Math.round(vCruise * 10) / 10,
       apSpd: apSpd == null ? null : Math.round(apSpd * 10) / 10, apErr: apSpdErr == null ? null : Math.round(apSpdErr * 10) / 10, speed: speedView() });
     trimJournal();
   }, 10000);
-  try {                                     // після перезапуску — з останнього справжнього місця
-    const g = JSON.parse(localStorage.getItem('reis.lastGood') || 'null');
-    // (1.1.50) а якщо до перезапуску вели без GPS і цей розрахунок новіший — з нього (інакше позначка на старій точці)
-    const r = JSON.parse(localStorage.getItem(DR_KEY) || 'null');
-    if (r && r.t && Date.now() - r.t < DR_FRESH && r.lat != null && (!g || !g.t || r.t > g.t)) {
-      resumeDr = r; drStored = true;
-      onGps({ prov: 'saved', lat: r.lat, lon: r.lon, acc: clamp(+r.sig || 300, 300, 3000), age: Math.round((Date.now() - r.t) / 1000), t: r.t });
-    } else if (g && g.lat != null) onGps({ prov: 'saved', lat: g.lat, lon: g.lon, acc: 300, age: Math.round((Date.now() - g.t) / 1000), t: g.t });
-  } catch (_) {}
+  restoreSaved();
   // сторінка от-от зникне (перезапуск після оновлення, система вивантажує) — зберегти розрахунок саме зараз
   const bye = () => saveDr(true);
   window.addEventListener('pagehide', bye); window.addEventListener('beforeunload', bye);
@@ -966,6 +1017,32 @@ let lastMans = null;
 bus.on('devlogNeedRoute', () => { if (route) bus.emit('navRoute', { c: route.c, mans: lastMans }); });
 // Стенд перевірки ведення без GPS (tests/bench): ті самі обробники, але час і такт задає стенд
 // (1.1.51) і рівень сигналу та супутники — повторення журналу «Допомога в розробці» (tools/devlog/replay.mjs) бачить «глушіння», як телефон
+// Після перезапуску — з останнього справжнього місця; (1.1.50) а якщо до перезапуску вели без GPS і цей розрахунок новіший — з нього.
+function restoreSaved() {
+  try {
+    const m = JSON.parse(localStorage.getItem('reis.motion') || 'null');            // чесна швидкість до перезапуску (не старша 10 хв)
+    if (m && m.v > 0.5 && Date.now() - m.t < 10 * 60000) { vCruise = Math.min(m.v, VMAX()); vCruiseT = m.t; }
+  } catch (_) {}
+  try {
+    const g = JSON.parse(localStorage.getItem('reis.lastGood') || 'null');
+    const r = JSON.parse(localStorage.getItem(DR_KEY) || 'null');
+    if (r && r.t && Date.now() - r.t < DR_FRESH && r.lat != null && (!g || !g.t || r.t > g.t)) {
+      resumeDr = r; drStored = true;
+      onGps({ prov: 'saved', lat: r.lat, lon: r.lon, acc: clamp(+r.sig || 300, 300, 3000), age: Math.round((Date.now() - r.t) / 1000), t: r.t });
+    } else if (g && g.lat != null) onGps({ prov: 'saved', lat: g.lat, lon: g.lon, acc: 300, age: Math.round((Date.now() - g.t) / 1000), t: g.t });
+  } catch (_) {}
+}
+// (1.1.52) Повторення журналу на стенді (tools/devlog/replay.mjs): у журналі посередині рядок 'i' — програму перезапустили (оновлення,
+// система вивантажила). Стан ведення — з нуля, як після завантаження сторінки; збережене (reis.lastGood, reis.drState) — як було.
+// opts.noDrState — як до 1.1.50: збереженого розрахунку немає (перевірити, що сталося б зі старою версією).
+export function benchRestart(opts = {}) {
+  if (opts.noDrState) { try { localStorage.removeItem(DR_KEY); } catch (_) {} } else saveDr(true);
+  startT = Date.now(); lastFixT = 0; lockT = 0; kf.on = false; cand = []; badRun = 0; carry = 0; resumeDr = null; drStored = false;
+  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0;
+  Object.assign(pos, { mode: 'none', lat: null, lon: null, acc: null, spd: 0, hdg: 0, raw: null, pending: null, rd: null, onRoute: false, off: 0,
+    reason: '', drDist: 0, accRef: 0, accBase: 15, unconf: null });
+  restoreSaved();
+}
 export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); bus.on('gnssq', onGq); bus.on('gnss', g => { pos.sats = g; }); lastTick = Date.now(); }
 /** Стенд: забути поправку шини й курс модуля (свіжий телефон). */
 export function busReset() { busK = 1; busKn = 0; busSg = busSb = 0; modYawT = 0; ySrc = null; yOff = 0; yLast = null; }

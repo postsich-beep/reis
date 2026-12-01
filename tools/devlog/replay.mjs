@@ -1,12 +1,14 @@
 // Повторення поїздки з журналу «Допомога в розробці» на стенді: ті самі точки GPS, датчики, рейс і дотики водія —
 // у той самий код ведення (web/js/nav.js), секунда в секунду. Так складне місце з дороги стає перевіркою: виправили —
 // прогнали журнал ще раз і бачимо, що позначка вже не стоїть.
-//   node tools/devlog/replay.mjs <журнал.json> [--from ГГ:ХХ] [--to ГГ:ХХ] [--every 10] [--opts '{"gHold":false}']
+//   node tools/devlog/replay.mjs <журнал.json> [--from ГГ:ХХ] [--to ГГ:ХХ] [--every 10] [--opts '{"gHold":false}'] [--no-drstate]
 // Друкує: щосекундно (кожні --every с) — режим, відстань уздовж рейсу, стан замка на повороті; події (пройдено, «був?»);
 // у кінці — де повторення розійшлося з тим, що записав телефон (ГПСЧ у хмарі інший, тож невеликі розбіжності — норма).
 // (1.1.51) Позначки водія («жучок») друкуються завжди, коли входять у --from/--to; перерви в журналі довші за 2 хв (програму
 // закрили, журнал вимикали) пропускаємо одним кроком, а не секунда за секундою. Файл «останні 30 хв / 2 год» має на початку рейс,
 // що був до шматка, але стан ведення на початку шматка повторення не знає — перші хвилини можуть розходитися з телефоном.
+// (1.1.52) Рядок 'i' посередині журналу — програму перезапустили: повторення теж «перезапускає» ведення (nav.benchRestart) зі
+// збереженим перед тим (reis.lastGood, reis.drState). --no-drstate — як до 1.1.50, без збереженого розрахунку.
 // Журнали — особисті поїздки: у репозиторій не класти (тека devlogs/ у .gitignore).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -34,7 +36,9 @@ const from = at(opt('from')) || -Infinity, to = at(opt('to')) || Infinity, every
 bus.on('cpPass', e => NOW >= from && NOW <= to && console.log(hm(NOW), 'ПРОЙДЕНО', JSON.stringify(e).slice(0, 160)));
 bus.on('cpAsk', e => NOW >= from && NOW <= to && console.log(hm(NOW), '«БУВ?»', JSON.stringify(e).slice(0, 160)));
 const logged = new Map(); for (const r of rows) if (r[0] === 'p') logged.set(Math.round(r[1] / 1000), r[2]);
-let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [];
+let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [], firstI = true;
+const noDr = args.includes('--no-drstate');
+for (const ev of ['drStart', 'posUnconf', 'netReloc', 'drResume']) bus.on(ev, e => NOW >= from && NOW <= to && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 160)));
 const act = a => { if (!a) return; if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
 function tick() {
   nav.benchTick();
@@ -51,6 +55,7 @@ for (const r of rows) {
   else if (r[0] === 'g') bus.emit('gps', r[2]);
   else if (r[0] === 's') bus.emit('sens', r[2]);
   else if (r[0] === 'm') bus.emit('modSens', r[2]);
+  else if (r[0] === 'i') { if (firstI) firstI = false; else { console.log(hm(NOW), 'ПЕРЕЗАПУСК програми' + (noDr ? ' (без збереженого розрахунку, як до 1.1.50)' : '')); nav.benchRestart({ noDrState: noDr }); } }
   else if (r[0] === 'q') bus.emit('gnssq', r[2]);                   // (1.1.51) рівень сигналу — за ним nav.js вирішує «глушіння»
   else if (r[0] === 'n') bus.emit('gnss', r[2]);
   else if (r[0] === 'a') act(r[2]);
