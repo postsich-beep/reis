@@ -85,8 +85,9 @@ body[data-theme="night"] .strip[data-level="none"] .c-red::before{background:var
 /* ---- права рейка ---- */
 #rail{position:absolute;right:10px;top:calc(var(--st) + var(--th,140px) + 18px);display:flex;flex-direction:column;gap:9px;z-index:4}
 /* (1.1.55, розбір інтерфейсу) плашка подій розкривається й згортається, а кнопки праворуч стоять: місце рахуємо під найвищий звичайний
-   верхній блок (маневр 62 + подія у два рядки 53); вищий блок — посуває, як і раніше. Лише на високих екранах: на низьких стовпчику тісно. */
-@media (orientation:portrait) and (min-height:700px){ #rail{top:calc(var(--st) + max(var(--th,140px), 115px) + 18px)} }
+   верхній блок (маневр 62 + подія у два рядки 53); вищий блок — посуває, як і раніше. Лише на високих екранах (від 760 px): на
+   нижчих стовпчику тісно — там кнопки довелося б зменшити чи поставити у два ряди. */
+@media (orientation:portrait) and (min-height:760px){ #rail{top:calc(var(--st) + max(var(--th,140px), 115px) + 18px)} }
 .rb{width:50px;height:50px;border-radius:50%;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);display:grid;place-items:center;font:700 var(--fs-m)/1 var(--f-num)}
 .rb svg{width:26px;height:26px}
 .rb.on{background:var(--ink);color:var(--panel)}
@@ -274,7 +275,7 @@ body[data-theme="night"] .strip[data-level="none"] .c-red::before{background:var
 /* спливаючі сповіщення і вибір точки */
 /* (1.1.24) повідомлення під маневром стиснуто: менші поля й проміжки, щільніші рядки — шрифт той самий; три повідомлення займають
    приблизно вдвічі менше місця */
-#toasts{position:absolute;left:10px;right:10px;top:calc(var(--st) + var(--th,140px) + 10px);display:flex;flex-direction:column;gap:4px;z-index:4;pointer-events:none}
+#toasts{position:absolute;left:10px;right:10px;top:calc(var(--st) + var(--th,140px) + 10px + var(--hh,0px));display:flex;flex-direction:column;gap:4px;z-index:4;pointer-events:none}
 .toast{white-space:pre-line;pointer-events:auto;background:var(--panel);color:var(--ink);border-radius:var(--rad-s);box-shadow:var(--shadow);padding:5px 10px 5px 15px;position:relative;overflow:hidden;font-size:var(--fs-m);line-height:1.2;max-width:calc(100% - 66px);animation:slide .25s ease-out}
 .toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--ink-2)}
 .toast.red::before{background:var(--red)}.toast.yellow::before{background:var(--yellow)}.toast.green::before{background:var(--green)}
@@ -585,6 +586,7 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .strip.alone.calm{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
 /* (1.1.54) згорнута плашка подій: лише лічильники за кольорами; дотик — розкрити */
 .strip.mini{width:auto;max-width:100%;align-self:flex-start;min-height:48px;min-width:56px;justify-content:center;padding:6px 14px;gap:0}
+@media (max-height:600px){ .strip.mini{min-height:40px} }      /* низьке вікно: кожен піксель верхнього блока посуває кнопки праворуч */
 .strip.mini .strip-dot,.strip.mini .strip-text{display:none}
 .strip.mini .strip-counts{font-size:var(--fs-l);gap:10px} .strip.mini .strip-counts i::before{width:11px;height:11px}
 /* (1.1.55) рядок під плашкою маневру: плашка подій + табличка «де їдемо». Табличка — мовою дорожніх знаків: біла з чорною
@@ -597,6 +599,7 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .top-row .strip.alone.calm .strip-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .here{flex:0 0 auto;min-width:0;max-width:62%;box-sizing:border-box;height:36px;margin-top:6px;padding:0 10px;border:2px solid #14171c;border-radius:6px;background:#fff;color:#14171c;font:700 var(--fs-xl)/32px var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .here[hidden]{display:none}
+.here.float{position:absolute;left:0;top:calc(100% + 6px);margin-top:0;max-width:62%}      /* плашки подій немає — «висить» під блоком, висоти не додає */
 .strip:not(.mini):not(.calm):not([hidden]) ~ .here{display:none}      /* розкрита подія важливіша: на ці секунди табличку ховаємо */
 .strip.mini ~ .here,.strip.alone.calm ~ .here{margin-top:0}
 .here.out{background-image:linear-gradient(to top right,transparent calc(50% - 2px),#d3232f calc(50% - 2px),#d3232f calc(50% + 2px),transparent calc(50% + 2px))}

@@ -545,6 +545,14 @@ export async function resumeTrip() {
 const STRIP_MS = { red: 20000, yellow: 12000, green: 10000 }, STRIP_TAP_MS = 15000;
 let stripOpen = { id: null, until: 0 }, stripTimer = null;
 function stripShow(id, ms) { stripOpen = { id, until: Date.now() + ms }; }
+// (1.1.55) Табличка «де їдемо» не повинна міняти висоту верхнього блока: від неї залежать кнопки праворуч і місце стрілки на карті.
+// Є рядок плашки подій (згорнута чи спокійна) — табличка стоїть у ньому. Плашку сховано (рейс, подій немає) — табличка «висить»
+// під блоком і місця не займає; спливні написи тоді починаються нижче (--hh).
+function hereFloat() {
+  const el = $('here'), fl = !el.hidden && $('strip').hidden;
+  el.classList.toggle('float', fl);
+  document.documentElement.style.setProperty('--hh', fl ? '46px' : '0px');      // 6 + 36 (табличка) + проміжок
+}
 function stripUpdate() {
   const s = strip(), el = $('strip');
   const off = !S.lookahead, calm = off || !s.top, manOn = !$('man').hidden, now = Date.now();
@@ -555,7 +563,7 @@ function stripUpdate() {
   el.classList.toggle('calm', calm);
   if (el.classList.contains('mini') !== mini) { el.classList.toggle('mini', mini); requestAnimationFrame(layoutVars); }
   const hide = calm && manOn;
-  if (el.hidden !== hide) { el.hidden = hide; $('top').classList.toggle('nostrip', hide); requestAnimationFrame(layoutVars); }
+  if (el.hidden !== hide) { el.hidden = hide; $('top').classList.toggle('nostrip', hide); hereFloat(); requestAnimationFrame(layoutVars); }
   const h0 = el.offsetHeight;
   $('stripText').textContent = off ? t('stripOff') : mini ? '' : s.top ? ((s.label ? s.label + ' · ' : '') + (s.top.sum || s.top.text)).replace(/\s+/g, ' ').slice(0, 140) : t('stripEmpty');
   el.setAttribute('aria-label', mini ? t('stripMini') : '');
@@ -2085,7 +2093,7 @@ export function initUI() {
       el.setAttribute('aria-label', h.kind === 'town' ? t('hereTown', h.text) : h.kind === 'out' ? t('hereOut', h.text) : t('hereRoad', h.text));
       if (h.kind !== 'out') { void el.offsetWidth; el.classList.add('pop'); }
     }
-    if (was !== el.hidden) requestAnimationFrame(layoutVars);
+    hereFloat();
   });
   bus.on('chat', () => refresh('chat'));
   bus.on('micLevel', v => { const e = $('micLvl'); if (e) e.style.width = Math.round(v * 100) + '%'; });

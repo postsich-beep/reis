@@ -3870,7 +3870,7 @@ if (run('32')) try {
     ok(`[${T}] (1.1.24) GPS — кружечок ЛІВОРУЧ унизу від круга швидкості (знак обмеження — ліворуч угорі), притиснутий до краю екрана: 52×52 (1.1.26: на 20 % більший, як і круг), не лягає на нижню плашку, нічим не перекритий; праворуч від круга нічого не стирчить`, g0.w === 52 && g0.h === 52 && g0.seen && g0.l >= 2 && g0.cx < spd.l + 12 && g0.cx > spd.l - 16 && g0.r <= spd.r && g0.cy > spd.cy + 20 && g0.b <= spd.b + 10 && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ g0, spd, bt: bt.t, lay: await page.evaluate(layoutCheck) }));
     if (!land && sc.w < 1010) { const ear = await box('#tabbar .tb-main'), tl = await box('#tilt');
       ok(`[${T}] (1.1.26) круг швидкості на 20 % більший (${spd.w} замість 92); (1.1.28) опущений до плашки — на ${ear.t - spd.b} px над її рівною лівою частиною; кружечок GPS — за ${ear.t - g0.b} px над нею`, spd.w === 110 && spd.h === 110 && ear.t - spd.b >= 12 && ear.t - spd.b <= 16 && g0.b <= ear.t - 8 && g0.b >= ear.t - 12, JSON.stringify({ spd, ear, tl, g0 })); }
-    ok(`[${T}] GPS немає — кружечок червоний, для озвучення «${g0.label}»`, /g-bad/.test(g0.cls) && /rgb\(2\d\d, \d\d, \d\d\)/.test(g0.bg) && !!g0.label && !/^GPS ±/.test(g0.label), JSON.stringify(g0));
+    ok(`[${T}] GPS немає — кружечок червоний (удень — суцільний; (1.1.55) уночі — червоне кільце, щоб не світив годинами), для озвучення «${g0.label}»`, /g-bad/.test(g0.cls) && (/rgb\(2\d\d, \d\d, \d\d\)/.test(g0.bg) || (g0.border === 'rgb(197, 53, 59)' && g0.color === 'rgb(255, 123, 128)')) && !!g0.label && !/^GPS ±/.test(g0.label), JSON.stringify(g0));
     await emitN('loc', { prov: 'gps', lat: coords[4][0], lon: coords[4][1], acc: 5, spd: 0, t: Date.now() }); await sleep(900);
     const g1 = await box('#spdGps');
     ok(`[${T}] GPS є — кружечок зелений («${g1.label}»)`, /g-ok/.test(g1.cls) && g1.color === 'rgb(47, 158, 98)' && /^GPS ±/.test(g1.label), JSON.stringify(g1));
@@ -3909,7 +3909,7 @@ if (run('32')) try {
     ok(`[${T}] ліворуч у плашці — час («${tb.eta}»); рейсу немає — більше нічого`, /^\d\d:\d\d$/.test(tb.eta) && tb.remain.length === 0, JSON.stringify({ eta: tb.eta, remain: tb.remain }));
     const ct0 = await calTile(page);
     ok(`[${T}] праворуч угорі, як і були, кнопки налаштувань і виду карти (з 1.1.28 — ще й звуку); «Телефон» (калібрування) — плитка у швидких налаштуваннях, остання з ${ct0 && ct0.n}${sc.w >= 700 ? '' : ' — у правій нижній клітинці (три в ряд)'}: значок лінією, ${ct0 && ct0.w}×${ct0 && ct0.h}`,
-      /^bQuick,bMap,bSnd(,bSearch)?$/.test(tb.rail.map(x => x.id).join()) && !!ct0 && ct0.last && ct0.n === 9 && ct0.label === 'Телефон' && (sc.w >= 700 || (ct0.fromRight <= 2 && ct0.fromBottom <= 2)) && ct0.w >= 80 && ct0.h >= 64 && ct0.inView && ct0.fills === 0 && ct0.fits, JSON.stringify({ rail: tb.rail.map(x => x.id), ct0 }));
+      /^bQuick,bMap,bSnd(,bSearch)?(,bDevMark)?$/.test(tb.rail.map(x => x.id).join()) && !tb.rail.some(x => x.id === 'bDevMark' && x.w > 0) && !!ct0 && ct0.last && ct0.n === 9 && ct0.label === 'Телефон' && (sc.w >= 700 || (ct0.fromRight <= 2 && ct0.fromBottom <= 2)) && ct0.w >= 80 && ct0.h >= 64 && ct0.inView && ct0.fills === 0 && ct0.fits, JSON.stringify({ rail: tb.rail.map(x => x.id), ct0 }));
     ok(`[${T}] калібрування ще не робили — плитка не світиться («${ct0 && ct0.state}»); позначок на маршруті немає — «Мітки» не світяться, числа немає`, !/cal-ok/.test(ct0.cls) && ct0.state === 'калібрування' && !/has/.test(tb.rep) && !tb.badge && tb.repLbl === 'Позначити подію на дорозі', JSON.stringify({ ct0, rep: tb.rep }));
     ok(`[${T}] нижня плашка: нічого не накладається й не обрізано`, (await page.evaluate(layoutCheck)).length === 0 && (await readCheck(page, '#tabbar')).length === 0, JSON.stringify([await page.evaluate(layoutCheck), await readCheck(page, '#tabbar')]));
     await shot(page, '48-bar-' + sc.n);
@@ -4110,9 +4110,11 @@ if (run('33')) for (const sc of [...SCREENS.filter(x => ['S10', 'tiny', 'land', 
     await sleep(1200);
     const ts = await app(page, () => { const box = document.getElementById('toasts'), els = [...box.querySelectorAll('.toast')]; return { gap: parseFloat(getComputedStyle(box).rowGap || getComputedStyle(box).gap), list: els.map(e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { txt: e.textContent.trim(), h: Math.round(r.height), fs: parseFloat(cs.fontSize), lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)) }; }) }; });
     const rp0 = ts.list.filter(x => /(Поліція|Транспортна служба) · \d+ хв тому/.test(x.txt));
+    // (1.1.55) подію, що розкрита в плашці згори, спливним написом не дублюємо: у плашці — одна, спливним — інша
+    const stripTxt = await app(page, () => { const e = document.getElementById('strip'); return e.hidden || e.classList.contains('mini') ? '' : document.getElementById('stripText').textContent; });
     // (п. 14, 29.11) у дорозі повідомлення крупніші — 18 px (було 15): рядок 34 px, два — 56; поля й проміжки — як у 1.1.24
     ok(`[${T}] (1.1.24) повідомлення під маневром стиснуто, (п. 14) у дорозі 18 px: рядок ≤ 35 px, два рядки ≤ 57 px, проміжок ${ts.gap} px; про позначку водія — лише суть («${rp0[0] ? rp0[0].txt : ''}»), без «попереду — позначка водія»`,
-      rp0.length >= 1 && ts.gap <= 4 && ts.list.every(x => x.fs === 18 && x.h <= x.lines * 22 + 13 && x.h >= 28) && rp0.every(x => !/попереду|позначка водія/.test(x.txt) && x.lines <= (sc.w >= 360 ? 2 : 3)) && (sc.w < 390 || land || rp0.some(x => x.lines === 1)), JSON.stringify(ts));
+      rp0.length >= 1 && ts.gap <= 4 && ts.list.every(x => x.fs === 18 && x.h <= x.lines * 22 + 13 && x.h >= 28) && rp0.every(x => !/попереду|позначка водія/.test(x.txt) && x.lines <= (sc.w >= 360 ? 2 : 3)) && (sc.w < 390 || land || rp0.some(x => x.lines === 1) || /Поліція|Транспортна служба/.test(stripTxt)) && !rp0.some(x => stripTxt && stripTxt.includes(x.txt)), JSON.stringify({ ...ts, stripTxt }));
     await shot(page, '51-toasts-' + sc.n); }
   // стан відкритої панелі: чи на весь екран, що закрито, де галочка
   const pst = () => app(page, () => { const P = document.getElementById('panel'), r = P.getBoundingClientRect(), ok = document.getElementById('panelOk'), o = ok.getBoundingClientRect(), cs = getComputedStyle(ok), x = document.getElementById('panelClose'), st = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) || 0;
@@ -4552,7 +4554,7 @@ if (run('36')) for (const sc of [...SCREENS.filter(x => ['S10', 'small', 'tiny',
     else if (phone) ok(`[${T}] (1.1.28) стовпчиком кнопки дістали б до кнопок над повзунком — кнопка звуку ліворуч від швидких налаштувань, в один ряд (проміжок ${a.snd ? Math.round(a.quick.l - a.snd.r) : '?'} px), стовпчик кнопок не дістає до кнопок унизу`,
       !!a.snd && near(a.snd.t, a.quick.t) && near(a.quick.l - a.snd.r, 10) && near(a.snd.w, a.map.w), JSON.stringify({ snd: a.snd, quick: a.quick }));
     if (exact) ok(`[${T}] кнопки справа вгорі — на тій самій осі (${a.quick.cx}, ${a.map.cx} | повзунок ${a.tilt.cx}); між ними ${Math.round(a.map.t - a.quick.b)} px, до верхньої плашки ${Math.round(a.quick.t - a.top.b)} px`,
-      near(a.quick.cx, a.tilt.cx) && near(a.map.cx, a.tilt.cx) && near(a.map.t - a.quick.b, rg) && near(a.quick.t - a.top.b, 10), JSON.stringify({ quick: a.quick, map: a.map, tilt: a.tilt, top: a.top }));
+      near(a.quick.cx, a.tilt.cx) && near(a.map.cx, a.tilt.cx) && near(a.map.t - a.quick.b, rg) && (sc.h >= 760 && sc.w < sc.h ? a.quick.t - a.top.b >= 9 : near(a.quick.t - a.top.b, 10)), JSON.stringify({ quick: a.quick, map: a.map, tilt: a.tilt, top: a.top }));
     ok(`[${T}] круги ліворуч опущено до плашки: кружечок GPS — за ${Math.round(a.flat.t - a.gps.b)} px над нею; від лівого краю (${a.gps.l}) стільки ж, як «Моє місце» від правого (${+(a.W - a.center.r).toFixed(1)})`,
       near(a.flat.t - a.gps.b, 10) && near(a.gps.l, a.W - a.center.r) && a.speed.b <= a.flat.t - 4, JSON.stringify({ gps: a.gps, speed: a.speed, flat: a.flat, center: a.center }));
     ok(`[${T}] ⓘ (про карту) — у кутку між плашкою й виступом повзунка: не в стовпчику кнопок, нічого не закриває`, !!a.attr && a.attr.r <= a.tilt.l + 1 && a.attr.b <= a.flat.t && a.attr.t >= a.bar.t && (await lay()).length === 0, JSON.stringify({ attr: a.attr, tilt: a.tilt, lay: await lay() }));
@@ -4598,9 +4600,9 @@ if (run('36')) for (const sc of [...SCREENS.filter(x => ['S10', 'small', 'tiny',
   await page.click('#bFwd100'); await sleep(300);
   ok(`[${T}] кнопки на новому місці працюють: ↑100 зсуває позначку вперед, «Моє місце» повертає стеження`, await app(page, () => window.__app.nav.pos.mode === 'dr') && (await page.click('#bCenter'), await sleep(400), await app(page, () => window.__app.map.view.follow && document.getElementById('bCenter').hidden)));
   if (sc.n === 'xiaomi') {
-    const snd = () => app(page, () => { const b = document.getElementById('bSnd'); return { voice: window.__app.S.voice, off: b.classList.contains('off'), pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'), bg: getComputedStyle(b).backgroundColor }; });
+    const snd = () => app(page, () => { const b = document.getElementById('bSnd'); return { voice: window.__app.S.voice, off: b.classList.contains('off'), pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'), bg: getComputedStyle(b).backgroundColor, night: document.body.dataset.theme === 'night' }; });
     const s0 = await snd(); await page.click('#bSnd'); await sleep(300); const s1 = await snd(); await shot(page, `60-grid-${sc.n}-5-mute`); await page.click('#bSnd'); await sleep(300); const s2 = await snd();
-    ok(`[${T}] кнопка звуку: дотик — звук вимкнено (помаранчева, не червона — червона відволікала; «${s1.label}»), ще дотик — увімкнено`, s0.voice === true && !s0.off && s1.voice === false && s1.off && s1.pressed === 'false' && /вимкнено/.test(s1.label) && s1.bg === 'rgb(245, 163, 0)' && s2.voice === true && !s2.off, JSON.stringify({ s0, s1, s2 }));
+    ok(`[${T}] кнопка звуку: дотик — звук вимкнено (удень помаранчева, не червона — червона відволікала; (1.1.55) уночі сіра, як решта кнопок; «${s1.label}»), ще дотик — увімкнено`, s0.voice === true && !s0.off && s1.voice === false && s1.off && s1.pressed === 'false' && /вимкнено/.test(s1.label) && (s1.night ? s1.bg === s0.bg : s1.bg === 'rgb(245, 163, 0)') && s2.voice === true && !s2.off, JSON.stringify({ s0, s1, s2 }));
   }
   ok(`[${T}] прохід 36 без помилок JS`, errors.length === 0, errors.join(' | '));
   await ctx.close();
@@ -8395,7 +8397,7 @@ if (run('68')) try {
 /* ============ прохід 69 (1.1.54): верхня плашка подій показує повідомлення кілька секунд і згортається до лічильників; «за кермом» — без напису ============ */
 if (run('69')) try {
   const { page, ctx, errors } = await newPage(true);
-  const st = () => app(page, () => { const e = document.getElementById('strip'), r = e.getBoundingClientRect(); return { level: e.dataset.level, mini: e.classList.contains('mini'), hidden: e.hidden, text: document.getElementById('stripText').textContent, counts: document.getElementById('stripCounts').textContent, w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, panel: !document.getElementById('panel').hidden }; });
+  const st = () => app(page, () => { const e = document.getElementById('strip'), r = e.getBoundingClientRect(); return { rail: Math.round(document.getElementById('rail').getBoundingClientRect().top), level: e.dataset.level, mini: e.classList.contains('mini'), hidden: e.hidden, text: document.getElementById('stripText').textContent, counts: document.getElementById('stripCounts').textContent, w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, panel: !document.getElementById('panel').hidden }; });
   // стенд сам підкидає тривогу, канали й погоду — тут вони зайві: вимикаємо й чистимо стрічку
   await app(page, () => { const A = window.__app; A.S.air = false; A.S.tg = false; A.S.weather = false; A.feed.clearFeed(); }); await sleep(400);
   await app(page, p => window.__reis('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 6, spd: 0, brg: 0, t: Date.now() }), coords[0]); await sleep(600);
@@ -8416,6 +8418,8 @@ if (run('69')) try {
   const c = await st();
   ok('69: за 12 с плашка згортається до маленької — лише лічильник подій, тексту немає, карту не закриває', c.mini && c.level === 'none' && c.text === '' && /1/.test(c.counts) && c.w < c.vw * 0.4 && c.h >= 48 && c.h <= 50 && !c.hidden, JSON.stringify(c));
   await shot(page, '69-strip-mini');
+  // (1.1.55, розбір інтерфейсу) плашка розкрилась і згорнулась — стовпчик кнопок праворуч стоїть на місці (екран від 760 px заввишки)
+  ok('69: кнопки праворуч не стрибають разом із плашкою: розкрита й згорнута — той самий верх стовпчика', b.rail === c.rail && a.rail === b.rail, JSON.stringify({ calm: a.rail, open: b.rail, mini: c.rail }));
   // г) дотик до маленької — розкрилась знову (панель не відкривається); ще дотик — «Події»
   await page.click('#strip'); await sleep(500);
   const d = await st();
@@ -8497,11 +8501,14 @@ if (run('70')) try {
   // е) у рейсі номер береться з поточного маневру (назви від сервера маршрутів), і без GPS теж
   const n = coords.length, mans = names.map(([type, ins, street], i) => ({ type, ins, street, streets: street ? [street] : [], i0: turnIdx[Math.min(i, turnIdx.length - 1)], i1: turnIdx[Math.min(i + 1, turnIdx.length - 1)], len: 1000, time: 60 }));
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), { id: 't-70', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' }, route: { coords, mans, dist: 26800, time: 1700 } }); await sleep(500);
+  await app(page, () => { const A = window.__app; A.S.lookahead = false; A.feed.clearFeed(); A.bus.emit('feed'); }); await sleep(400);      // рейс без подій: плашку під маневром сховано
   const g1 = await app(page, async ([p, t]) => { const m = await import('/js/here.js'), A = window.__app, P = A.nav.pos, G = A.guide.g, k = G.route.mans.findIndex(x => (x.streets || []).includes('М-03'));
     const keep = { lat: P.lat, lon: P.lon, mode: P.mode, acc: P.acc, unconf: P.unconf, manI: G.manI };
     Object.assign(P, { lat: p[0], lon: p[1], mode: 'gps', acc: 6, unconf: null }); G.manI = k; m.tick(t); m.tick(t + 2500); m.tick(t + 6000); m.tick(t + 9000);
-    const r = { k, kind: m.here.kind, text: m.here.text, cls: document.getElementById('here').className }; Object.assign(P, { lat: keep.lat, lon: keep.lon, mode: keep.mode, acc: keep.acc, unconf: keep.unconf }); G.manI = keep.manI; return r; }, [out, T0 + 60000]);
+    const H = document.getElementById('here'), T = document.getElementById('top').getBoundingClientRect(), M2 = document.getElementById('man').getBoundingClientRect(), hr = H.getBoundingClientRect(), tb = document.getElementById('toasts').getBoundingClientRect();
+    const r = { k, kind: m.here.kind, text: m.here.text, cls: H.className, strip: document.getElementById('strip').hidden, topH: Math.round(T.height), manH: Math.round(M2.height), hereTop: Math.round(hr.top - T.bottom), toastTop: Math.round(tb.top - T.bottom) }; Object.assign(P, { lat: keep.lat, lon: keep.lon, mode: keep.mode, acc: keep.acc, unconf: keep.unconf }); G.manI = keep.manI; return r; }, [out, T0 + 60000]);
   ok('70: у рейсі на маневрі «М-03» — червона табличка «М-03»', g1.k >= 0 && g1.kind === 'road' && g1.text === 'М-03' && /here road red/.test(g1.cls), JSON.stringify(g1));
+  ok('70: у рейсі без подій (плашки немає) табличка «висить» під верхнім блоком і його висоти не міняє (кнопки праворуч і стрілка на карті не зсуваються); спливні написи починаються під нею', g1.strip && / float/.test(g1.cls) && g1.topH === g1.manH && g1.hereTop >= 0 && g1.hereTop <= 6 && g1.toastTop >= 6 + 36 + 6, JSON.stringify(g1));
   // є) значок «звук вимкнено»: динамік, перекреслений навскіс; уночі — сірий без заливки (власник: «щоб не брав на себе багато уваги»), удень — помаранчевий, як було
   const snd = async theme => { await app(page, th => { const A = window.__app; A.S.theme = th; A.map.applyTheme(); A.S.voice = false; A.bus.emit('settings', 'voice'); }, theme); await sleep(500);
     return app(page, () => { const b = document.getElementById('bSnd'), cs = getComputedStyle(b); return { off: b.classList.contains('off'), bg: cs.backgroundColor, color: cs.color, slash: /M4 4l16 16/.test(b.innerHTML), label: b.getAttribute('aria-label') }; }); };
