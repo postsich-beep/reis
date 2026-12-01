@@ -26,7 +26,19 @@ globalThis.document = { addEventListener() {}, hidden: false };
 const rows = J.rows.slice().sort((a, b) => a[1] - b[1]);
 let NOW = rows.length ? rows[0][1] : Date.now(); Date.now = () => NOW; globalThis.performance = { now: () => NOW };
 const core = await import('../../web/js/core.js'), nav = await import('../../web/js/nav.js'), locate = await import('../../web/js/locate.js');
-const agent = await import('../../web/js/agent.js'); agent.agInit();                                   // (1.1.54) «Штурман» — на тих самих подіях
+const agent = await import('../../web/js/agent.js');
+// (1.1.54) --score: кожна точна НОВА точка вишок на рейсі — перевірка: де в цю мить (ще до точки) стояли позначка повторення,
+// позначка телефона й версія «Штурмана». Слухача ставимо раніше за Штурмана — він точки ще не бачив.
+const score = { rep: [], tel: [], ag: [], agAll: [] }; let prevFix = null, lastTel = null;
+if (args.includes('--score')) core.bus.on('netFix', f => {
+  const R = nav.navRoute(); if (!R || f.acc > 150) return; const same = prevFix && prevFix.lat === f.lat && prevFix.lon === f.lon; prevFix = f; if (same) return;
+  const l = R.locate(f, null); if (!l || l.off > Math.max(400, 3 * f.acc)) return;
+  const P = nav.pos, v = agent.view();
+  if (P.mode === 'dr' && P.rd != null && P.onRoute) score.rep.push(Math.abs(P.rd - l.d));
+  if (lastTel != null) score.tel.push(Math.abs(lastTel - l.d));
+  if (v.st === 'found') score.ag.push(Math.abs(v.d - l.d)); if (v.d != null) score.agAll.push(Math.abs(v.d - l.d));
+});
+agent.agInit();                                                        // (1.1.54) «Штурман» — на тих самих подіях
 locate.locInit({ noTimer: true });                                     // (1.1.53) протокол «Де я?» — крок щосекунди разом із веденням
 const { RouteIndex, bus, S } = core, M = J.meta || {};
 if (M.truck) S.truck = M.truck; if (M.drAlgo) S.drAlgo = M.drAlgo; if (M.accUse) S.accUse = M.accUse; if (M.gyroCal) S.gyroCal = M.gyroCal;
@@ -45,6 +57,7 @@ const act = a => { if (!a) return; if (a.k === 'claim') locate.declare(a.by || '
 function tick() {
   nav.benchTick(); locate.locTick(NOW);
   const P = nav.pos, st = nav.debugState().pf, g = st && st.gate, sec = Math.round(NOW / 1000), L = logged.get(sec);
+  if (L) lastTel = L.rd != null && L.m === 'dr' ? L.rd : null;
   if (L && L.rd != null && P.rd != null && P.mode === 'dr') diff.push({ t: NOW, d: P.rd - L.rd });
   if (NOW >= from && NOW <= to && (sec % every === 0)) console.log(hm(NOW), P.mode.padEnd(4), 'rd', P.rd == null ? '—' : Math.round(P.rd), 'тел.', L && L.rd != null ? Math.round(L.rd) : '—', g ? `| поворот ${g.ang ?? ''}° ${g.state ?? ''} ${g.prog ?? ''}°${g.ask ? ' «був?»' : ''}` : '', agLine());
 }
@@ -66,4 +79,7 @@ for (const r of rows) {
   else if (r[0] === 'k' && NOW >= from && NOW <= to) console.log(hm(NOW), 'ПОЗНАЧКА', r[2] && r[2].why || '', '| телефон бачив:', r[2] && r[2].m, 'rd', r[2] && r[2].rd, '| повторення:', nav.pos.mode, 'rd', nav.pos.rd == null ? '—' : Math.round(nav.pos.rd));
 }
 const ab = diff.map(x => Math.abs(x.d)).sort((a, b) => a - b);
+if (args.includes('--score')) { const q = (a, p) => { const x = a.slice().sort((m, n) => m - n); return x.length ? Math.round(x[Math.min(x.length - 1, Math.floor(p * x.length))]) : null; };
+  const line = (nm, a) => `${nm}: звірок ${a.length}, медіана ${q(a, 0.5)} м, 90 % ${q(a, 0.9)} м, понад 3 км — ${a.filter(x => x > 3000).length}`;
+  console.log('\nПроти нових точних точок вишок на рейсі (у мить перед точкою):\n  ' + line('телефон, як було', score.tel) + '\n  ' + line('повторення на цьому коді', score.rep) + '\n  ' + line('Штурман, коли «знайшов»', score.ag) + '\n  ' + line('Штурман, будь-коли', score.agAll)); }
 console.log(`\nБез GPS: ${diff.length} с; повторення проти телефона — медіана ${ab.length ? Math.round(ab[ab.length >> 1]) : 0} м, 95% ${ab.length ? Math.round(ab[Math.floor(0.95 * (ab.length - 1))]) : 0} м`);
