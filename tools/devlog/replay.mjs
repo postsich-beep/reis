@@ -4,6 +4,9 @@
 //   node tools/devlog/replay.mjs <журнал.json> [--from ГГ:ХХ] [--to ГГ:ХХ] [--every 10] [--opts '{"gHold":false}']
 // Друкує: щосекундно (кожні --every с) — режим, відстань уздовж рейсу, стан замка на повороті; події (пройдено, «був?»);
 // у кінці — де повторення розійшлося з тим, що записав телефон (ГПСЧ у хмарі інший, тож невеликі розбіжності — норма).
+// (1.1.51) Позначки водія («жучок») друкуються завжди, коли входять у --from/--to; перерви в журналі довші за 2 хв (програму
+// закрили, журнал вимикали) пропускаємо одним кроком, а не секунда за секундою. Файл «останні 30 хв / 2 год» має на початку рейс,
+// що був до шматка, але стан ведення на початку шматка повторення не знає — перші хвилини можуть розходитися з телефоном.
 // Журнали — особисті поїздки: у репозиторій не класти (тека devlogs/ у .gitignore).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -39,14 +42,19 @@ function tick() {
   if (L && L.rd != null && P.rd != null && P.mode === 'dr') diff.push({ t: NOW, d: P.rd - L.rd });
   if (NOW >= from && NOW <= to && (sec % every === 0)) console.log(hm(NOW), P.mode.padEnd(4), 'rd', P.rd == null ? '—' : Math.round(P.rd), 'тел.', L && L.rd != null ? Math.round(L.rd) : '—', g ? `| поворот ${g.ang ?? ''}° ${g.state ?? ''} ${g.prog ?? ''}°${g.ask ? ' «був?»' : ''}` : '');
 }
+if (J.sum) console.log('Зведення телефона:', JSON.stringify(J.sum).slice(0, 600));
 for (const r of rows) {
+  if (r[1] - nextTick > 120000) nextTick = r[1] - 1000;               // перерва в журналі — пропускаємо
   while (nextTick <= r[1]) { NOW = nextTick; tick(); nextTick += 1000; }
   NOW = r[1];
   if (r[0] === 'r') { if (r[2] && r[2].c) nav.setRoute(new RouteIndex(r[2].c), r[2].mans); else nav.setRoute(null); }
   else if (r[0] === 'g') bus.emit('gps', r[2]);
   else if (r[0] === 's') bus.emit('sens', r[2]);
   else if (r[0] === 'm') bus.emit('modSens', r[2]);
+  else if (r[0] === 'q') bus.emit('gnssq', r[2]);                   // (1.1.51) рівень сигналу — за ним nav.js вирішує «глушіння»
+  else if (r[0] === 'n') bus.emit('gnss', r[2]);
   else if (r[0] === 'a') act(r[2]);
+  else if (r[0] === 'k' && NOW >= from && NOW <= to) console.log(hm(NOW), 'ПОЗНАЧКА', r[2] && r[2].why || '', '| телефон бачив:', r[2] && r[2].m, 'rd', r[2] && r[2].rd, '| повторення:', nav.pos.mode, 'rd', nav.pos.rd == null ? '—' : Math.round(nav.pos.rd));
 }
 const ab = diff.map(x => Math.abs(x.d)).sort((a, b) => a - b);
 console.log(`\nБез GPS: ${diff.length} с; повторення проти телефона — медіана ${ab.length ? Math.round(ab[ab.length >> 1]) : 0} м, 95% ${ab.length ? Math.round(ab[Math.floor(0.95 * (ab.length - 1))]) : 0} м`);

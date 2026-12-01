@@ -21,7 +21,7 @@ import { micName } from './chat.js';
 import { logoHtml } from './lab.js';
 import { packInfo, packDownloadAll, packStop, packDeleteAll, autoSet } from './addr.js';
 import { repKeyHtml, repKeySet, repKeyAct, trailHtml, trailToggle, trailAct, dataHtml, dataAct } from './ui_sec.js';
-import { devId, devlogStat, devlogFile, devlogClear } from './devlog.js';
+import { devId, devlogStat, devlogFile, devlogClear, devlogMarks, hhmm } from './devlog.js';
 
 /* =====================  ЛАБОРАТОРІЯ  ===================== */
 const TG = [
@@ -450,16 +450,27 @@ definePanel('gps', {
 });
 
 /* =====================  ДОПОМОГА В РОЗРОБЦІ (1.1.48)  ===================== */
+// (1.1.51, власник: «продумай взаємодію») Файл сам до розробника не потрапляє — його прикріплюють у чат. Тому: короткий файл на вибір
+// (30 хв / 2 год / увесь), після збереження — де він лежить і куди натиснути в чаті (не повідомлення на 8 с, а картка тут);
+// позначки («жучок» на карті) — тут списком, щоб водій бачив, що вони лягли.
+let devLast = null;                                   // останній збережений файл: { name, mb }
+const DEV_LEN = [[30, 'devLen30'], [120, 'devLen120'], [0, 'devLenAll']];
+const DEV_WHY = { turn: 'devWhyTurn', lag: 'devWhyLag', jump: 'devWhyJump', gps: 'devWhyGps', other: 'devWhyOther' };
 function devHtml() {
-  const st = devlogStat();
+  const st = devlogStat(), marks = S.devHelp || st.n ? devlogMarks(5) : [];
+  const inApp = P.appInfo().native === true;
   return `<div class="muted">${t('devHint')}</div>
     <div class="muted" style="margin-top:8px">${t('devTwo')}</div>
+    <div class="muted" style="margin-top:8px">${t('devMarkHint')}</div>
     <div class="list" style="margin-top:10px">
       <div class="item"><div class="grow">${esc(t('devId', devId()))}</div></div>
-      <div class="item"><div class="grow">${S.devHelp ? esc(t('devStat', st.min, st.mb)) : t('devOff')}</div></div>
+      <div class="item"><div class="grow">${S.devHelp ? esc(t('devStat', st.min, st.mb, st.marks)) : t('devOff')}</div></div>
+      ${marks.length ? `<div class="item dev-marks"><div class="grow">${esc(t('devMarksLbl'))} ${marks.map(m => `<b>${hhmm(m.t)}</b>${m.why && DEV_WHY[m.why] ? ' ' + esc(t(DEV_WHY[m.why])) : ''}`).join(' · ')}</div></div>` : ''}
     </div>
     <div class="btns"><button class="btn wide${S.devHelp ? '' : ' pri'}" data-act="devToggle">${t(S.devHelp ? 'devOffBtn' : 'devOnBtn')}</button></div>
-    <div class="btns"><button class="btn wide${S.devHelp ? ' pri' : ''}" data-act="devSave">${t('devSave')}</button></div>
+    <div class="muted" style="margin-top:14px">${t('devSendLbl')}</div>
+    <div class="btns dev-len">${DEV_LEN.map(([m, k]) => `<button class="btn${S.devHelp && m === 30 ? ' pri' : ''}" data-act="devSave" data-min="${m}">${t(k)}</button>`).join('')}</div>
+    ${devLast ? `<div class="card dev-how" style="margin-top:10px">${esc(t(inApp ? 'devHowApp' : 'devHowWeb', devLast.name, String(devLast.mb).replace('.', ',')))}</div>` : ''}
     <div class="btns"><button class="btn sm wide" data-act="devClear">${t('devClear')}</button></div>`;
 }
 definePanel('dev', {
@@ -472,9 +483,10 @@ definePanel('dev', {
       if (a === 'devToggle') S.devHelp = !S.devHelp;
       else if (a === 'devSave') {
         if (!devlogStat().n) toast(t('devEmpty'), 'yellow');
-        else { const f = devlogFile(); if (!P.saveText(f.name, 'application/json', f.text)) toast(t('saveErr'), 'yellow'); else toast(t('devSaved', f.name), 'green', 8000); }
+        else { const f = devlogFile(+b.dataset.min || 0); if (!P.saveText(f.name, 'application/json', f.text)) toast(t('saveErr'), 'yellow');
+          else { devLast = { name: f.name, mb: Math.max(0.1, f.mb) }; toast(t('devSaved', f.name), 'green', 5000); } }
       }
-      else if (a === 'devClear') { await devlogClear(); toast(t('devCleared'), '', 2000); }
+      else if (a === 'devClear') { await devlogClear(); devLast = null; toast(t('devCleared'), '', 2000); }
       refresh('dev');
     };
   }

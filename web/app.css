@@ -273,6 +273,10 @@ body[data-theme="night"].mapdark .maplibregl-canvas{filter:none}   /* офлай
 .toast.red::before{background:var(--red)}.toast.yellow::before{background:var(--yellow)}.toast.green::before{background:var(--green)}
 /* (п. 14, 16) у дорозі повідомлення крупніші (18 px); коротке повідомлення — жирний заголовок і один рядок */
 .toast-h{display:block;font-weight:700;font-size:var(--fs-l);line-height:1.2}
+/* (1.1.51) кнопки-відповіді в повідомленні («Позначка»: поворот, відстала…) — великі, щоб влучити на ходу */
+.toast-chips{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 3px}
+.toast-chips button{min-height:40px;padding:0 13px;border-radius:20px;border:1px solid var(--edge);background:rgba(var(--glass-rgb),.55);color:var(--ink);font-size:var(--fs-m);font-weight:600}
+.toast-chips button:active{transform:scale(.95)}
 body.trip-on .toast{font-size:18px;line-height:1.22;padding-top:6px;padding-bottom:6px}
 @keyframes slide{from{transform:translateY(-10px);opacity:0}}
 #pick{position:absolute;left:10px;right:10px;bottom:calc(var(--bh,150px) + 130px);background:var(--panel);border-radius:var(--rad-m);box-shadow:var(--shadow);padding:10px;z-index:9}
@@ -1082,6 +1086,10 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .rp-warn.red b{color:var(--red)}
 .rp-warn.soft{border:2px solid var(--yellow)} .rp-warn.soft.mild{border:0;color:var(--ink-2);font-size:var(--fs-xs)}
 .card.softcard{margin-top:8px;border:2px solid var(--yellow);font-size:var(--fs-s);line-height:1.35} .card.softcard.mild{border:0;color:var(--ink-2)}
+/* (1.1.51) «Допомога в розробці»: де лежить збережений журнал і куди натиснути в чаті; позначки списком */
+.card.dev-how{white-space:pre-line;border:2px solid var(--green);font-size:var(--fs-s);line-height:1.35}
+.dev-marks .grow{line-height:1.5}
+.dev-len .btn{min-width:0;padding:0 8px}
 .alts.rp-cards .alt:nth-child(3):last-child{grid-column:1/-1;min-height:0}
 .alts.rp-cards{max-height:max(118px,calc(100vh - var(--st) - 330px));overflow-y:auto;overscroll-behavior:contain}   /* три картки на малому екрані — прокручуються, шторка не вилазить за екран */
 /* (1.1.31) три варіанти маршруту (як у Google) — у три стовпчики, усі видно одразу; четвертий («через заборону для фур») — сіткою 2×2 */
@@ -1637,11 +1645,13 @@ body.pip.hz3 #pipView{box-shadow:inset 0 0 0 8px #e5484d}
 body.rail-tight #rail{display:grid;grid-template-columns:50px 50px;column-gap:10px;justify-items:center;align-items:start}
 body.rail-tight #bQuick{grid-column:2;grid-row:1} body.rail-tight #bMap{grid-column:2;grid-row:2} body.rail-tight #bSnd{grid-column:1;grid-row:1;margin-top:0}
 body.rail-tight #bSearch{grid-column:1;grid-row:2}
+body.rail-tight #bDevMark{grid-column:1;grid-row:3;margin-top:0}
+body.rail-tight:not(.trip-on) #bDevMark{grid-row:2}                       /* без рейсу лупи немає — жучок стає під звуком */
 /* (1.1.35, водій) один стовпчик, доки можна: звичайним не вміщаються — кнопки трохи менші й щільніше (рахує layoutVars) */
 body.rail-compact #rail{min-width:50px;align-items:center}                 /* менші кнопки лишаються на тій самій осі */
 body.rail-compact #rail > .rb{width:var(--rbs,46px);height:var(--rbs,46px)}
 body.rail-compact #rail > .rb svg{transform:scale(var(--rbk,.92))}
-body.rail-compact :is(#bMap,#bSnd,#bSearch){margin-top:var(--rbg,7px)}
+body.rail-compact :is(#bMap,#bSnd,#bSearch,#bDevMark){margin-top:var(--rbg,7px)}
 /* планшет, покладений набік (плашка 760 px по центру, праворуч від неї вільно ≥ 66 px, але для «широкої» розкладки ще вузько):
    кнопки — у правому верхньому куті екрана одним стовпчиком; верхнім плашкам і стовпчику над повзунком вони там не заважають */
 @media (min-width:892px) and (max-width:1103px) and (min-height:521px){
@@ -1668,6 +1678,12 @@ body.trip-on .sr-bar,body.pts-on .sr-bar,body:has(#routePick:not([hidden])) .sr-
 #bSearch svg{width:26px;height:26px}
 body.trip-on #bSearch{display:grid}
 @media (orientation:landscape) and (max-height:520px){ #bSearch{margin-top:0;margin-right:9px} }
+/* (1.1.51) «Позначка» для розробника: жучок під кнопками праворуч, лише поки пишеться журнал «Допомога в розробці» */
+#bDevMark{margin-top:10px;padding:0;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;color:var(--red)}
+#bDevMark[hidden]{display:none}
+#bDevMark svg{width:26px;height:26px}
+#bDevMark:active{transform:scale(.94)}
+@media (orientation:landscape) and (max-height:520px){ #bDevMark{margin-top:0;margin-right:9px} }
 /* екран пошуку — на весь екран, поверх усього */
 #search{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--bg,var(--panel));color:var(--ink);padding-top:var(--st)}
 #search[hidden]{display:none}

@@ -112,6 +112,13 @@ export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   const nl = o.head ? String(text).indexOf('\n') : -1;
   if (nl > 0) { const h = document.createElement('b'); h.className = 'toast-h'; h.textContent = text.slice(0, nl); el.append(h, document.createTextNode(text.slice(nl + 1))); }
   else el.textContent = text;
+  // (1.1.51) кнопки-відповіді в самому повідомленні: [[надпис, дія], …] — дотик до кнопки робить дію й ховає повідомлення
+  if (o.chips && o.chips.length) {
+    const row = document.createElement('div'); row.className = 'toast-chips';
+    for (const [lbl, fn] of o.chips) { const b = document.createElement('button'); b.type = 'button'; b.textContent = lbl;
+      b.onclick = e => { e.stopPropagation(); el.remove(); toastSync(); try { fn(); } catch (_) {} }; row.appendChild(b); }
+    el.appendChild(row);
+  }
   const reply = o.reply != null ? !!o.reply : inTap();
   const P = $('panel'); if (reply && P && !P.hidden && P.classList.contains('full')) el.classList.add('over');
   el.onclick = () => { el.remove(); toastSync(); if (onTap) onTap(); };

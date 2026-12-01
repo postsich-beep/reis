@@ -9,7 +9,14 @@
 // tools/devlog/compare.mjs за часом: де насправді була фура і де її бачив телефон без GPS.
 //
 // Журнал лежить лише в цьому телефоні (IndexedDB, останні DL_HOURS годин) і нікуди сам не йде: «Надіслати журнал» — файл
-// (оболонка зберігає в «Завантаження»), його водій сам пересилає. Ключів, кодів груп, адрес «Дім/Робота» тут немає.
+// (оболонка зберігає в «Завантаження» → «Reis»), його водій сам пересилає. Ключів, кодів груп, адрес «Дім/Робота» тут немає.
+//
+// (1.1.51, власник: «продумай взаємодію») Що в журналі цікаве — розробник не мусить шукати по всій поїздці:
+//  • «Позначка» — кнопка-жучок на карті, поки журнал пишеться: одне касання ставить у журнал рядок ['k', час, …] («тут дивно»),
+//    причину («поворот», «відстала»…) можна дописати одним дотиком, а можна й ні;
+//  • файл можна взяти коротший — останні 30 хв чи 2 год (повторенню на стенді додаємо рейс і опис телефона, що були до того);
+//  • на початку файла — зведення ('sum'): відрізки без GPS, позначки, події, дотики. Видно одразу, ще до розбору;
+//  • ще рядки: 'n' — супутники (vis, used, cn0), 'q' — рівень сигналу (agc, cn0), 'l' — програму згорнули / розгорнули.
 import { bus, S, db, VERSION, log } from './core.js';
 import { pos, debugState } from './nav.js';
 
@@ -41,6 +48,12 @@ function onMod(d) { push(['m', Date.now(), { yaw: d && d.yaw }]); }
 function onRoute(d) { push(['r', Date.now(), d && d.c ? { c: d.c.map(p => [p[0], p[1]]), mans: cp(d.mans) } : null]); }   // точки рейсу — як є (повторення на стенді має бачити той самий рейс)
 function onAct(d) { push(['a', Date.now(), cp(d)]); }
 function onEv(type) { return d => push(['e', Date.now(), type, cp(d)]); }
+// (1.1.51) супутники (оболонка шле раз на 3 с: скільки видно, скільки в розрахунку, середній сигнал CN0) і рівень сигналу для
+// «глушіння» (раз на 2 с: AGC, CN0) — щоб було видно, де GPS пропадає (тримач, руки, глушилка), і щоб повторення на стенді бачило
+// те саме, що nav.js (за 'gnssq' він вирішує «глушіння»). І коли програму згорнули й розгорнули.
+function onSats(d) { push(['n', Date.now(), cp(d)]); }
+function onGq(d) { push(['q', Date.now(), cp(d)]); }
+function onVis() { push(['l', Date.now(), { hidden: !!document.hidden }]); }
 // вихід — раз на секунду
 function tick() {
   const st = debugState(), pf = st && st.pf, g = pf && pf.gate;
@@ -50,7 +63,7 @@ function tick() {
     g: g ? cp(g) : null
   }]);
 }
-const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff'];
+const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume'];
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,
@@ -78,7 +91,8 @@ export async function devlogStart() {
   }
   push(['i', Date.now(), meta()]);
   const on = (ev, fn) => { bus.on(ev, fn); handlers.push([ev, fn]); };
-  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct);
+  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct); on('gnss', onSats); on('gnssq', onGq);
+  try { document.addEventListener('visibilitychange', onVis); } catch (_) {}
   for (const e of EVS) on(e, onEv(e));
   dl.timer = setInterval(tick, 1000); dl.flushT = setInterval(flush, FLUSH_MS);
   bus.emit('devlogNeedRoute');                       // рейс, що вже йде, — у журнал одразу
@@ -88,18 +102,71 @@ export function devlogStop() {
   push(['x', Date.now()]); flush();
   dl.on = false; clearInterval(dl.timer); clearInterval(dl.flushT);
   for (const [ev, fn] of handlers.splice(0)) bus.off(ev, fn);
+  try { document.removeEventListener('visibilitychange', onVis); } catch (_) {}
 }
-/** Скільки вже записано: хвилин і приблизний розмір (МБ). */
+/** Скільки вже записано: хвилин, приблизний розмір (МБ), позначок. */
 export function devlogStat() {
-  const rows = dl.rows, n = rows.length; if (!n) return { min: 0, mb: 0, n: 0 };
+  const rows = dl.rows, n = rows.length; if (!n) return { min: 0, mb: 0, n: 0, marks: 0 };
   const min = Math.round((rows[n - 1][1] - rows[0][1]) / 60000);
-  return { min, mb: Math.round(n * 0.25 / 1024 * 10) / 10, n };
+  let marks = 0; for (const r of rows) if (r[0] === 'k') marks++;
+  return { min, mb: Math.round(n * 0.25 / 1024 * 10) / 10, n, marks };
 }
-/** Файл для розробника: назва й текст (JSON). */
-export function devlogFile() {
-  const d = new Date(), p2 = x => String(x).padStart(2, '0');
-  const name = `reis-dev-${devId()}-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
-  return { name, text: JSON.stringify({ meta: meta(), made: d.toISOString(), rows: dl.rows }) };
+const p2 = x => String(x).padStart(2, '0');
+export const hhmm = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+const hms = ms => { const d = new Date(ms); return hhmm(ms) + ':' + p2(d.getSeconds()); };
+/** Позначка: «тут дивно» (кнопка-жучок на карті). Повертає час позначки або null, коли журнал не пишеться. */
+export function devlogMark(why = '') {
+  if (!dl.on) return null;
+  const t = Date.now();
+  push(['k', t, { why: String(why || ''), m: pos.mode, la: r5(pos.lat), lo: r5(pos.lon), rd: r1(pos.rd), v: r1(pos.spd) }]);
+  return t;
+}
+/** Дописати причину до позначки (дотик до «поворот», «відстала»… після жучка). */
+export function devlogMarkWhy(t, why) {
+  for (let i = dl.rows.length - 1; i >= 0; i--) { const r = dl.rows[i]; if (r[1] < t) break; if (r[0] === 'k' && r[1] === t) { r[2].why = String(why || ''); dl.dirty.add(bucketOf(t)); return true; } }
+  return false;
+}
+/** Останні позначки (для вікна «Допомога в розробці»): [{t, why}], новіші — першими. */
+export function devlogMarks(n = 5) {
+  const out = []; for (let i = dl.rows.length - 1; i >= 0 && out.length < n; i--) { const r = dl.rows[i]; if (r[0] === 'k') out.push({ t: r[1], why: r[2] && r[2].why || '' }); }
+  return out;
+}
+// Зведення на початку файла: розробник бачить головне ще до розбору (і тоді, коли файл прочитано не повністю).
+function summary(rows) {
+  const n = rows.length; if (!n) return null;
+  const t0 = rows[0][1], t1 = rows[n - 1][1], noGps = [], marks = [], ev = {}, acts = {};
+  let st = null, restarts = 0, lastP = null;
+  for (const r of rows) {
+    if (r[0] === 'p') {
+      const x = r[2] || {};
+      if (x.m === 'dr' && !st) st = { from: r[1], la: x.la, lo: x.lo };
+      else if (x.m !== 'dr' && st) { noGps.push({ from: hms(st.from), to: hms(r[1]), min: Math.round((r[1] - st.from) / 6000) / 10, then: x.m }); st = null; }
+      lastP = r;
+    } else if (r[0] === 'k') marks.push({ t: hms(r[1]), why: r[2] && r[2].why || '', mode: r[2] && r[2].m, rd: r[2] && r[2].rd });
+    else if (r[0] === 'e') ev[r[2]] = (ev[r[2]] || 0) + 1;
+    else if (r[0] === 'a') { const k = r[2] && r[2].k || '?'; acts[k] = (acts[k] || 0) + 1; }
+    else if (r[0] === 'i') restarts++;
+  }
+  if (st) noGps.push({ from: hms(st.from), to: null, min: Math.round(((lastP ? lastP[1] : t1) - st.from) / 6000) / 10, then: null });
+  return { from: new Date(t0).toISOString(), to: new Date(t1).toISOString(), min: Math.round((t1 - t0) / 60000), rows: n,
+    starts: restarts, noGps, marks, ev, acts };
+}
+/** Файл для розробника: назва й текст (JSON). min — лише останні min хвилин (0 — увесь журнал). */
+export function devlogFile(min = 0) {
+  const d = new Date(), all = dl.rows;
+  let rows = all;
+  if (min > 0 && all.length) {
+    const from = all[all.length - 1][1] - min * 60000;
+    rows = all.filter(r => r[1] >= from);
+    // повторенню на стенді потрібні рейс і опис телефона, що були до початку шматка: беремо останні такі рядки перед ним
+    let lastI = null, lastR = null;
+    for (const r of all) { if (r[1] >= from) break; if (r[0] === 'i') lastI = r; else if (r[0] === 'r') lastR = r; }
+    rows = [lastI, lastR].filter(Boolean).concat(rows);
+  }
+  const tail = min > 0 ? '-' + (min % 60 ? min + 'm' : min / 60 + 'h') : '';
+  const name = `reis-dev-${devId()}-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${tail}.json`;
+  const text = JSON.stringify({ meta: meta(), made: d.toISOString(), sum: summary(rows), rows });
+  return { name, text, mb: Math.round(text.length / 1048576 * 10) / 10 };
 }
 export async function devlogClear() {
   dl.rows = []; dl.dirty.clear();

@@ -374,8 +374,12 @@ if (run('1')) try {
     if (!p.id || !p.name || !KINDS.includes(p.kind)) say('вид/назва');
     if (!(p.lat > 44 && p.lat < 53 && p.lon > 22 && p.lon < 41)) say('координати поза Україною');
     if (!p.say || !p.say.uk || !p.say.ru) say('опис двома мовами');
-    if (!/^\d{4}-\d{2}$/.test(p.checked || '')) say('місяць перевірки');
-    if (!(p.photos || []).length || (p.thumbs || []).length !== p.photos.length) say('фото й мініатюри');
+    // (п. 59) дата перевірки — місяць «2026-11» або день «2026-11-30» (картка показує обидва, vpDate у ui.js)
+    if (!/^\d{4}-\d{2}(-\d{2})?$/.test(p.checked || '')) say('місяць перевірки');
+    // (1.1.47, домовленість 30.11) чужих фото (Google Maps) у відкритий репозиторій не кладемо: місце без своїх фото — не помилка,
+    // якщо є посилання на Google Maps (там фото й дивляться). Свої фото — як і раніше, з мініатюрами
+    const gm = (p.sources || []).some(x => /^https:\/\/(maps\.google\.com|www\.google\.com\/maps)\//.test(x.url || ''));
+    if ((p.photos || []).length ? (p.thumbs || []).length !== p.photos.length : !gm) say('фото й мініатюри');
     for (const f of [...(p.photos || []), ...(p.thumbs || [])]) { try { const n = statSync(join(ROOT, 'data', f)).size; if (n < 2000 || n > 200000) say('розмір ' + f + ' = ' + n); } catch (_) { say('немає файла ' + f); } }
     // де є ціни — має бути сказано, на який час вони записані
     if (((p.menu || []).length || (p.services || []).length) && !(p.note && /20\d\d/.test(p.note.uk || '') && /20\d\d/.test(p.note.ru || ''))) say('ціни без дати');
@@ -459,7 +463,7 @@ if (run('1')) try {
   await shot(page, '01b-shower');
   await page.click('#panelOk');
   // що показувати на карті (1.1.20): кнопки «Шари» справа вгорі більше немає — усі галочки в «Місцях», там же «Показати все / Прибрати все» і «Готово»
-  ok('кнопки «Шари» справа вгорі більше немає — справа лише швидкі налаштування, тип карти й (1.1.28) звук', await app(page, () => !document.getElementById('bLayers') && [...document.querySelectorAll('#rail > button')].map(b => b.id).join() === 'bQuick,bMap,bSnd,bSearch'));
+  ok('кнопки «Шари» справа вгорі більше немає — справа лише швидкі налаштування, тип карти й (1.1.28) звук', await app(page, () => !document.getElementById('bLayers') && [...document.querySelectorAll('#rail > button')].filter(b => !b.hidden).map(b => b.id).join() === 'bQuick,bMap,bSnd,bSearch'));   // (1.1.51) жучок «Позначка» — лише з журналом розробника
   await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips');
   const plc = await app(page, () => { const R = e => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }, d = document.querySelector('#panelOk'), pb = document.getElementById('panelBody');
     return { keys: [...document.querySelectorAll('.pl-chip')].map(b => b.dataset.plc).join(), labels: [...document.querySelectorAll('.pl-chip')].map(b => b.querySelector('span:last-of-type').textContent).join(), done: d ? { label: d.getAttribute('aria-label'), box: R(d), svg: !!d.querySelector('svg') } : null, body: R(pb),
@@ -2130,7 +2134,8 @@ if (run('15')) try {
   await shot(page, '18c-far-dots');
   // (1.1.20) кнопки «Шари» на головному екрані більше немає: галочки — у «Місцях», екран вільніший
   const lb = await app(page, () => ({ gone: !document.getElementById('bLayers'), rail: [...document.querySelectorAll('#rail > button')].map(b => b.id).join(), quickHasLayers: !!document.querySelector('#quick .ly-row') }));
-  ok('кнопки «Шари» справа немає; справа — швидкі налаштування, тип карти й (1.1.28) звук', lb.gone && /^bQuick,bMap,bSnd(,bSearch)?$/.test(lb.rail) && !lb.quickHasLayers, JSON.stringify(lb));
+  // (1.1.51) у стовпчику ще жучок «Позначка» (#bDevMark) — лише з увімкненим журналом «Допомога в розробці», тут його немає
+  ok('кнопки «Шари» справа немає; справа — швидкі налаштування, тип карти й (1.1.28) звук', lb.gone && /^bQuick,bMap,bSnd(,bSearch)?(,bDevMark)?$/.test(lb.rail) && !lb.quickHasLayers && await app(page, () => document.getElementById('bDevMark').hidden), JSON.stringify(lb));
   await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips'); await sleep(200);
   ok('галочки — у «Місцях»: 11 плиток', await app(page, () => document.querySelectorAll('#panelBody .pl-chip').length === 11));
   await shot(page, '18d-layers');
@@ -5683,7 +5688,9 @@ if (run('46')) try {
     v0.mode === 'dr' && v1.use && Math.abs(v1.av - 2) < 0.3 && v1.kmh >= 3 && v1.kmh <= 13 && v1.acc && v1.kind === 'est' && v1.rd - v0.rd >= 8 && v1.rd - v0.rd <= 60, JSON.stringify({ v0, v1 }));
   ok(`на екрані «GPS»: швидкість — «${rs1}»; акселерометр — «${ra1}»`, /за акселерометром, від зупинки/.test(rs1 || '') && /працює: сходиться з GPS/.test(ra1 || '') && /зараз \d+ ±\d+ км\/год/.test(ra1 || ''), JSON.stringify({ rs1, ra1 }));
   // д) вимикач: «Не брати в розрахунок» — розрахунок повертається до темпу рейсу (як було до 1.1.37)
-  await openP('gps'); await page.click('#panelBody [data-act="accToggle"]'); await sleep(300);
+  // без GPS вікно «GPS» перемальовується щосекунди (подія 'pos'): Playwright під навантаженням не встигав «стабільно» клікнути
+  // (01.12 падало й на 1.1.50) — тиснемо кнопку в самій сторінці; перевіряємо поведінку після вимикача, не влучання
+  await openP('gps'); await app(page, () => document.querySelector('#panelBody [data-act="accToggle"]').click()); await sleep(800);   // вікно перемальовується через 400 мс
   const off = await app(page, () => ({ mode: window.__app.S.accUse, btn: document.querySelector('#panelBody [data-act="accToggle"]').textContent.trim(), row: [...document.querySelectorAll('#panelBody .kvr')].find(x => /Акселерометр/.test(x.textContent)).querySelector('.t').textContent }));
   await closeP();
   for (let i = 0; i < 10; i++) await sec(0, true);
@@ -7887,20 +7894,45 @@ if (run('64')) try {
   await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
   let p1 = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, txt: document.getElementById('panelBody').textContent.replace(/\s+/g, ' ') }));
   ok('64: дотик — вікно «Допомога в розробці»: що пишемо, два телефони в одній машині, ім\'я телефона в журналі, «Увімкнути журнал»', p1.title === 'Допомога в розробці' && /Два телефони в одній машині/.test(p1.txt) && /Цей телефон у журналі: [A-Z0-9]{4}/.test(p1.txt) && /Увімкнути журнал/.test(p1.txt), JSON.stringify(p1).slice(0, 300));
+  const mk0 = await app(page, () => document.getElementById('bDevMark').hidden);
   await page.click('#panelBody [data-act="devToggle"]'); await sleep(300);
   // вхід ведення: точка GPS і датчики — мають лягти в журнал
-  await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 }); });
+  await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 });
+    b.emit('gnss', { vis: 24, used: 11, cn0: 31.5 }); b.emit('gnssq', { n: 30, agc: 28.1, cn0: 30.2 }); });   // (1.1.51) супутники й рівень сигналу
   await sleep(2300);
-  await page.click('#panelBody [data-act="devSave"]'); await sleep(300);
+  // (1.1.51) «Позначка»: жучок праворуч на карті є лише з увімкненим журналом; дотик — мітка в журналі й кнопки «що сталося»
+  await page.click('#panelOk'); await sleep(200);
+  const mk = await app(page, () => { const b = document.getElementById('bDevMark'), r = b.getBoundingClientRect(), q = document.getElementById('bQuick').getBoundingClientRect();
+    return { vis: !b.hidden && r.width >= 44 && r.height >= 44, inRail: Math.abs((r.left + r.right) / 2 - (q.left + q.right) / 2) < 70 && r.right <= innerWidth, lab: b.getAttribute('aria-label') }; });
+  ok('64: журнал увімкнено — праворуч на карті з\'явився жучок «Позначка» (не менш як 44×44, біля кнопок праворуч); вимкнено — його немає', mk0 === true && mk.vis && mk.inRail && /Позначка для розробника/.test(mk.lab), JSON.stringify({ mk0, mk }));
+  await page.click('#bDevMark'); await sleep(250);
+  await shot(page, '64-mark-toast');
+  const ch = await app(page, () => { const tt = [...document.querySelectorAll('#toasts .toast')].pop(); return { txt: tt && tt.textContent, chips: tt ? [...tt.querySelectorAll('.toast-chips button')].map(b => b.textContent) : [] }; });
+  ok('64: дотик до жучка — «Позначено ГГ:ХХ — у журналі. Що сталося?» і кнопки Поворот · Відстала · Стрибок · GPS · Інше', /Позначено \d\d:\d\d — у журналі/.test(ch.txt || '') && ch.chips.join(',') === 'Поворот,Відстала,Стрибок,GPS,Інше', JSON.stringify(ch));
+  await page.click('#toasts .toast-chips button:first-child'); await sleep(200);
+  await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]'); await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
+  const pm = await app(page, () => document.getElementById('panelBody').textContent.replace(/\s+/g, ' '));
+  ok('64: у вікні — скільки записано й позначок, остання позначка з причиною, три кнопки «скільки взяти»', /позначок: 1/.test(pm) && /Позначки: \d\d:\d\d Поворот/.test(pm) && /скільки взяти \(останні\): ?30 хв ?2 год ?Увесь/.test(pm), pm.slice(0, 400));
+  await page.click('#panelBody [data-act="devSave"][data-min="0"]'); await sleep(800);   // вікно перемальовується через 400 мс (refresh)
   const sv = await app(page, () => { const n = window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json$/.test(x)); let j = null; try { j = JSON.parse(window.__savedText); } catch (_) {}
-    const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k }; });
-  ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv));
+    const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k, keys: j ? Object.keys(j) : [], sum: j && j.sum }; });
+  ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv).slice(0, 400));
+  ok('64: (1.1.51) у журналі й супутники (скільки видно, у розрахунку, сигнал) та рівень сигналу для «глушіння»', sv.k.n >= 1 && sv.k.q >= 1, JSON.stringify(sv.k));
+  ok('64: на початку файла — зведення (до рядків): позначка з причиною «turn», скільки хвилин і рядків', sv.keys.indexOf('sum') >= 0 && sv.keys.indexOf('sum') < sv.keys.indexOf('rows') && sv.sum && sv.sum.marks.length === 1 && sv.sum.marks[0].why === 'turn' && sv.sum.rows === Object.values(sv.k).reduce((a, b) => a + b, 0), JSON.stringify(sv.sum));
+  const how = await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); return c ? c.textContent : null; });
+  await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); if (c) c.scrollIntoView(); }); await shot(page, '64-dev-card');
+  ok('64: після збереження — картка, де файл («Завантаження» → «Reis» → назва) і куди натиснути в чаті («+» → «Файли»)', !!how && /«Завантаження» → «Reis» → reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json/.test(how) && /«\+» → «Файли» → «Завантаження» → «Reis»/.test(how), how);
+  // коротший файл: останні 30 хв — назва з «-30m», рейс і опис телефона на початку (для повторення на стенді)
+  await app(page, () => { window.__nativeCalls.length = 0; });
+  await page.click('#panelBody [data-act="devSave"][data-min="30"]'); await sleep(300);
+  const s30 = await app(page, () => ({ n: window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}-30m\.json$/.test(x)), i: (() => { try { const j = JSON.parse(window.__savedText); return j.rows[0][0]; } catch (_) { return null; } })() }));
+  ok('64: «30 хв» — файл reis-dev-…-30m.json, першим рядком — опис телефона', !!s30.n && s30.i === 'i', JSON.stringify(s30));
   await page.click('#panelOk'); await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');
   ok('64: увімкнений режим видно в швидких налаштуваннях — значок червоний', await app(page, () => document.querySelector('#quick .q-dev').classList.contains('on')));
   await shot(page, '64-dev-quick');
   await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]'); await shot(page, '64-dev-panel');
   await page.click('#panelBody [data-act="devToggle"]'); await sleep(200);
-  ok('64: «Вимкнути журнал» — режим вимкнено, нових записів немає', await app(page, () => !window.__app.S.devHelp));
+  ok('64: «Вимкнути журнал» — режим вимкнено, нових записів немає, жучка на карті немає', await app(page, () => !window.__app.S.devHelp && document.getElementById('bDevMark').hidden));
   // журнал переживає перезапуск програми (лежить у телефоні шматками по 5 хв)
   await sleep(500); await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav);
   await app(page, () => { window.__app.S.devHelp = true; }); await sleep(1500);
@@ -7910,6 +7942,24 @@ if (run('64')) try {
   ok('64: читається (393×800)', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
   ok('прохід 64 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
+  // (1.1.51) жучок «Позначка» у рейсі без GPS — коли праворуч найтісніше (±100, «Поворот», «Моє місце»): нічого не накладається
+  for (const vp of [null, { width: 1000, height: 540 }, { width: 800, height: 393 }]) {
+    const T = await newPage(true, vp ? { viewport: vp } : undefined), pg = T.page, n = coords.length;
+    const trip = { id: 't-dm', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+      route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700 } };
+    await app(pg, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+    await app(pg, () => { window.__app.S.devHelp = true; window.__app.nav.setManualSpeed(0); window.__app.nav.placeAtD(3000); }); await sleep(1500);
+    await app(pg, () => window.__app.map.setFollow && window.__app.map.setFollow(false)); await sleep(900);
+    const L = await app(pg, () => { const r = e => e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null, b = r(document.getElementById('bDevMark'));
+      const others = ['bQuick', 'bMap', 'bSnd', 'bSearch', 'bCenter', 'bFwd100', 'bBack100', 'bTurn', 'speed', 'tilt'].map(id => [id, r(document.getElementById(id))]).filter(x => x[1]);
+      const hit = b ? others.filter(([id, o]) => b.left < o.right - 1 && o.left < b.right - 1 && b.top < o.bottom - 1 && o.top < b.bottom - 1).map(x => x[0]) : ['немає жучка'];
+      return { b: b && [Math.round(b.left), Math.round(b.top), Math.round(b.width)], hit, inside: !!b && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight, mode: window.__app.nav.pos.mode, cls: document.body.className.match(/rail-\w+/g) }; });
+    const nm = vp ? vp.width + '×' + vp.height : 'екран за замовчуванням';
+    ok(`64: у рейсі без GPS (${nm}) жучок «Позначка» на екрані й не налазить на кнопки праворуч, ±100, «Поворот», круг швидкості`, L.mode === 'dr' && L.inside && L.hit.length === 0, JSON.stringify(L));
+    await shot(pg, '64-mark-rail-' + (vp ? vp.width + 'x' + vp.height : 'def'));
+    ok(`прохід 64 (${nm}) без помилок JS`, T.errors.length === 0, T.errors.join(' | '));
+    await T.ctx.close();
+  }
 } catch (e) { ok('прохід 64 дійшов до кінця', false, e.stack); }
 
 /* ============ прохід 65 (1.1.50): перезапуск програми без GPS і повернення на GPS (замечания власника 01.12) ============ */
@@ -7942,29 +7992,56 @@ if (run('65')) try {
   const tr = await app(page, () => { const J = window.__app.journey, R = new window.__app.core.RouteIndex(window.__app.guide.g.route.coords), P = d => { const a = R.at(d); return [a.lat, a.lon, 0, 50, 1]; };
     const c = { pts: [[...P(1000).slice(0, 4), 0], P(2000), P(3000), P(4000)] }; const k = J.trimAhead(c, R, 2500); return { k, n: c.pts.length }; });
   ok('65: шлях без GPS попереду позначки (після перезапуску) стирається — пунктиру попереду машини немає', tr.k === 2 && tr.n === 2, JSON.stringify(tr));
+  // (1.1.51) стенд стискає час: позначку переставляємо на кілометри за секунди. Справжня фура за секунди так далеко не доїде, і нова
+  // перевірка досяжності (nav.js, fake → 'reach') відкинула б точки. Тому перед кожним кроком останнє справжнє місце — «пів години тому»
+  const oldGood = async d => { const p = await at(d); await app(page, p => localStorage.setItem('reis.lastGood', JSON.stringify({ lat: p.lat, lon: p.lon, t: Date.now() - 1800000 })), p); };
   // 4) «Де ви?» (ручний режим), підміни не бачили: GPS за 200 м від рейсу біля позначки — повертаємось самі, без дотику
-  await app(page, () => window.__app.nav.placeAtD(8000)); await sleep(300);
+  await oldGood(8000); await app(page, () => window.__app.nav.placeAtD(8000)); await sleep(300);
   for (let i = 0; i < 5; i++) { await fix(8000 + i * 20, {}, 200); await sleep(250); }
   const r2 = await st();
   ok('65: після «Де ви?» / «На рейс» GPS повертається сам (раніше — лише дотиком «Прийняти GPS», програма «зависала» без GPS)', r2.mode === 'gps', JSON.stringify(r2));
   // 5) неточні точки (перші секунди після ввімкнення) не скидають лічильник точних
-  await app(page, () => window.__app.nav.placeAtD(10000)); await sleep(300);
+  await oldGood(10000); await app(page, () => window.__app.nav.placeAtD(10000)); await sleep(300);
   for (const [i, acc] of [[0, 6], [1, 300], [2, 6], [3, 300], [4, 6], [5, 6]]) { await fix(10000 + i * 20, { acc }); await sleep(250); }
   const r3 = await st();
   ok('65: неточні точки між точними не відкладають повернення на GPS', r3.mode === 'gps', JSON.stringify(r3));
   // 6) після ввімкнення геоданих перше точне приходить від «злитого» місця Android (fused, до 25 м), а «чистий» GPS ще шукає супутники
   await sleep(3500);
-  await app(page, () => window.__app.nav.placeAtD(12000)); await sleep(300);
+  await oldGood(12000); await app(page, () => window.__app.nav.placeAtD(12000)); await sleep(300);
   for (let i = 0; i < 5; i++) { const p = await at(12000 + i * 20); await emitN('loc', { prov: 'fused', lat: p.lat, lon: p.lon, acc: 9, spd: 20, brg: p.brg, t: Date.now() }); await sleep(300); }
   const r4 = await st();
   ok('65: точне «злите» місце (fused ≤ 25 м), поки GPS мовчить, — повертає на GPS (раніше лише «приблизно»)', r4.mode === 'gps', JSON.stringify(r4));
   // 7) застарілий еталон рівня сигналу дає «глушіння», а точки точні й лежать на рейсі — не вічне «без GPS» (≈15 с)
   for (let i = 0; i < 6; i++) { await emitN('gnssq', { agc: 30, cn0: 36, n: 20 }); await fix(12200 + i * 20); await sleep(400); }
   await app(page, () => { const q = window.__app.nav.gq; q.agcBase = 30; q.cnBase = 36; });
-  await app(page, () => window.__app.nav.placeAtD(14000)); await sleep(300);
+  await oldGood(14000); await app(page, () => window.__app.nav.placeAtD(14000)); await sleep(300);
   let r5 = null, back = 0;
   for (let i = 0; i < 26; i++) { await emitN('gnssq', { agc: 20, cn0: 26, n: 20 }); await fix(14000 + i * 20); await sleep(900); r5 = await st(); if (r5.mode === 'gps') { back = i; break; } }
   ok('65: «глушіння» за застарілим еталоном, а точки точні на рейсі — повертаємось на GPS за ~15–20 с (раніше — ніколи)', r5.mode === 'gps' && back >= 8, JSON.stringify({ ...r5, back, v: await app(page, () => window.__app.nav.gq.verdict) }));
+  // 8) (1.1.51, замечание власника 01.12) зона підміни: точні точки, що лежать на НАШОМУ рейсі, але за 20 км попереду від розрахунку —
+  //    позначка туди не стрибає сама (раніше «точка на рейсі — справжня» переставляла її), чекає «Прийняти GPS» від водія
+  // (останнє справжнє місце — пів години тому біля 3 км: за цей час фура могла бути й за 20 км, тож «недосяжною» точку не назвеш)
+  await oldGood(3000);
+  await app(page, () => { const N = window.__app.nav; N.gq.verdict = null; N.gq.t = 0; N.placeAtD(3000); N.pos.spoofAt = Date.now(); }); await sleep(300);   // «глушіння» з кроку 7 — геть
+  for (let i = 0; i < 6; i++) { await fix(23000 + i * 20); await sleep(300); }
+  const r6 = await st(), pend = await app(page, () => !!window.__app.nav.pos.pending);
+  ok('65: (1.1.51) підміна поклала точки на наш рейс за 20 км попереду — позначка не стрибає, лишається без GPS біля 3 км і чекає «Прийняти GPS»', r6.mode === 'dr' && Math.abs(r6.rd - 3000) < 1500 && pend, JSON.stringify({ r6, pend }));
+  // ті самі точки недалеко від розрахунку (за 600 м) — повертаємось самі, як і раніше
+  for (let i = 0; i < 6; i++) { await fix(3600 + i * 20); await sleep(300); }
+  const r7 = await st();
+  ok('65: (1.1.51) точки на рейсі недалеко від розрахунку — на GPS повертаємось самі', r7.mode === 'gps', JSON.stringify(r7));
+  // 9) після перезапуску (позначка «приблизно»): точка супутників за 100 км від останнього справжнього місця, якому 2 хв, — недосяжна
+  const g5 = await at(5000);
+  await app(page, g5 => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: g5.lat, lon: g5.lon, t: Date.now() - 120000 })); localStorage.removeItem('reis.drState'); }, g5);
+  await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav && window.__app.guide); await sleep(800);
+  const far = { lat: g5.lat, lon: g5.lon - 100000 / 71400 };      // на 100 км на захід (в Україні: на схід — уже кордон)
+  for (let i = 0; i < 3; i++) { await emitN('loc', { prov: 'gps', lat: far.lat + i * 0.0002, lon: far.lon, acc: 6, spd: 20, brg: 0, t: Date.now() }); await sleep(300); }
+  const r8 = await app(page, () => ({ mode: window.__app.nav.pos.mode, lon: window.__app.nav.pos.lon, why: window.__app.nav.pos.spoofWhy }));
+  ok('65: (1.1.51) після перезапуску точка за 100 км від справжнього місця 2 хв тому — підміна «недосяжна», позначка туди не йде', r8.mode !== 'gps' && r8.why === 'reach' && !(Math.abs((r8.lon || 0) - far.lon) < 0.05), JSON.stringify(r8));
+  // а точки на рейсі за 1,5 км — справжні (за 2 хв фура проїхала б і 3), приймаємо
+  for (let i = 0; i < 6; i++) { const p = await at(6500 + i * 20); await emitN('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 6, spd: 20, brg: p.brg, t: Date.now() }); await sleep(300); }
+  const r9 = await st();
+  ok('65: (1.1.51) точки на рейсі за 1,5 км від справжнього місця 2 хв тому — приймаємо (GPS)', r9.mode === 'gps' && Math.abs(r9.rd - 6600) < 200, JSON.stringify(r9));
   ok('прохід 65 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 65 дійшов до кінця', false, e.stack); }

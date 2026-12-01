@@ -78,7 +78,28 @@ function fake(f, now) {
     const sus = gq.verdict === 'spoof' && now - gq.t < 10000;
     if (!onRoute && !smooth && (dn > Math.max(25000, 6 * net.acc) || (sus && dn > 8000))) return 'net';
   }
+  // (1.1.51, замечание власника 01.12) Недосяжна точка. Підміна (чи «луна» справжнього сигналу, записаного деінде) поклала фуру на
+  // наш же рейс за сотню кілометрів попереду, біля фінішу; точку «на нашому маршруті» вище не чіпаємо — і позначка перескочила. Фура не їде швидше
+  // за свою найбільшу швидкість: від останнього справжнього місця (reis.lastGood) за час, що минув, вона не могла заїхати далі, ніж
+  // 1,25 × найбільша швидкість × час + 3 км (+ точність самої точки). Далі — підміна, хоч би де лежала. У режимі GPS це вже ловить
+  // «стрибок»; тут — після перезапуску, «приблизно» і без GPS. Якір — лише справжня точка GPS, не розрахунок: розрахунок без GPS,
+  // що стартував зі старої точки, буває хибним на десятки й сотні кілометрів, і тоді він не пускав би справжній GPS.
+  // Лише точки супутників (gps, точне fused): вишки не підміниш, а помиляються вони й на 10 км (для них — netCorrect); і не власний
+  // збережений розрахунок ('saved' після перезапуску).
+  const gnss = f.prov === 'gps' || (f.prov === 'fused' && f.acc != null && f.acc < 150);
+  if (gnss && pos.mode !== 'gps' && !f.sim) {
+    const a = lastGoodGet();
+    if (a) {
+      // час — коли точка прийшла, а не час у самій точці: підміна підробляє і його
+      const dt = Math.max(0, now - a.t) / 1000;
+      if (hav(a, f) > 1.25 * VMAX() * dt + 3000 + (f.acc || 0)) return 'reach';
+    }
+  }
   return '';
+}
+// Останнє справжнє місце (reis.lastGood) — з часом; null, якщо немає
+function lastGoodGet() {
+  try { const g = JSON.parse(localStorage.getItem('reis.lastGood') || 'null'); return g && g.lat != null && g.t > 0 ? g : null; } catch (_) { return null; }
 }
 function spoofSeen(why, f) {
   const first = Date.now() - pos.spoofAt > 60000;
@@ -616,7 +637,11 @@ function judge(f) {
     const precise = cand.every(c => c.acc != null && c.acc <= 25);
     if (!(jamV && gq.verdict === 'jam' && onRoute && precise)) jamGoodT = 0; else if (!jamGoodT) jamGoodT = now;
     const jam = jamV && !(jamGoodT && now - jamGoodT >= 15000 && now - pos.spoofAt > 600000);
-    if (onRoute && !jam) { exitDR(f); return 'back-route'; }          // GPS знову кладе нас на наш маршрут — це справжній сигнал
+    // (1.1.51) …але в зоні підміни (бачили за останні 30 хв) — лише недалеко від розрахунку вздовж рейсу (tol, 3 похибки розрахунку,
+    // не менш як 3 км) або коли вишки підтверджують. Інакше — «Прийняти GPS»: вирішує водій (підміна теж кладе точку на наш рейс)
+    const sus = S.spoof && now - pos.spoofAt < 1800000;
+    const far = onRoute && pos.rd != null && (() => { const l = route.locate(f, pos.rd); return l && Math.abs(l.d - pos.rd) > Math.max(tol, 3 * (pos.acc || 0), 3000); })();
+    if (onRoute && !jam && !(sus && far && !netOk)) { exitDR(f); return 'back-route'; }   // GPS знову кладе нас на наш маршрут — це справжній сигнал
     // у ручному режимі GPS повертає лише водій — але тільки в зоні підміни (останні 10 хв). (1.1.50) Раніше будь-який дотик
     // («На рейс», «Де ви?», «Я тут», ±100) назавжди вимикав автоматичне повернення на GPS, і програма «зависала» без GPS.
     const manualHold = pos.reason === 'manual' && now - pos.spoofAt < 600000;
@@ -940,7 +965,8 @@ export const routeTurns = () => turns.slice();
 let lastMans = null;
 bus.on('devlogNeedRoute', () => { if (route) bus.emit('navRoute', { c: route.c, mans: lastMans }); });
 // Стенд перевірки ведення без GPS (tests/bench): ті самі обробники, але час і такт задає стенд
-export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); lastTick = Date.now(); }
+// (1.1.51) і рівень сигналу та супутники — повторення журналу «Допомога в розробці» (tools/devlog/replay.mjs) бачить «глушіння», як телефон
+export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); bus.on('gnssq', onGq); bus.on('gnss', g => { pos.sats = g; }); lastTick = Date.now(); }
 /** Стенд: забути поправку шини й курс модуля (свіжий телефон). */
 export function busReset() { busK = 1; busKn = 0; busSg = busSb = 0; modYawT = 0; ySrc = null; yOff = 0; yLast = null; }
 export const benchTick = () => tick();
