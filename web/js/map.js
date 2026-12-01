@@ -335,8 +335,13 @@ const AUX_LAYERS = ['stops-major', 'stops-all', 'cams-ico', 'fuel-label', 'poi-d
 let clean = false;
 export function setClean(on) {
   clean = !!on; document.body.classList.toggle('map-clean', clean);     // DOM-позначки (.rpm, .vpm, .evm, .hzm) ховає CSS
+  auxApply();
+}
+// допоміжні шари сховані на «чистій карті» і в маленькому вікні поверх інших програм (1.1.49)
+function auxApply() {
   if (!map) return;
-  for (const id of AUX_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', clean ? 'none' : 'visible');
+  const v = clean || view.pip ? 'none' : 'visible';
+  for (const id of AUX_LAYERS) if (map.getLayer(id)) try { map.setLayoutProperty(id, 'visibility', v); } catch (_) {}
 }
 export const isClean = () => clean;
 
@@ -543,7 +548,7 @@ function addLayers() {
   offlineWatch();
   tuneLabels();
   satLayer();
-  if (clean) setClean(true);
+  if (clean || view.pip) auxApply();                                     // стиль перезавантажився — «чиста карта» / маленьке вікно знову без значків
 }
 const firstSymbolId = () => { try { const l = (map.getStyle().layers || []).find(x => x.type === 'symbol'); return l ? l.id : undefined; } catch (_) { return undefined; } };
 // Назви вулиць — більші, темні, з товстим білим обідком: читаються навіть поверх лінії рейсу.
@@ -736,7 +741,8 @@ function targetZoom() {
   return clamp(zoom + view.zoomBias, 5, 19);
 }
 /** Програма у вікні поверх інших (1.1.27): карта стежить за машиною, трохи далі. */
-export function setPipView(on) { view.pip = !!on; cam.anc = null; if (on) setFollow(true); else follow(true); try { map && map.resize(); } catch (_) {} }
+// (1.1.49) у маленькому вікні — та сама «чиста карта» (шари-значки сховані), щоб значки не закривали дорогу
+export function setPipView(on) { view.pip = !!on; cam.anc = null; auxApply(); if (on) setFollow(true); else follow(true); try { map && map.resize(); } catch (_) {} }
 const camFree = () => view.down && Date.now() - view.touchT < 8000 || Date.now() - (view.touchT || 0) < 700;   // палець на карті
 // Перехід до стеження (кнопка «Моє місце», 3D, північ, масштаб): коротка анімація, далі — покадрово
 function follow(force) {

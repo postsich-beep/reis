@@ -1463,6 +1463,11 @@ body[data-theme="night"] .ev-air.on{background:#704e00;color:#ffe6a6}
    згори — стрілка маневру, скільки до нього, і «лишилось · час прибуття». Розміри — від ширини вікна, щоб читалось у будь-якому. */
 body.pip > :not(#map):not(#pipView):not(script):not(style){display:none!important}
 body.pip .maplibregl-ctrl,body.pip .rpq,body.pip .mk-pop{display:none!important}
+/* (1.1.49) У маленькому вікні (150–400 px) значки місць і міток водіїв (36–44 px) займали третину вікна й обрізались краєм
+   (замечание власника 01.12). Як у Google Maps: лишаємо дорогу, рейс і стрілку машини; місця й мітки — ні (голос про них
+   лишається). Фініш і низький проїзд — лишаються, але менші. Шари-кружечки (АЗС, стоянки, камери, нерівності) ховає map.js (як на «чистій карті»). */
+body.pip .vpm,body.pip .rpm,body.pip .evm{display:none!important}
+body.pip .wp,body.pip .hzm{zoom:.62}
 #pipView{position:absolute;left:0;right:0;top:0;z-index:40;display:flex;align-items:center;gap:2.5vw;padding:2vw 3vw;
   background:rgba(19,23,28,.9);color:#fff;border-bottom:1px solid rgba(255,255,255,.14)}
 #pipView[hidden]{display:none}
