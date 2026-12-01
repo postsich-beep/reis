@@ -48,6 +48,10 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
   заявление «Маршрут втрачено»; `ui_where` 110 — экран «Перевірка місця» и вопрос «Де ви зараз?»; кнопка `#bWhere` над кругом
   скорости. Основа в `nav.js`: `locEvidence`, `setLost`, `seekPlace`, `reachCorridor`, `handNat`, `arcStep`. Как устроено —
   `docs/how-it-works.md`.
+- **«Штурман»** (1.1.54): `shturman` 320 — версии «где мы» на сетке рейса (гироскоп двумя окнами, вышки, подсказка человека;
+  без DOM и событий); `agent` 190 — обвязка: события `yawStep` / `netFix` из `nav.js`, тренировки вслепую и аттестат
+  (`reis.shturman`), доверие (советник → аттестованный), `view()` для `locate.js` и карточки в `ui_where.js`. Проверка на
+  журнале — `tools/devlog/shturman-eval.mjs`.
 - **Прочее:** `obd` 320 — модуль, протокол v1; `ukspeech` 140; `sfx` 73; `pticons` 14; `ua_border` 3. С оболочкой №11 появится `share`.
 - **Вне `web/`:** `android/` — оболочка; `firmware/` — прошивка (`core/` — переносимое ядро на C, `src/` — ESP32, `test/` —
   `make -C firmware/test`, протокол — `PROTOCOL.md`, стол — `BENCH.md`); `server/valhalla/` — подготовка своего сервера маршрутов;
@@ -85,8 +89,9 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `ui_search.js`, `places.js`, `searchctx.js`, `offaddr.js` | 37, 40, 27, 50, 51 |
 | `route.js`, `gates.js` | 48, 49, 52, 59, 38, 20, 26 |
 | `guide.js`, `ui_offer.js`, `myways.js` | 2в, 6, 11, 18, 45, 59 |
-| `nav.js`, `drpf.js`, `accel.js`, `sensors.js`, `locate.js` | 2б, 2г, 2д, 2ґ, 5, 10, 18, 22, 44, 46, 47, 65, 66, 67 + `drbench` |
-| `ui_where.js`, `devlog.js` | 67, 64 |
+| `nav.js`, `drpf.js`, `accel.js`, `sensors.js`, `locate.js` | 2б, 2г, 2д, 2ґ, 5, 10, 18, 22, 44, 46, 47, 65, 66, 67, 68 + `drbench` |
+| `shturman.js`, `agent.js` | 68, 67, 66 + `node tools/devlog/shturman-eval.mjs` на журнале |
+| `ui_where.js`, `devlog.js` | 67, 68, 64 |
 | `calib.js` / `map.js` / `offline.js`, `addr.js` | 32, 31 / 15, 21, 30, 7, 3 / 3, 28, 30 |
 | `journey.js` / `review.js` / `hzwarn.js`, `roads.js` | 34, 47, 59 / 58 / 53, 13 |
 | `reports.js`, `sec.js` / `safe.js` / `backup.js` / `csp.js` | 12, 60 / 63 / 62 / 61, 59 |

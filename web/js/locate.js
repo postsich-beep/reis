@@ -15,14 +15,16 @@
 // 20 с без результату — питання людині «Де ви зараз?» (не частіше, ніж раз на 3 хв). Кнопка ліворуч блимає, доки стан не 'ok'.
 import { bus, log } from './core.js';
 import { pos, locEvidence, setLost, seekPlace, routeCps, legSec } from './nav.js';
+import { view as agView } from './agent.js';             // (1.1.54) «Штурман»: ще одне джерело — версії «де ми» за всіма датчиками одразу
 
 export const LOC = { askAfter: 20000, askEvery: 180000, grow: 3000, growHold: 20000, contNear: 2000, contNearS: 180, contFar: 15000, contFarS: 1200,
-  turnFresh: 15000, humanFresh: 10000, askWin: 600000, badHold: 180000, pendHold: 5000, noneAfter: 45000, netFresh: 45 };
+  turnFresh: 15000, humanFresh: 10000, askWin: 600000, badHold: 180000, pendHold: 5000, noneAfter: 45000, netFresh: 45, agNear: 800, agFar: 3000 };
 export const loc = { st: 'ok', why: '', since: 0, score: 0, keys: [], hyp: null, cands: 0, askT: 0, asks: [], turn: null, human: null, seek: null,
-  felt: [], bigT: 0, pendT: 0, badT: 0, noneT: 0, claim: null, replaced: false, anchorAge: null, anchorT: 0 };
+  felt: [], bigT: 0, pendT: 0, badT: 0, noneT: 0, claim: null, replaced: false, anchorAge: null, anchorT: 0, agentPut: false };
 
 const brief = keys => keys.map(k => ({ s: k.src, w: k.w, ok: k.ok ? 1 : 0, bad: k.bad ? 1 : 0 }));
-const sum = keys => Math.round(keys.reduce((a, k) => a + (k.ok ? k.w : 0), 0) * 10) / 10;
+// «пошук за поворотами» і «Штурман» — про одне й те саме (обидва шукають місце за гіроскопом): із двох рахуємо сильніший, не обидва
+const sum = keys => { let s = 0, g = 0; for (const k of keys) if (k.ok) { if (k.src === 'seek' || k.src === 'agent') g = Math.max(g, k.w); else s += k.w; } return Math.round((s + g) * 10) / 10; };
 
 /** Що кажуть джерела просто зараз. withCont — рахувати «відлік від точного місця» (лише поки сумніву не було). */
 export function keysNow(ev = locEvidence(), withCont = loc.st === 'ok') {
@@ -45,6 +47,12 @@ export function keysNow(ev = locEvidence(), withCont = loc.st === 'ok') {
   if (fresh(loc.turn, LOC.turnFresh)) out.push({ src: 'turn', w: loc.turn.n >= 2 ? 1 : 0.5, ok: true, n: loc.turn.n, dist: Math.round(ev.drDist - loc.turn.dr) });
   else out.push({ src: 'turn', w: 0, ok: false, bad: asks >= 2, asks });
   if (fresh(loc.seek, LOC.turnFresh)) out.push({ src: 'seek', w: loc.seek.n >= 3 ? 1 : 0.5, ok: true, n: loc.seek.n });
+  // «Штурман» (1.1.54): знайшов місце, і воно збігається з позначкою, — ключ із вагою його ДОВІРИ (з атестата тренувань: 0,4–0,8,
+  // сам-один місце не підтверджує); знайшов далеко від позначки — сумнів («перевіряю», людині показуємо його версію)
+  { const a = agView();
+    if (a.on && a.found && ev.rd != null && dr) { const dd = Math.abs(a.d - ev.rd), near = dd <= Math.max(LOC.agNear, 3 * a.sig), far = dd > Math.max(LOC.agFar, 6 * a.sig);
+      out.push({ src: 'agent', w: near ? a.trust : 0, ok: near, bad: far && a.acts, far, d: a.d, sig: a.sig, dd: Math.round(dd), trust: a.trust }); }
+    else if (a.on && a.st !== 'gps' && a.st !== 'idle') out.push({ src: 'agent', w: 0, ok: false, n: a.n, st: a.st, d: a.found ? a.d : null, sig: a.found ? a.sig : null, trust: a.trust }); }
   if (fresh(loc.human, LOC.humanFresh)) out.push({ src: 'human', w: 0.5, ok: true, dist: Math.round(ev.drDist - loc.human.dr), ago: Math.round((ev.now - loc.human.t) / 1000) });
   else out.push({ src: 'human', w: 0, ok: false });
   // відлік від точного місця: GPS був у цій поїздці, і позначку відтоді ніхто не переставляв; або старт від недавньої збереженої точки
@@ -65,10 +73,10 @@ function setState(st, why) {
   log(st === 'ok' ? 'info' : 'warn', `місце: ${prev} → ${st} (${why}), ключі ${loc.score}`);
   bus.emit('locState', { st, prev, why, score: loc.score, keys: brief(loc.keys) });
 }
-function toOk(why) { loc.asks = []; loc.hyp = null; setState('ok', why); }
+function toOk(why) { loc.asks = []; loc.hyp = null; loc.agentPut = false; setState('ok', why); }
 function toCheck(why) { if (loc.st === 'ok') { loc.turn = null; loc.seek = null; } setState('check', why); }
 function toLost(why) {
-  loc.turn = null; loc.seek = null; loc.human = null; loc.askT = 0; loc.hyp = null; loc.cands = 0;
+  loc.turn = null; loc.seek = null; loc.human = null; loc.askT = 0; loc.hyp = null; loc.cands = 0; loc.agentPut = false;
   const ev = locEvidence(); if (ev.mode === 'dr' && !ev.unconf) setLost(why);
   loc.keys = keysNow(locEvidence(), false); loc.score = sum(loc.keys);
   setState('lost', why);
@@ -92,12 +100,16 @@ export function locTick(now = Date.now()) {
     if (ev.acc > LOC.grow) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return ev.wait > 2500 ? toCheck('wait') : toLost('grow'); } else loc.bigT = 0;
     // GPS показує інше місце й чекає «Прийняти GPS»: сумнів — якщо решта джерел (без «відліку») самі не дають двох ключів
     if (ev.pending && sum(keys.filter(k => k.src !== 'cont')) < 1) { if (!loc.pendT) loc.pendT = now; else if (now - loc.pendT > LOC.pendHold) return toCheck('gps'); } else loc.pendT = 0;
-    const b = bad.find(k => k.src !== 'gps'); if (b) return toCheck(b.src === 'net' ? (b.side ? 'off' : 'net') : 'turns');
+    const b = bad.find(k => k.src !== 'gps'); if (b) return toCheck(b.src === 'net' ? (b.side ? 'off' : 'net') : b.src === 'agent' ? 'agent' : 'turns');
     return;
   }
   // два ключі зійшлись, і ніщо, крім GPS «в іншому місці» (це, найпевніше, підміна), їм не суперечить — підтверджено
   if (score >= 1 && !bad.some(k => k.src !== 'gps')) return toOk(whyOk(keys));
   if (loc.st === 'check') {
+    // людина підказала приблизно («біля такого-то міста», ±1,5 км), а Штурман знайшов точне місце в межах цієї підказки —
+    // уточнюємо позначку: слово людини + Штурман — це вже два ключі
+    if (loc.hint && ev.reason === 'manual' && !ev.unconf) { const a = agView();
+      if (a.on && a.found && a.acts && Math.abs(a.d - ev.rd) > Math.max(LOC.agNear, 3 * a.sig) && Math.abs(a.d - loc.hint.d) <= 3 * loc.hint.sig) { loc.hint = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
     // GPS в іншому місці — питання «Прийняти GPS»; одна далека точка вишок — ще не «загубились» (дві згодні переставлять позначку самі).
     // «був?» без відповіді й без жодного збігу поворотів 3 хв (або втретє за 10 хв) — загубились.
     const b = bad.find(k => k.src === 'turn');
@@ -106,10 +118,13 @@ export function locTick(now = Date.now()) {
     if (loc.why === 'wait' && !(ev.wait > 500) && !bad.length && now - loc.since > 10000) return toOk('wait-gone');   // поворот пройдено чи позначку переставили
     // сумнів був лише через GPS чи одну точку вишок, і він минув (GPS більше не показує інше місце; точка вишок не повторилась)
     // «з'їхали» (off): минуло, коли позначка знову на рейсі (новому, прокладеному звідси, або фура сама повернулась на старий)
-    if (!bad.length && !ev.pending && (loc.why === 'gps' || loc.why === 'net' || loc.why === 'off' && ev.onRoute) && now - loc.since > 10000) return toOk(loc.why + '-gone');
+    if (!bad.length && !ev.pending && (loc.why === 'gps' || loc.why === 'net' || loc.why === 'agent' && !loc.agentPut || loc.why === 'off' && ev.onRoute) && now - loc.since > 10000) return toOk(loc.why + '-gone');
     return;
   }
-  // lost: автоматичний пошук іде сам (GPS — nav.js; вишки — netReloc; повороти — feltTurn); людину питаємо не одразу й не часто
+  // lost: автоматичний пошук іде сам (GPS — nav.js; вишки — netReloc; повороти — feltTurn; «Штурман» — усе разом)
+  // (ставить позначку лише Штурман із заробленою довірою; новачок — радник: його версії — на екрані «Перевірка місця»)
+  { const a = agView(); if (a.on && a.found && a.acts) { loc.seek = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
+  // людину питаємо не одразу й не часто
   // …і лише на ходу: фура стоїть (ранок на стоянці, GPS ще «холодний») — питати нема про що, кнопка й так блимає
   if (ev.moving && now - loc.since >= LOC.askAfter && (!loc.askT || now - loc.askT >= LOC.askEvery)) { loc.askT = now; bus.emit('locAsk', { why: loc.why, n: loc.cands, hyp: loc.hyp }); }
 }
@@ -188,15 +203,16 @@ export function locInit(opts = {}) {
   bus.on('posUnconf', d => { if (loc.st !== 'lost') toLost(d && d.src === 'none' ? 'nowhere' : 'start'); });
   bus.on('gpsBack', () => { locTick(); });
   // стенд: повторення журналу «перезапустило» програму — стан протоколу з нуля, як після завантаження сторінки
-  bus.on('navRestart', () => { Object.assign(loc, { st: 'ok', why: '', since: 0, score: 0, keys: [], hyp: null, cands: 0, askT: 0, asks: [], turn: null, human: null, seek: null, felt: [], bigT: 0, pendT: 0, badT: 0, noneT: 0, claim: null, replaced: false, anchorAge: null, anchorT: 0 }); pos.loc = 'ok'; });
+  bus.on('navRestart', () => { Object.assign(loc, { st: 'ok', why: '', since: 0, score: 0, keys: [], hyp: null, cands: 0, askT: 0, asks: [], turn: null, human: null, seek: null, felt: [], bigT: 0, pendT: 0, badT: 0, noneT: 0, claim: null, replaced: false, anchorAge: null, anchorT: 0, agentPut: false }); pos.loc = 'ok'; });
   bus.on('gpsLost', () => { loc.turn = null; loc.human = null; loc.seek = null; });        // новий відрізок без GPS — відлік шляху з нуля
   bus.on('drStart', d => { loc.replaced = false; if (d && d.src === 'last' && d.age != null) { loc.anchorAge = d.age; loc.anchorT = Date.now(); } else loc.anchorAge = null; });
   bus.on('drPlace', d => {
     const now = Date.now(), r = d && d.reason;
-    if (r === 'manual') { loc.human = { t: now, dr: pos.drDist }; loc.replaced = true; if (loc.st === 'lost') toCheck('human'); }
+    if (r === 'manual') { loc.human = { t: now, dr: pos.drDist }; loc.replaced = true; loc.hint = d && d.sig >= 1000 ? { d: d.d, sig: d.sig, t: now } : null; if (loc.st === 'lost') toCheck('human'); }
     else if (r === 'net') { loc.replaced = true; if (loc.st !== 'check') toCheck('net'); }
-    else if (r === 'seek') { loc.replaced = true; if (loc.st === 'lost') toCheck('seek'); }
-    if (r === 'manual' || r === 'net' || r === 'seek') { if (loc.turn) loc.turn = null; }  // поворот має збігтися вже ПІСЛЯ нового місця
+    else if (r === 'seek' || r === 'agent') { loc.replaced = true; if (loc.st === 'lost') toCheck(r); }
+    if (r !== 'agent') loc.agentPut = false;
+    if (r === 'manual' || r === 'net' || r === 'seek' || r === 'agent') { if (loc.turn) loc.turn = null; }  // поворот має збігтися вже ПІСЛЯ нового місця
   });
   // вишки тричі поспіль показали місце осторонь рейсу — позначка вже там (nav.js): місце є, але не на рейсі — «перевіряю»
   bus.on('netOff', () => { if (!(loc.st === 'check' && loc.why === 'off')) toCheck('off'); });

@@ -290,7 +290,7 @@ function whereBtn() {
   if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
 }
-const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont' };
+const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont', agent: 'locBy_agent' };
 const LOC_WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', unknown: 'whyUnknown' };
 let locVoiceT = 0, locAskVoiceT = 0;
 function locEvents() {
@@ -304,7 +304,7 @@ function locEvents() {
       if (d.prev === 'lost') say(t('voiceLocOk'));
     } else if (d.st === 'check') {
       const k = 'locCheck_' + d.why;
-      if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
+      if (d.why === 'net' || d.why === 'seek' || d.why === 'agent' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
       // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
@@ -538,15 +538,27 @@ export async function resumeTrip() {
 
 // Шторка під карткою маневру: лише те, що тут і попереду. Коли нічого немає — ховається, щоб не закривати карту
 // (без рейсу лишається маленькою плашкою — нею відкривається стрічка).
+// (1.1.54, власник 01.12: «попередження хай з'являються на якийсь час і зникають; згори — невелика інформація, натиснув — розкрилась»)
+// Повідомлення згори розкрите лише кілька секунд (червоне — 20, жовте — 12, зелене — 10): коли з'явилось нове, коли програма
+// його оголосила (голос, спливне повідомлення) або коли по плашці торкнулись. Далі плашка згортається до маленької — самі
+// лічильники подій за кольорами. Дотик до маленької — розкрити; дотик до розкритої — «Події», як і раніше.
+const STRIP_MS = { red: 20000, yellow: 12000, green: 10000 }, STRIP_TAP_MS = 15000;
+let stripOpen = { id: null, until: 0 }, stripTimer = null;
+function stripShow(id, ms) { stripOpen = { id, until: Date.now() + ms }; }
 function stripUpdate() {
   const s = strip(), el = $('strip');
-  const off = !S.lookahead, calm = off || !s.top, manOn = !$('man').hidden;
-  el.dataset.level = s.top && !off ? s.top.level : 'none';
+  const off = !S.lookahead, calm = off || !s.top, manOn = !$('man').hidden, now = Date.now();
+  if (!calm && s.top.id !== stripOpen.id) stripShow(s.top.id, STRIP_MS[s.top.level] || 10000);        // згори інше повідомлення — показати
+  const mini = !calm && now >= stripOpen.until;
+  clearTimeout(stripTimer); if (!calm && !mini) stripTimer = setTimeout(stripUpdate, stripOpen.until - now + 60);
+  el.dataset.level = s.top && !off && !mini ? s.top.level : 'none';
   el.classList.toggle('calm', calm);
+  if (el.classList.contains('mini') !== mini) { el.classList.toggle('mini', mini); requestAnimationFrame(layoutVars); }
   const hide = calm && manOn;
   if (el.hidden !== hide) { el.hidden = hide; $('top').classList.toggle('nostrip', hide); requestAnimationFrame(layoutVars); }
   const h0 = el.offsetHeight;
-  $('stripText').textContent = off ? t('stripOff') : s.top ? ((s.label ? s.label + ' · ' : '') + (s.top.sum || s.top.text)).replace(/\s+/g, ' ').slice(0, 140) : t('stripEmpty');
+  $('stripText').textContent = off ? t('stripOff') : mini ? '' : s.top ? ((s.label ? s.label + ' · ' : '') + (s.top.sum || s.top.text)).replace(/\s+/g, ' ').slice(0, 140) : t('stripEmpty');
+  el.setAttribute('aria-label', mini ? t('stripMini') : '');
   const c = s.counts;
   $('stripCounts').innerHTML = off ? '' : ['red', 'yellow', 'green'].filter(k => c[k]).map(k => `<i class="c-${k}">${c[k]}</i>`).join('');
   if (el.offsetHeight !== h0) requestAnimationFrame(layoutVars);      // (1.1.26) довге повідомлення стало у два рядки — верхня плашка вища: кнопки праворуч і повідомлення посуваються
@@ -2077,7 +2089,10 @@ export function initUI() {
   bus.on('hazards', () => refresh('trip'));
   bus.on('view', railState);
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
-  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
+  bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse');
+    // (1.1.54) програма оголосила подію, що стоїть згори, — показати її в плашці ще раз
+    { const st = strip(); if (x && x.id && st.top && st.top.id === x.id) { stripShow(x.id, STRIP_MS[st.top.level] || 10000); stripUpdate(); } }
+    if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним
@@ -2214,7 +2229,9 @@ export function initUI() {
     return false;
   };
 
-  $('strip').onclick = () => { const s = strip(); feedItemOpen(s.top && S.lookahead ? s.top : null); };      // (п. 20.2) стоянка чи АЗС — до самого місця
+  $('strip').onclick = () => { const s = strip();
+    if ($('strip').classList.contains('mini')) { stripShow(s.top ? s.top.id : null, STRIP_TAP_MS); stripUpdate(); return; }                          // (1.1.54) згорнута — розкрити
+    feedItemOpen(s.top && S.lookahead ? s.top : null); };      // (п. 20.2) стоянка чи АЗС — до самого місця
   $('panelClose').onclick = closePanel;
   $('panelOk').onclick = closePanel;                                   // (1.1.24) одна галочка на всіх панелях: «Готово» — назад на карту
   $('panelBody').addEventListener('scroll', panelDodgeSoon, { passive: true });

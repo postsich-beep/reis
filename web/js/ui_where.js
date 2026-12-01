@@ -6,6 +6,9 @@
 import { bus, fmtDist } from './core.js';
 import { pos, placeAtD, locEvidence } from './nav.js';
 import { loc, keysNow, declare, answer } from './locate.js';
+import { view as agView, agHint, agReset } from './agent.js';
+import { S } from './core.js';
+import { routeCps } from './nav.js';
 import { g, rerouteFromNet } from './guide.js';
 import { $, ICON, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc } from './ui_base.js';
 import { t } from './i18n.js';
@@ -33,6 +36,12 @@ function keyRow(k, ev) {
     return ['no', t('whTurnNone')];
   }
   if (k.src === 'seek') return ['ok', t('whSeekOk', k.n)];
+  if (k.src === 'agent') {
+    if (k.ok) return [k.w >= 0.7 ? 'ok' : 'half', t('whAgOk', km(k.dd))];
+    if (k.bad || k.far) return [k.bad ? 'bad' : 'no', t('whAgBad', km(k.dd))];
+    if (k.d != null) return ['no', t('whAgFar', km(k.dd || 0))];
+    return ['no', t(k.st === 'near' ? 'whAgNear' : 'whAgSearch', k.n || 0)];
+  }
   if (k.src === 'human') return k.ok ? ['ok', t('whHumanOk', mins(k.ago), km(k.dist))] : ['no', t('whHumanNone')];
   if (k.src === 'cont') {
     if (k.ok) return [k.w >= 1 ? 'ok' : 'half', t('whContOk', mins(k.age), km(k.dist))];
@@ -42,7 +51,7 @@ function keyRow(k, ev) {
   return ['no', ''];
 }
 const MARK = { ok: '✓', half: '✓', bad: '✗', no: '—' };
-const WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', human: 'whyHuman', seek: 'whySeek', unknown: 'whyUnknown', off: 'whyOff' };
+const WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', human: 'whyHuman', seek: 'whySeek', unknown: 'whyUnknown', off: 'whyOff', agent: 'whyAgent' };
 let showAll = false, sure = null, asking = false;
 
 function towns(ev) {
@@ -52,6 +61,33 @@ function towns(ev) {
   // довгий коридор — не весь список: до восьми найближчих до позначки (чи до початку коридору), по порядку шляху
   if (!showAll && list.length > 8) { const ref = ev.rd != null && !ev.unconf ? ev.rd : cor ? cor.d : 0; list = list.slice().sort((a, b) => Math.abs(a.d - ref) - Math.abs(b.d - ref)).slice(0, 8).sort((a, b) => a.d - b.d); }
   return { list, more: all.length > list.length, inC };
+}
+// «біля <міста>» — найближче місто рейсу в межах 4 км; інакше — кілометр від початку
+function whereName(d) {
+  let best = null; for (const x of ((g.trip && g.trip.towns) || [])) if (x.name && Math.abs(x.d - d) < 4000 && (!best || Math.abs(x.d - d) < Math.abs(best.d - d))) best = x;
+  return best ? t('whNear', best.name) : t('whKm', fmtDist(d));
+}
+// що розрізнить версії: найближчий контрольний поворот попереду кожної
+function nextTurn(d) {
+  const c = routeCps().find(x => x.d > d + 100); if (!c) return '';
+  return t(c.ang > 0 ? 'whAgNextR' : 'whAgNextL', fmtDist(c.d - d));
+}
+/** Картка «Штурман»: що він зараз думає (версії «де ми» з вагами), його атестат і вимикач. */
+function agCard(ev) {
+  const a = agView(), d = a.drills;
+  let body = '';
+  if (!a.on) body = `<div class="muted">${t('agOff')}</div>`;
+  else if (a.st === 'gps') body = `<div class="muted">${t(a.drilling ? 'agGpsDrill' : 'agGps')}</div>`;
+  else if (a.st === 'idle') body = `<div class="muted">${t('agIdle')}</div>`;
+  else {
+    const head = a.st === 'found' ? t('agFound', fmtDist(a.d), a.sig) : a.st === 'near' ? t('agNearly', fmtDist(a.d), a.sig) : t('agSearch', a.n || a.peaks.length);
+    const rows = a.peaks.slice(0, 4).map(p => { const far = ev.rd == null || ev.unconf || Math.abs(p.d - ev.rd) > Math.max(800, 3 * p.sig);
+      return `<button class="item wh-row wh-ag${far ? '' : ' wh-ag-here'}" data-w="ag:${Math.round(p.d)}:${Math.max(200, Math.round(p.sig))}"><div class="grow"><div class="t">${esc(whereName(p.d))} · ${Math.round(p.mass * 100)} %</div><div class="muted">${esc(fmtDist(p.d) + ' ' + t('fromStart') + ' · ±' + p.sig + ' м' + (nextTurn(p.d) ? ' · ' + nextTurn(p.d) : '') + (far ? '' : ' · ' + t('agHere')))}</div></div></button>`; }).join('');
+    body = `<div class="wh-ag-head${a.st === 'found' ? ' ok' : ''}">${esc(head)}</div>` + (a.odd ? `<div class="muted wh-ag-odd">${t('agOdd')}</div>` : '') + (a.st !== 'found' || a.peaks.length > 1 ? rows : rows) + (a.st === 'search' && a.peaks.length > 1 ? `<div class="muted wh-note">${t('agTapNote')}</div>` : '');
+  }
+  const dip = d.n ? t('agDiploma', d.n, d.ok, d.bad, d.none) + (d.km != null ? ' ' + t('agDiplomaKm', String(d.km).replace('.', ',')) : '') : t('agDiploma0');
+  return `<div class="wh-q wh-q2 wh-ag-title"><span>${t('agTitle')}</span><button class="btn sm" data-w="agToggle">${t(a.on ? 'agTurnOff' : 'agTurnOn')}</button></div>` + body +
+    (a.on ? `<div class="muted wh-note">${esc(dip)} ${t('agTrust', String(a.trust).replace('.', ','))} ${esc(a.acts ? t('agRoleAct') : a.toGo == null ? t('agRoleBad') : t('agRoleAdv', a.toGo))}</div>` : '');
 }
 function html() {
   const ev = locEvidence(), keys = keysNow(ev, loc.st === 'ok'), st = ev.mode === 'gps' ? 'ok' : loc.st;
@@ -82,7 +118,8 @@ function html() {
   }
   const keysBox = `<div class="list wh-keys">${rows}</div>`;
   // питання — одразу під станом (водієві треба відповісти, а не читати); що кажуть джерела — нижче
-  return st !== 'ok' || asking ? head + q + `<div class="wh-q wh-q2">${t('whKeysTitle')}</div>` + keysBox : head + keysBox + q;
+  const agent = agCard(ev);
+  return st !== 'ok' || asking ? head + q + agent + `<div class="wh-q wh-q2">${t('whKeysTitle')}</div>` + keysBox : head + keysBox + q + (ev.mode === 'gps' && !S.devHelp ? '' : agent);
 }
 definePanel('where', {
   title: () => t('whTitle'),
@@ -94,6 +131,13 @@ definePanel('where', {
       const w = b.dataset.w;
       if (w === 'declare') { const r = declare('driver'); asking = true; if (r.res === 'confirmed') toast(t('locConfirmed'), 'green', 6000, undefined, { reply: true }); refresh('where'); return; }
       if (w === 'all') { showAll = true; refresh('where'); return; }
+      if (w === 'agToggle') { S.shturman = S.shturman === false; refresh('where'); return; }
+      if (w.startsWith('ag:')) {                                          // версія Штурмана: людина з нею згодна — позначка туди (слово людини + Штурман)
+        const [, d, sig] = w.split(':').map(Number);
+        bus.emit('locAnswer', { kind: 'agent', d, st: loc.st });
+        if (placeAtD(d, sig || 400)) done(t('whPlaced')); else toast(t('snapFail'), 'yellow', 6000, undefined, { reply: true });
+        return;
+      }
       if (w === 'reroute') { const ok = rerouteFromNet(true); done(t(ok ? 'whRerouteGo' : 'snapFail')); return; }
       if (w === 'ok') { answer('ok'); done(t('whThanksOk')); return; }
       if (w === 'unknown') { answer('unknown'); done(t('whThanksUnknown')); return; }
