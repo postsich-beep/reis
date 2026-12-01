@@ -8089,10 +8089,12 @@ if (run('66')) try {
   await sleep(1500);
   const r3 = await st(), ev3 = await app(page, () => window.__ev66.map(e => e[0])), tt3 = await app(page, () => document.getElementById('toasts').textContent),
     snap = await app(page, () => !document.getElementById('manSnap').hidden);
-  ok('66: перезапуск без GPS, остання точка 2 год тому — позначку без GPS не ведемо («Де ви зараз — невідомо», кнопка «На маршрут»)', r3.mode === 'approx' && !!r3.unconf && ev3[0] === 'posUnconf' && !ev3.includes('drStart') && /Де ви зараз — невідомо/.test(tt3) && /2 год тому/.test(tt3) && snap, JSON.stringify({ r3, ev3, snap, tt3 }));
+  // (позначка йде за планом, як і раніше — щоб не «зависала на першій точці», прохід 5 «nonet», — але з похибкою «невідомо де» й без звірки поворотів)
+  const trkOn = await app(page, () => !!window.__app.nav.drTracker());
+  ok('66: перезапуск без GPS, остання точка 2 год тому — «Де ви зараз — невідомо», похибка ±8 км, повороти не звіряємо, кнопка «На маршрут»', r3.mode === 'dr' && !!r3.unconf && r3.acc >= 5000 && !trkOn && ev3.includes('posUnconf') && /Де ви зараз — невідомо/.test(tt3) && /2 год тому/.test(tt3) && snap, JSON.stringify({ r3, ev3, snap, trkOn, tt3 }));
   await app(page, () => window.__app.nav.placeAtD(9000)); await sleep(1500);
-  const r4 = await st();
-  ok('66: водій вибрав «Де ви?» — ведемо без GPS звідти, «не підтверджене» знято', r4.mode === 'dr' && Math.abs(r4.rd - 9000) < 300 && !r4.unconf, JSON.stringify(r4));
+  const r4 = await st(), trk4 = await app(page, () => !!window.__app.nav.drTracker());
+  ok('66: водій вибрав «Де ви?» — ведемо без GPS звідти, «не підтверджене» знято, повороти знову звіряємо', r4.mode === 'dr' && Math.abs(r4.rd - 9000) < 300 && !r4.unconf && trk4 && r4.acc < 1000, JSON.stringify({ r4, trk4 }));
   await shot(page, '66-unconf');
   ok('прохід 66 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
