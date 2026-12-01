@@ -81,7 +81,9 @@ export function locTick(now = Date.now()) {
   loc.keys = keys; loc.score = score;
   if (loc.st === 'ok') {
     if (ev.unconf) return toLost('start');
-    if (ev.acc > LOC.grow) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return toLost(ev.wait > 2500 ? 'wait' : 'grow'); } else loc.bigT = 0;
+    // похибка понад 3 км. Якщо це позначка «чекає» на повороті, а фура їде (затор перед поворотом? чи поворот уже позаду?) — це сумнів:
+    // позначка лишається чекати (у заторі вона права), кнопка блимає, людину питаємо. Інакше — справді «не знаю, де ви».
+    if (ev.acc > LOC.grow) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return ev.wait > 2500 ? toCheck('wait') : toLost('grow'); } else loc.bigT = 0;
     // GPS показує інше місце й чекає «Прийняти GPS»: сумнів — якщо решта джерел (без «відліку») самі не дають двох ключів
     if (ev.pending && sum(keys.filter(k => k.src !== 'cont')) < 1) { if (!loc.pendT) loc.pendT = now; else if (now - loc.pendT > LOC.pendHold) return toCheck('gps'); } else loc.pendT = 0;
     const b = bad.find(k => k.src !== 'gps'); if (b) return toCheck(b.src === 'net' ? 'net' : 'turns');
@@ -94,13 +96,15 @@ export function locTick(now = Date.now()) {
     // «був?» без відповіді й без жодного збігу поворотів 3 хв (або втретє за 10 хв) — загубились.
     const b = bad.find(k => k.src === 'turn');
     if (b) { if (!loc.badT) loc.badT = now; else if (now - loc.badT > LOC.badHold || b.asks >= 3) return toLost('turns'); } else loc.badT = 0;
-    if (ev.acc > LOC.grow) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return toLost(ev.wait > 2500 ? 'wait' : 'grow'); } else loc.bigT = 0;
+    if (ev.acc > LOC.grow && !(ev.wait > 2500)) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return toLost('grow'); } else loc.bigT = 0;
+    if (loc.why === 'wait' && !(ev.wait > 500) && !bad.length && now - loc.since > 10000) return toOk('wait-gone');   // поворот пройдено чи позначку переставили
     // сумнів був лише через GPS чи одну точку вишок, і він минув (GPS більше не показує інше місце; точка вишок не повторилась)
     if (!bad.length && !ev.pending && (loc.why === 'gps' || loc.why === 'net') && now - loc.since > 10000) return toOk(loc.why + '-gone');
     return;
   }
   // lost: автоматичний пошук іде сам (GPS — nav.js; вишки — netReloc; повороти — feltTurn); людину питаємо не одразу й не часто
-  if (now - loc.since >= LOC.askAfter && (!loc.askT || (now - loc.askT >= LOC.askEvery && ev.moving))) { loc.askT = now; bus.emit('locAsk', { why: loc.why, n: loc.cands, hyp: loc.hyp }); }
+  // …і лише на ходу: фура стоїть (ранок на стоянці, GPS ще «холодний») — питати нема про що, кнопка й так блимає
+  if (ev.moving && now - loc.since >= LOC.askAfter && (!loc.askT || now - loc.askT >= LOC.askEvery)) { loc.askT = now; bus.emit('locAsk', { why: loc.why, n: loc.cands, hyp: loc.hyp }); }
 }
 
 /** Заява людини: «позначка не там» (водій) / «Маршрут втрачено» (оператор у режимі розробника). Не наказ — перевіряємо всіма джерелами. */

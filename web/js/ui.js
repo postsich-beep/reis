@@ -304,7 +304,7 @@ function locEvents() {
       if (d.prev === 'lost') say(t('voiceLocOk'));
     } else if (d.st === 'check') {
       const k = 'locCheck_' + d.why;
-      if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps') toast(t(k), 'yellow', 9000, () => openWhere(), { reply: false });
+      if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
       toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openWhere(true), { reply: false, head: true });

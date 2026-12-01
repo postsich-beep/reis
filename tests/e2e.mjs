@@ -8086,7 +8086,7 @@ if (run('66')) try {
     await app(page, p => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: p.lat, lon: p.lon, t: Date.now() - 7200000 })); localStorage.removeItem('reis.drState'); localStorage.removeItem('reis.motion'); }, p); }
   await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav && window.__app.guide); await sleep(500);
   await app(page, () => { window.__ev66 = []; window.__app.bus.on('posUnconf', e => window.__ev66.push(['posUnconf', e])); window.__app.bus.on('drStart', e => window.__ev66.push(['drStart', e])); });
-  await page.waitForFunction(() => window.__ev66.length > 0, null, { timeout: 90000 });        // ~45 с без GPS
+  await page.waitForFunction(() => window.__ev66.length > 0, null, { timeout: 150000 });       // (1.1.53) ~90 с без GPS: зранку GPS «холодний», не поспішаємо
   await sleep(1500);
   const r3 = await st(), ev3 = await app(page, () => window.__ev66.map(e => e[0])), tt3 = await app(page, () => document.getElementById('toasts').textContent),
     snap = await app(page, () => !document.getElementById('manSnap').hidden);
@@ -8205,11 +8205,15 @@ if (run('67')) try {
   const hd = await app(page, async () => { const ev = []; const h = e => ev.push(e.on); window.__app.bus.on('hand', h);
     const S = (a) => window.__reis('sens', { var: 0.1, yaw: 0, a, w: [0, 0, 0], dt: 1, wp: 0.02, n: 50 });
     for (let i = 0; i < 6; i++) { S([0, 9.6, 2]); await new Promise(r => setTimeout(r, 120)); }
+    // гальмування 2,5 м/с²: уявний «низ» нахилився на ~14°, але телефон не обертається — це не рука
+    for (let i = 0; i < 3; i++) { S([0, 9.6, 4.5]); await new Promise(r => setTimeout(r, 120)); }
+    const brake = ev.slice();
+    for (let i = 0; i < 3; i++) { S([0, 9.6, 2]); await new Promise(r => setTimeout(r, 120)); }
     S([0, 7, 6.9]); await new Promise(r => setTimeout(r, 120));
     const on = ev.slice();
     for (let i = 0; i < 8; i++) { S([0, 9.6, 2]); await new Promise(r => setTimeout(r, 450)); }
-    window.__app.bus.off('hand', h); return { on, all: ev }; });
-  ok('67: телефон нахилили на ~33° — «у руках» (повороти не рахуємо); повернули в тримач — за кілька секунд знову «не в руках»', hd.on.join() === 'true' && hd.all.join() === 'true,false', JSON.stringify(hd));
+    window.__app.bus.off('hand', h); return { brake, on, all: ev }; });
+  ok('67: гальмування (уявний «низ» на 14°, телефон не обертається) — не «рука»; телефон нахилили на ~33° — «у руках» (повороти не рахуємо); повернули в тримач — за кілька секунд знову «не в руках»', hd.brake.length === 0 && hd.on.join() === 'true' && hd.all.join() === 'true,false', JSON.stringify(hd));
   ok('прохід 67 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
   // є) кнопка «Де я?» на інших екранах (планшет 1000×540, телефон набік 800×393): на екрані, ні на що не налазить; у стані «не знаю»

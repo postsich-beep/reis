@@ -40,7 +40,7 @@ let startT = Date.now();          // (1.1.52) let — повторення жу�
 let lockT = 0, netInnov = [], manualSpd = null, manualSpdT = 0;
 // (1.1.52) оцінка місця з похибкою понад 5 км — не ведемо, «місце не підтверджене»; вишки, що 2 рази поспіль кажуть «далеко» — переставляємо;
 // позначка «чекає» на повороті, а фура їде — показана похибка росте (waitMv — з якого часу в русі чекаємо)
-const UNCONF_SIG = 5000, UNCONF_ACC = 8000;
+const UNCONF_SIG = 5000, UNCONF_ACC = 8000, UNCONF_AFTER = 90000;
 let netRel = [], waitMv = null, manualAt = 0, nowhereT = 0;
 bus.on('drAct', a => { if (a && a.k !== 'speed' && a.k !== 'claim') manualAt = Date.now(); });     // водій сам поправив позначку — вишкам 5 хв не переставляти
 let turns = [], yawHist = [], lastTurnEv = 0, holdSince = 0, gyroSeen = 0, heldTurn = null, plan = [];
@@ -298,6 +298,9 @@ function tryLock() {
   // поворотів і замка (простий розрахунок, не хмара); повідомлення «Де ви зараз — невідомо…» і кнопка «На маршрут». Знімається, щойно
   // водій скаже, де він, прийде GPS або вишки.
   if (e.src === 'stale' || e.sig > UNCONF_SIG) {
+    // (1.1.53) …але не поспішаємо: зранку GPS «холодний» і шукає супутники до півтори хвилини — «не знаю, де ви» кажемо лише за 90 с
+    // без GPS (у зоні підміни — одразу)
+    if (!spoof && now - Math.max(lastFixT, startT) < UNCONF_AFTER) { lockT = now - 4000; return; }
     pos.unconf = { t: now, age: e.age == null ? null : Math.round(e.age), src: e.src };
     log('warn', `ведення без GPS: місце не підтверджене (остання справжня точка ${e.age == null ? 'невідомо коли' : Math.round(e.age / 60) + ' хв тому'}) — веду за планом приблизно, повороти не звіряю`);
     bus.emit('drStart', { src: e.src, age: pos.unconf.age, d: Math.round(e.d), sig: UNCONF_ACC, unconf: true });
@@ -537,11 +540,15 @@ function arcStep(now, raw) {
   bus.emit('feltTurn', { dy: Math.round(dy * 10) / 10, ago: Math.round((now - mid.t) / 100) / 10, mv: Math.round(mid.mv * 10) / 10 });
 }
 /* (1.1.53, завдання власника п. 4) Телефон у руках — за секундною зведеною оболонки №9+ (s.a — середнє прискорення, тобто куди
-   дивиться «вниз»; s.w — середня кутова швидкість по осях, рад/с). Кабіна фури нахиляється на кілька градусів; рука — на десятки.
-   Ознака: «вниз» відхилився від звичного більше ніж на HAND.tilt градусів, або телефон обертається НЕ навколо вертикалі швидше за
-   HAND.rate. Поки ознака тримається й ще HAND.hold мс — повороти не рахуємо. Нове «звичне» — після HAND.calm спокійних секунд
-   (телефон повернули в тримач інакше). У журналі 01.12: тримач 5° → рука 48°, хибний поворот −42°, прапорець смикався 7 разів. */
-const HAND = { tilt: 10, rate: 0.16, hold: 3000, calm: 5 };
+   дивиться «вниз»; s.w — середня кутова швидкість по осях, рад/с).
+   ПОЧАТОК — лише обертання телефона НЕ навколо вертикалі швидше за HAND.rate (рука нахиляє телефон; фура в повороті обертає його
+   навколо вертикалі) або «вниз» відхилився аж на HAND.far градусів. Саме відхилення «вниз» на 10–20° початком не вважаємо: гальмування
+   2–3 м/с² чи різкий поворот нахиляють уявний «низ» на стільки ж, а телефон при цьому не обертається — інакше в різкому повороті
+   програма «бачила б руку» й не зарахувала б поворот.
+   ТРИВАЄ — поки «вниз» відхилений від звичного більше ніж на HAND.tilt градусів (телефон тримають інакше, ніж він стояв), і ще
+   HAND.hold мс. Нове «звичне» — після HAND.calm спокійних секунд (телефон поставили в тримач інакше).
+   У журналі 01.12: тримач 5° → рука 48°, хибний поворот −42°, прапорець смикався 7 разів. */
+const HAND = { tilt: 10, far: 28, rate: 0.16, hold: 3000, calm: 5 };
 let handUntil = 0, handBase = null, handPrev = null, handCalm = 0, handOn = false, movSec = 0;
 function handNat(s, now) {
   const a = Array.isArray(s.a) && s.a.length === 3 ? s.a : null; if (!a) return;
@@ -551,7 +558,7 @@ function handNat(s, now) {
   let off = false;
   if (Array.isArray(s.w) && s.w.length === 3) { const wv = s.w[0] * u[0] + s.w[1] * u[1] + s.w[2] * u[2]; off = Math.hypot(s.w[0] - wv * u[0], s.w[1] - wv * u[1], s.w[2] - wv * u[2]) > HAND.rate; }
   const dev = ang(u, handBase), step = handPrev ? ang(u, handPrev) : 0; handPrev = u;
-  if (dev > HAND.tilt || off) handUntil = now + HAND.hold;
+  if (off || dev > HAND.far || (now < handUntil && dev > HAND.tilt)) handUntil = now + HAND.hold;
   // спокій: «вниз» майже не рухається кілька секунд поспіль — це нове звичне положення (і в тримачі, і якщо телефон переклали)
   if (step < 2 && !off) {
     if (++handCalm >= HAND.calm) {
