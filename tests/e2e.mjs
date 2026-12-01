@@ -8494,6 +8494,13 @@ if (run('70')) try {
     Object.assign(P, { lat: p[0], lon: p[1], mode: 'gps', acc: 6, unconf: null }); G.manI = k; m.tick(t); m.tick(t + 2500); m.tick(t + 6000);
     const r = { k, kind: m.here.kind, text: m.here.text, cls: document.getElementById('here').className }; Object.assign(P, { lat: keep.lat, lon: keep.lon, mode: keep.mode, acc: keep.acc, unconf: keep.unconf }); G.manI = keep.manI; return r; }, [out, T0 + 30000]);
   ok('70: у рейсі на маневрі «М-03» — червона табличка «М-03»', g1.k >= 0 && g1.kind === 'road' && g1.text === 'М-03' && /here road red/.test(g1.cls), JSON.stringify(g1));
+  // є) значок «звук вимкнено»: динамік, перекреслений навскіс; уночі — сірий без заливки (власник: «щоб не брав на себе багато уваги»), удень — помаранчевий, як було
+  const snd = async theme => { await app(page, th => { const A = window.__app; A.S.theme = th; A.map.applyTheme(); A.S.voice = false; A.bus.emit('settings', 'voice'); }, theme); await sleep(500);
+    return app(page, () => { const b = document.getElementById('bSnd'), cs = getComputedStyle(b); return { off: b.classList.contains('off'), bg: cs.backgroundColor, color: cs.color, slash: /M4 4l16 16/.test(b.innerHTML), label: b.getAttribute('aria-label') }; }); };
+  const sN = await snd('night'); await shot(page, '70-night-mute');
+  const sD = await snd('day');
+  await app(page, () => { window.__app.S.voice = true; window.__app.bus.emit('settings', 'voice'); });
+  ok('70: «звук вимкнено» — перекреслений динамік; уночі сірий на звичайному тлі кнопки, удень помаранчевий', sN.off && sN.slash && sD.slash && sN.bg !== sD.bg && !/245, 1[0-9]{2}, /.test(sN.bg) && sN.color !== 'rgb(255, 255, 255)' && sD.off, JSON.stringify({ sN, sD }));
   ok('прохід 70 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 70 дійшов до кінця', false, e.stack); }
