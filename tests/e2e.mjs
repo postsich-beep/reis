@@ -8249,6 +8249,16 @@ if (run('67')) try {
   { const p = await at(r0 + 930); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); } await sleep(12500);
   const g4 = await st(), on4 = await app(page, () => window.__app.nav.pos.onRoute);
   ok('67: точна мережева точка знову на рейсі — позначка повернулась на рейс у це місце; друга згодна — «місце підтверджене»', on4 && Math.abs(g4.rd - (r0 + 930)) < 700 && g4.loc === 'ok', JSON.stringify({ g4, on4, r0 }));
+  // з) (журнал 01.12, 12:07–12:12) та сама точка вишок удруге — ті самі координати, новий час — у русі: це запам'ятована точка,
+  // а не нове вимірювання: «свіжою» вона не стає й ніде не рахується; точка з новими координатами — рахується
+  { const p = await at(g4.rd + 200), fx = { prov: 'network', lat: p.lat, lon: p.lon, acc: 60 };
+    await emitN('loc', { ...fx, t: Date.now() }); await sleep(3300);
+    await emitN('loc', { ...fx, t: Date.now() }); await sleep(300);
+    const a1 = await app(page, () => window.__app.nav.locEvidence().net);
+    const q = await at(g4.rd + 380); await emitN('loc', { prov: 'network', lat: q.lat, lon: q.lon, acc: 60, t: Date.now() }); await sleep(300);
+    const a2 = await app(page, () => window.__app.nav.locEvidence().net);
+    ok('67: та сама точка вишок удруге (ті самі координати, новий час) у русі — застаріла: «свіжості» не оновлює й не рахується; точка з новими координатами — рахується', !!a1 && a1.age >= 3 && !!a2 && a2.age <= 1, JSON.stringify({ a1, a2 }));
+  }
   await app(page, () => { window.__app.S.offMode = 'auto'; });
   ok('прохід 67 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
