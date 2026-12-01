@@ -90,7 +90,8 @@ function fake(f, now) {
   if (gnss && pos.mode !== 'gps' && !f.sim) {
     const a = lastGoodGet();
     if (a) {
-      const tf = f.t > 0 && f.t < now + 60000 ? f.t : now, dt = Math.abs(tf - a.t) / 1000;
+      // час — коли точка прийшла, а не час у самій точці: підміна підробляє і його
+      const dt = Math.max(0, now - a.t) / 1000;
       if (hav(a, f) > 1.25 * VMAX() * dt + 3000 + (f.acc || 0)) return 'reach';
     }
   }

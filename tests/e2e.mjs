@@ -5688,7 +5688,9 @@ if (run('46')) try {
     v0.mode === 'dr' && v1.use && Math.abs(v1.av - 2) < 0.3 && v1.kmh >= 3 && v1.kmh <= 13 && v1.acc && v1.kind === 'est' && v1.rd - v0.rd >= 8 && v1.rd - v0.rd <= 60, JSON.stringify({ v0, v1 }));
   ok(`на екрані «GPS»: швидкість — «${rs1}»; акселерометр — «${ra1}»`, /за акселерометром, від зупинки/.test(rs1 || '') && /працює: сходиться з GPS/.test(ra1 || '') && /зараз \d+ ±\d+ км\/год/.test(ra1 || ''), JSON.stringify({ rs1, ra1 }));
   // д) вимикач: «Не брати в розрахунок» — розрахунок повертається до темпу рейсу (як було до 1.1.37)
-  await openP('gps'); await page.click('#panelBody [data-act="accToggle"]'); await sleep(300);
+  // без GPS вікно «GPS» перемальовується щосекунди (подія 'pos'): Playwright під навантаженням не встигав «стабільно» клікнути
+  // (01.12 падало й на 1.1.50) — тиснемо кнопку в самій сторінці; перевіряємо поведінку після вимикача, не влучання
+  await openP('gps'); await app(page, () => document.querySelector('#panelBody [data-act="accToggle"]').click()); await sleep(800);   // вікно перемальовується через 400 мс
   const off = await app(page, () => ({ mode: window.__app.S.accUse, btn: document.querySelector('#panelBody [data-act="accToggle"]').textContent.trim(), row: [...document.querySelectorAll('#panelBody .kvr')].find(x => /Акселерометр/.test(x.textContent)).querySelector('.t').textContent }));
   await closeP();
   for (let i = 0; i < 10; i++) await sec(0, true);
@@ -7990,34 +7992,37 @@ if (run('65')) try {
   const tr = await app(page, () => { const J = window.__app.journey, R = new window.__app.core.RouteIndex(window.__app.guide.g.route.coords), P = d => { const a = R.at(d); return [a.lat, a.lon, 0, 50, 1]; };
     const c = { pts: [[...P(1000).slice(0, 4), 0], P(2000), P(3000), P(4000)] }; const k = J.trimAhead(c, R, 2500); return { k, n: c.pts.length }; });
   ok('65: шлях без GPS попереду позначки (після перезапуску) стирається — пунктиру попереду машини немає', tr.k === 2 && tr.n === 2, JSON.stringify(tr));
+  // (1.1.51) стенд стискає час: позначку переставляємо на кілометри за секунди. Справжня фура за секунди так далеко не доїде, і нова
+  // перевірка досяжності (nav.js, fake → 'reach') відкинула б точки. Тому перед кожним кроком останнє справжнє місце — «пів години тому»
+  const oldGood = async d => { const p = await at(d); await app(page, p => localStorage.setItem('reis.lastGood', JSON.stringify({ lat: p.lat, lon: p.lon, t: Date.now() - 1800000 })), p); };
   // 4) «Де ви?» (ручний режим), підміни не бачили: GPS за 200 м від рейсу біля позначки — повертаємось самі, без дотику
-  await app(page, () => window.__app.nav.placeAtD(8000)); await sleep(300);
+  await oldGood(8000); await app(page, () => window.__app.nav.placeAtD(8000)); await sleep(300);
   for (let i = 0; i < 5; i++) { await fix(8000 + i * 20, {}, 200); await sleep(250); }
   const r2 = await st();
   ok('65: після «Де ви?» / «На рейс» GPS повертається сам (раніше — лише дотиком «Прийняти GPS», програма «зависала» без GPS)', r2.mode === 'gps', JSON.stringify(r2));
   // 5) неточні точки (перші секунди після ввімкнення) не скидають лічильник точних
-  await app(page, () => window.__app.nav.placeAtD(10000)); await sleep(300);
+  await oldGood(10000); await app(page, () => window.__app.nav.placeAtD(10000)); await sleep(300);
   for (const [i, acc] of [[0, 6], [1, 300], [2, 6], [3, 300], [4, 6], [5, 6]]) { await fix(10000 + i * 20, { acc }); await sleep(250); }
   const r3 = await st();
   ok('65: неточні точки між точними не відкладають повернення на GPS', r3.mode === 'gps', JSON.stringify(r3));
   // 6) після ввімкнення геоданих перше точне приходить від «злитого» місця Android (fused, до 25 м), а «чистий» GPS ще шукає супутники
   await sleep(3500);
-  await app(page, () => window.__app.nav.placeAtD(12000)); await sleep(300);
+  await oldGood(12000); await app(page, () => window.__app.nav.placeAtD(12000)); await sleep(300);
   for (let i = 0; i < 5; i++) { const p = await at(12000 + i * 20); await emitN('loc', { prov: 'fused', lat: p.lat, lon: p.lon, acc: 9, spd: 20, brg: p.brg, t: Date.now() }); await sleep(300); }
   const r4 = await st();
   ok('65: точне «злите» місце (fused ≤ 25 м), поки GPS мовчить, — повертає на GPS (раніше лише «приблизно»)', r4.mode === 'gps', JSON.stringify(r4));
   // 7) застарілий еталон рівня сигналу дає «глушіння», а точки точні й лежать на рейсі — не вічне «без GPS» (≈15 с)
   for (let i = 0; i < 6; i++) { await emitN('gnssq', { agc: 30, cn0: 36, n: 20 }); await fix(12200 + i * 20); await sleep(400); }
   await app(page, () => { const q = window.__app.nav.gq; q.agcBase = 30; q.cnBase = 36; });
-  await app(page, () => window.__app.nav.placeAtD(14000)); await sleep(300);
+  await oldGood(14000); await app(page, () => window.__app.nav.placeAtD(14000)); await sleep(300);
   let r5 = null, back = 0;
   for (let i = 0; i < 26; i++) { await emitN('gnssq', { agc: 20, cn0: 26, n: 20 }); await fix(14000 + i * 20); await sleep(900); r5 = await st(); if (r5.mode === 'gps') { back = i; break; } }
   ok('65: «глушіння» за застарілим еталоном, а точки точні на рейсі — повертаємось на GPS за ~15–20 с (раніше — ніколи)', r5.mode === 'gps' && back >= 8, JSON.stringify({ ...r5, back, v: await app(page, () => window.__app.nav.gq.verdict) }));
   // 8) (1.1.51, замечание власника 01.12) зона підміни: точні точки, що лежать на НАШОМУ рейсі, але за 20 км попереду від розрахунку —
   //    позначка туди не стрибає сама (раніше «точка на рейсі — справжня» переставляла її), чекає «Прийняти GPS» від водія
   // (останнє справжнє місце — пів години тому біля 3 км: за цей час фура могла бути й за 20 км, тож «недосяжною» точку не назвеш)
-  const p3 = await at(3000);
-  await app(page, p3 => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: p3.lat, lon: p3.lon, t: Date.now() - 1800000 })); window.__app.nav.placeAtD(3000); window.__app.nav.pos.spoofAt = Date.now(); }, p3); await sleep(300);
+  await oldGood(3000);
+  await app(page, () => { const N = window.__app.nav; N.gq.verdict = null; N.gq.t = 0; N.placeAtD(3000); N.pos.spoofAt = Date.now(); }); await sleep(300);   // «глушіння» з кроку 7 — геть
   for (let i = 0; i < 6; i++) { await fix(23000 + i * 20); await sleep(300); }
   const r6 = await st(), pend = await app(page, () => !!window.__app.nav.pos.pending);
   ok('65: (1.1.51) підміна поклала точки на наш рейс за 20 км попереду — позначка не стрибає, лишається без GPS біля 3 км і чекає «Прийняти GPS»', r6.mode === 'dr' && Math.abs(r6.rd - 3000) < 1500 && pend, JSON.stringify({ r6, pend }));
@@ -8026,16 +8031,17 @@ if (run('65')) try {
   const r7 = await st();
   ok('65: (1.1.51) точки на рейсі недалеко від розрахунку — на GPS повертаємось самі', r7.mode === 'gps', JSON.stringify(r7));
   // 9) після перезапуску (позначка «приблизно»): точка супутників за 100 км від останнього справжнього місця, якому 2 хв, — недосяжна
-  await app(page, () => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: 50.0, lon: 36.23, t: Date.now() - 120000 })); localStorage.removeItem('reis.drState'); });
+  const g5 = await at(5000);
+  await app(page, g5 => { localStorage.setItem('reis.lastGood', JSON.stringify({ lat: g5.lat, lon: g5.lon, t: Date.now() - 120000 })); localStorage.removeItem('reis.drState'); }, g5);
   await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav && window.__app.guide); await sleep(800);
-  const far = { lat: 50.0 + 100000 / 111000, lon: 36.23 };
+  const far = { lat: g5.lat, lon: g5.lon - 100000 / 71400 };      // на 100 км на захід (в Україні: на схід — уже кордон)
   for (let i = 0; i < 3; i++) { await emitN('loc', { prov: 'gps', lat: far.lat + i * 0.0002, lon: far.lon, acc: 6, spd: 20, brg: 0, t: Date.now() }); await sleep(300); }
-  const r8 = await app(page, () => ({ mode: window.__app.nav.pos.mode, lat: window.__app.nav.pos.lat, why: window.__app.nav.pos.spoofWhy }));
-  ok('65: (1.1.51) після перезапуску точка за 100 км від справжнього місця 2 хв тому — підміна «недосяжна», позначка туди не йде', r8.mode !== 'gps' && r8.why === 'reach' && !(Math.abs((r8.lat || 0) - far.lat) < 0.01), JSON.stringify(r8));
-  // а точка за 2 км — справжня, приймаємо
-  for (let i = 0; i < 3; i++) { await emitN('loc', { prov: 'gps', lat: 50.0 + 2000 / 111000 + i * 0.0002, lon: 36.23, acc: 6, spd: 20, brg: 0, t: Date.now() }); await sleep(300); }
-  const r9 = await app(page, () => window.__app.nav.pos.mode);
-  ok('65: (1.1.51) точка за 2 км від справжнього місця 2 хв тому — приймаємо (GPS)', r9 === 'gps', r9);
+  const r8 = await app(page, () => ({ mode: window.__app.nav.pos.mode, lon: window.__app.nav.pos.lon, why: window.__app.nav.pos.spoofWhy }));
+  ok('65: (1.1.51) після перезапуску точка за 100 км від справжнього місця 2 хв тому — підміна «недосяжна», позначка туди не йде', r8.mode !== 'gps' && r8.why === 'reach' && !(Math.abs((r8.lon || 0) - far.lon) < 0.05), JSON.stringify(r8));
+  // а точки на рейсі за 1,5 км — справжні (за 2 хв фура проїхала б і 3), приймаємо
+  for (let i = 0; i < 6; i++) { const p = await at(6500 + i * 20); await emitN('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 6, spd: 20, brg: p.brg, t: Date.now() }); await sleep(300); }
+  const r9 = await st();
+  ok('65: (1.1.51) точки на рейсі за 1,5 км від справжнього місця 2 хв тому — приймаємо (GPS)', r9.mode === 'gps' && Math.abs(r9.rd - 6600) < 200, JSON.stringify(r9));
   ok('прохід 65 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 65 дійшов до кінця', false, e.stack); }
