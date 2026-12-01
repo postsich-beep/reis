@@ -51,7 +51,7 @@ export function keysNow(ev = locEvidence(), withCont = loc.st === 'ok') {
   // сам-один місце не підтверджує); знайшов далеко від позначки — сумнів («перевіряю», людині показуємо його версію)
   { const a = agView();
     if (a.on && a.found && ev.rd != null && dr) { const dd = Math.abs(a.d - ev.rd), near = dd <= Math.max(LOC.agNear, 3 * a.sig), far = dd > Math.max(LOC.agFar, 6 * a.sig);
-      out.push({ src: 'agent', w: near ? a.trust : 0, ok: near, bad: far, d: a.d, sig: a.sig, dd: Math.round(dd), trust: a.trust }); }
+      out.push({ src: 'agent', w: near ? a.trust : 0, ok: near, bad: far && a.acts, far, d: a.d, sig: a.sig, dd: Math.round(dd), trust: a.trust }); }
     else if (a.on && a.st !== 'gps' && a.st !== 'idle') out.push({ src: 'agent', w: 0, ok: false, n: a.n, st: a.st, d: a.found ? a.d : null, sig: a.found ? a.sig : null, trust: a.trust }); }
   if (fresh(loc.human, LOC.humanFresh)) out.push({ src: 'human', w: 0.5, ok: true, dist: Math.round(ev.drDist - loc.human.dr), ago: Math.round((ev.now - loc.human.t) / 1000) });
   else out.push({ src: 'human', w: 0, ok: false });
@@ -109,7 +109,7 @@ export function locTick(now = Date.now()) {
     // людина підказала приблизно («біля такого-то міста», ±1,5 км), а Штурман знайшов точне місце в межах цієї підказки —
     // уточнюємо позначку: слово людини + Штурман — це вже два ключі
     if (loc.hint && ev.reason === 'manual' && !ev.unconf) { const a = agView();
-      if (a.on && a.found && Math.abs(a.d - ev.rd) > Math.max(LOC.agNear, 3 * a.sig) && Math.abs(a.d - loc.hint.d) <= 3 * loc.hint.sig) { loc.hint = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
+      if (a.on && a.found && a.acts && Math.abs(a.d - ev.rd) > Math.max(LOC.agNear, 3 * a.sig) && Math.abs(a.d - loc.hint.d) <= 3 * loc.hint.sig) { loc.hint = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
     // GPS в іншому місці — питання «Прийняти GPS»; одна далека точка вишок — ще не «загубились» (дві згодні переставлять позначку самі).
     // «був?» без відповіді й без жодного збігу поворотів 3 хв (або втретє за 10 хв) — загубились.
     const b = bad.find(k => k.src === 'turn');
@@ -122,7 +122,8 @@ export function locTick(now = Date.now()) {
     return;
   }
   // lost: автоматичний пошук іде сам (GPS — nav.js; вишки — netReloc; повороти — feltTurn; «Штурман» — усе разом)
-  { const a = agView(); if (a.on && a.found) { loc.seek = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
+  // (ставить позначку лише Штурман із заробленою довірою; новачок — радник: його версії — на екрані «Перевірка місця»)
+  { const a = agView(); if (a.on && a.found && a.acts) { loc.seek = null; loc.agentPut = true; seekPlace(a.d, Math.max(a.sig, 150), 'agent'); return; } }
   // людину питаємо не одразу й не часто
   // …і лише на ходу: фура стоїть (ранок на стоянці, GPS ще «холодний») — питати нема про що, кнопка й так блимає
   if (ev.moving && now - loc.since >= LOC.askAfter && (!loc.askT || now - loc.askT >= LOC.askEvery)) { loc.askT = now; bus.emit('locAsk', { why: loc.why, n: loc.cands, hyp: loc.hyp }); }

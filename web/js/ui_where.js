@@ -38,7 +38,7 @@ function keyRow(k, ev) {
   if (k.src === 'seek') return ['ok', t('whSeekOk', k.n)];
   if (k.src === 'agent') {
     if (k.ok) return [k.w >= 0.7 ? 'ok' : 'half', t('whAgOk', km(k.dd))];
-    if (k.bad) return ['bad', t('whAgBad', km(k.dd))];
+    if (k.bad || k.far) return [k.bad ? 'bad' : 'no', t('whAgBad', km(k.dd))];
     if (k.d != null) return ['no', t('whAgFar', km(k.dd || 0))];
     return ['no', t(k.st === 'near' ? 'whAgNear' : 'whAgSearch', k.n || 0)];
   }
@@ -87,7 +87,7 @@ function agCard(ev) {
   }
   const dip = d.n ? t('agDiploma', d.n, d.ok, d.bad, d.none) + (d.km != null ? ' ' + t('agDiplomaKm', String(d.km).replace('.', ',')) : '') : t('agDiploma0');
   return `<div class="wh-q wh-q2 wh-ag-title"><span>${t('agTitle')}</span><button class="btn sm" data-w="agToggle">${t(a.on ? 'agTurnOff' : 'agTurnOn')}</button></div>` + body +
-    (a.on ? `<div class="muted wh-note">${esc(dip)} ${t('agTrust', String(a.trust).replace('.', ','))}</div>` : '');
+    (a.on ? `<div class="muted wh-note">${esc(dip)} ${t('agTrust', String(a.trust).replace('.', ','))} ${esc(a.acts ? t('agRoleAct') : a.toGo == null ? t('agRoleBad') : t('agRoleAdv', a.toGo))}</div>` : '');
 }
 function html() {
   const ev = locEvidence(), keys = keysNow(ev, loc.st === 'ok'), st = ev.mode === 'gps' ? 'ok' : loc.st;

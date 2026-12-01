@@ -22,24 +22,34 @@ export const AG = {
   okErr: 700, okK: 4,                                  // «знайшов правильно» — у межах max(700 м, 4 × власна похибка)
   keep: 30,                                            // в атестаті — останні 30 тренувань
   logS: 30,                                            // у журнал розробника — раз на 30 с
+  actTrust: 0.7, needOk: 15,                           // ДІЯТИ (ставити позначку в стані «не знаю», заперечувати позначці) — лише атестований:
+                                                       // 15 «знайшов» із останніх 20 тренувань без жодної помилки; до того він радник
 };
 const blank = () => ({ v: 1, n: 0, ok: 0, bad: 0, none: 0, last: [], km: [], err: [], bias: 0, biasN: 0, tempo: 0.95, tempoS: 0.22, tempoN: 0, seed: 20261201 });
 function load() { try { const x = JSON.parse(localStorage.getItem(KEY) || 'null'); if (x && x.v === 1) return { ...blank(), ...x }; } catch (_) {} return blank(); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(ag.L)); } catch (_) {} }
 
 export const ag = { ready: false, L: blank(), idx: null, geo: null, B: null, sum: null, gps: false, moving: false, still: 0, drill: null, coolT: 0, truth: null,
-  logT: 0, wasFound: false, ms: 0, foundAt: null, lastFix: null, hintAt: 0, sideN: 0 };
+  logT: 0, wasFound: false, ms: 0, foundAt: null, lastFix: null, hintAt: 0, sideN: 0, outN: 0, prevFix: null };
 const on = () => S.shturman !== false;
 const rnd = () => { const L = ag.L; L.seed = (L.seed * 1103515245 + 12345) % 2147483648; return L.seed / 2147483648; };
 
-/** Довіра до слова Штурмана (вага ключа в протоколі «Де я?»): її дає атестат, не аванс. Сам-один місце він не підтверджує (до 0,8). */
+/**
+ * Довіра до слова Штурмана (вага ключа в протоколі «Де я?»): її дає атестат, не аванс.
+ * Радник (поки атестата немає) — 0,4: показує версії, його згода з позначкою додає ваги іншому джерелу, сам нічого не робить.
+ * Атестований (15 тренувань «знайшов» із останніх 20 і жодної помилки) — 0,7 і право діяти: ставити позначку в стані «не знаю,
+ * де ви» й заперечувати позначці. Помилився в одному з останніх п'яти — 0,3, знову радник.
+ * (Перша версія навмисно сувора: на журналі 01.12 пошук «наосліп» не помилявся, але у веденні після чотирихвилинної зупинки
+ * з увімкненим двигуном Штурман 10 хв упевнено вів за 8 км попереду.)
+ */
 export function trust(L = ag.L) {
   const last = L.last.slice(-20), ok = last.filter(x => x === 'ok').length, bad = last.filter(x => x === 'bad').length;
-  if (L.last.slice(-5).includes('bad')) return 0.4;
-  if (ok >= 15 && bad === 0) return 0.8;
-  if (ok >= 5 && bad === 0) return 0.7;
-  return 0.5;
+  if (L.last.slice(-5).includes('bad')) return 0.3;
+  if (ok >= AG.needOk && bad === 0) return 0.7;
+  return 0.4;
 }
+/** Скільки ще успішних тренувань до права діяти (0 — уже атестований; null — недавня помилка: спершу вона має «вийти» з останніх п'яти). */
+export function toGo(L = ag.L) { const last = L.last.slice(-20); if (L.last.slice(-5).includes('bad')) return null; if (last.includes('bad')) return AG.needOk; return Math.max(0, AG.needOk - last.filter(x => x === 'ok').length); }
 
 function ensure() {
   const idx = navRoute();
@@ -54,12 +64,13 @@ function ensure() {
 /** Звідки починати: місце відоме — одна вузька версія; ні — рівно по коридору досяжності (чи по всьому рейсу). */
 function place() {
   const B = ag.B; if (!B) return;
-  if (pos.rd != null && pos.onRoute && !pos.unconf && (pos.mode === 'gps' || pos.mode === 'dr')) B.seed(pos.rd, pos.mode === 'gps' ? Math.max(pos.acc || 0, 30) : Math.max(pos.acc || 0, 200));
+  // (після перезапуску програми позначка ще «приблизна», але збережений розрахунок от-от відновиться — подія drPlace нижче)
+  if (pos.rd != null && pos.onRoute && !pos.unconf && pos.mode !== 'none') B.seed(pos.rd, pos.mode === 'gps' ? Math.max(pos.acc || 0, 30) : Math.max(pos.acc || 0, 300));
   else spread();
 }
 function spread() {
   const B = ag.B; if (!B) return;
-  const cor = reachCorridor(); if (cor) B.uniform(cor.lo, cor.hi); else B.uniform(0, ag.geo.total);
+  const cor = reachCorridor(); if (cor && cor.hi - cor.lo > 1000) B.uniform(cor.lo, cor.hi); else B.uniform(0, ag.geo.total);
   ag.wasFound = false; ag.foundAt = null;
 }
 
@@ -136,9 +147,16 @@ function onNet(f) {
   if (!on() || !ensure() || !f) return;
   const now = Date.now(), l = ag.idx.locate(f, null);
   const onR = !!l && l.off <= Math.max(400, 3 * f.acc);
-  if (!ag.gps) { const r = ag.B.fix(f.lat, f.lon, f.acc, { k: SH.netK }); ag.lastFix = { t: now, on: r.on, off: r.off }; ag.sum = ag.B.summary(); }
-  // для тренування точна точка на рейсі — правда (самому тренуванню її не показуємо); точки осторонь — тренування перервати
-  if (f.acc <= AG.truthAcc && onR && !ag.gps) { ag.sideN = 0; truthIn({ d: l.d, t: now, gps: false }, now); }
+  // та сама точка вдруге (координати ті самі) — телефон усе ще «чує» те саме місце: фура стоїть або точка застаріла. Версіям
+  // «стоїмо тут» вона допомагає, але новим доказом не є, і правдою для тренування — теж
+  const same = !!ag.prevFix && ag.prevFix.lat === f.lat && ag.prevFix.lon === f.lon; ag.prevFix = { lat: f.lat, lon: f.lon };
+  if (!ag.gps) {
+    const r = ag.B.fix(f.lat, f.lon, f.acc, { k: SH.netK, proof: !same }); ag.lastFix = { t: now, on: r.on, off: r.off }; ag.sum = ag.B.summary();
+    // дві точні точки поспіль на рейсі, але ПОЗА коридором Штурмана — він десь не там: шукаємо заново по всьому, куди можна було доїхати
+    if (!r.on && onR && f.acc <= 300 && !same) { if (++ag.outN >= 2) { ag.outN = 0; log('warn', 'Штурман: вишки двічі показали місце поза моїми версіями — шукаю заново'); spread(); ag.B.fix(f.lat, f.lon, f.acc, { k: SH.netK }); ag.sum = ag.B.summary(); } } else if (r.on) ag.outN = 0;
+  }
+  // для тренування точна нова точка на рейсі — правда (самому тренуванню її не показуємо); точки осторонь — тренування перервати
+  if (f.acc <= AG.truthAcc && onR && !ag.gps && !same) { ag.sideN = 0; truthIn({ d: l.d, t: now, gps: false }, now); }
   else if (l && f.acc <= 200 && l.off >= Math.max(500, 4 * f.acc)) { if (++ag.sideN >= 3) endDrill(null); }
 }
 export function agInit() {
@@ -146,7 +164,12 @@ export function agInit() {
   bus.on('yawStep', e => { try { onYaw(e); } catch (x) { log('err', 'Штурман: ' + x); } });
   bus.on('netFix', f => { try { onNet(f); } catch (x) { log('err', 'Штурман (вишки): ' + x); } });
   // людина поставила позначку — це підказка, не наказ: Штурман зважує її разом із рештою
-  bus.on('drPlace', d => { if (!on() || !d || d.reason !== 'manual' || !ag.B || ag.gps || !ensure()) return; ag.B.hint(d.d, Math.max(1500, 3 * (d.sig || 0))); ag.hintAt = Date.now(); ag.sum = ag.B.summary(); });
+  bus.on('drPlace', d => {
+    if (!on() || !d || !ag.B || ag.gps || !ensure()) return;
+    if (d.reason === 'manual') { const c = ag.B; if (d.d < c.cLo * ag.geo.cell - 500 || d.d > c.cHi * ag.geo.cell + 500) spread(); ag.B.hint(d.d, Math.max(1500, 3 * (d.sig || 0))); ag.hintAt = Date.now(); ag.sum = ag.B.summary(); }
+    // програму перезапустили, розрахунок відновлено зі збереженого — це те саме місце, що було до перезапуску (не «шукаємо з нуля»)
+    else if (d.reason === 'resume') { ag.B.seed(d.d, Math.max(300, d.sig || 0)); ag.sum = ag.B.summary(); }
+  });
   // «не знаю, де ви» зі старту чи після перезапуску — версії рівно по коридору
   bus.on('posUnconf', () => { if (on() && ensure() && !ag.gps) spread(); });
   bus.on('navRestart', () => { ag.idx = null; ag.geo = null; ag.B = null; ag.sum = null; ag.drill = null; ag.gps = false; ag.still = 0; });
@@ -160,7 +183,7 @@ export function agReset() { ag.L = blank(); save(); if (ag.geo) setTempo(ag.geo,
 /** Висновок Штурмана для протоколу й екрана. */
 export function view() {
   const L = ag.L, d = { n: L.n, ok: L.ok, bad: L.bad, none: L.none, km: L.km.length ? L.km.slice().sort((a, b) => a - b)[L.km.length >> 1] : null, err: L.err.length ? L.err.slice().sort((a, b) => a - b)[L.err.length >> 1] : null };
-  const base = { on: on(), trust: trust(), drills: d, drilling: !!ag.drill, peaks: [], n: 0, found: false, proof: 0, odd: false, ms: ag.ms };
+  const tr = trust(), base = { on: on(), trust: tr, acts: tr >= AG.actTrust, toGo: toGo(), drills: d, drilling: !!ag.drill, peaks: [], n: 0, found: false, proof: 0, odd: false, ms: ag.ms };
   if (!on()) return { ...base, st: 'off' };
   if (!ag.geo) return { ...base, st: 'idle' };
   if (ag.gps) return { ...base, st: 'gps' };

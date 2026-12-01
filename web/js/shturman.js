@@ -26,12 +26,14 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 export const SH = {
   cell: 20,                                            // м — клітинка рейсу
-  vs: [1.5, 3, 6, 9, 12, 15, 18, 21, 24, 27],          // м/с — шари швидкості (5–97 км/год)
+  // м/с — шари швидкості: 0 («стоїмо з увімкненим двигуном»: вібрація кабіни на холостих така сама, як у русі, — журнал 01.12,
+  // зупинка на 4 хв о 12:08; видно це лише з вишок, що повторюють одне місце) і 5–97 км/год
+  vs: [0, 1.5, 3, 6, 9, 12, 15, 18, 21, 24, 27], stand: 0.03,
   aLat: 1.8,                                           // м/с² — у дузі фура не їде швидше, ніж дозволяє поперечне прискорення
   walk: 0.08, redraw: 0.02, redrawGo: 0.5,             // швидкість: сусідній шар за секунду; повернення до «звичної»; після зупинки
   // гіроскоп звіряємо двома вікнами: на скільки повернула фура за останні T секунд руху (повороти, перехрестя) і за T2 (пологі
   // дуги траси — за 6 с їх не видно, а за 24 с набігає 5–15°). Вікна бачать одні й ті самі дані, тому кожне рахуємо з вагою wT
-  T: 6, T2: 24, wT: 0.6,
+  T: 6, T2: 24, wT: 0.8,
   sig0: 2.0, sigK: 0.3, sig2: 3.0, sigK2: 0.25,        // шум вікна, °; частка від очікуваного кута (швидкість у вікні не стала)
   eps: 0.05, span: 120,                                // «буває що завгодно» — 5 % на ±60°
   round: 100, roundSharp: 20, sharp: 30,               // вузол рейсу — це дуга: його кут розкладаємо на пів сусідніх відрізків (до 100 м; різкий, від 30°, — до 20 м)
@@ -40,11 +42,14 @@ export const SH = {
   netK: 1.5, netMin: 150, netTail: 0.03,               // вишки: похибка = max(точність, 150 м) × 1,5; «точка хибна» — 3 %
   hintTail: 0.25,                                      // підказка людини: чверть ваги лишається на решті рейсу
   win: 300, sep: 2000,                                 // версія — вага в межах ±300 м; різні версії — не ближче 2 км
-  found: 0.9, rest: 0.04, hold: 15, sigMax: 800,       // знайшов: ≥ 90 % в одній версії (розкид до 800 м), друга ≤ 4 %, 15 с руху поспіль
+  found: 0.9, rest: 0.04, hold: 15, sigMax: 2000,      // знайшов: ≥ 90 % в одній версії (розкид до 2 км), друга ≤ 4 %, 15 с руху поспіль
+  holdSearch: 90, proofSearch: 3,                      // …а коли шукали «з нуля» лише за гіроскопом — суворіше: 90 с і три докази (на журналі 01.12
+                                                       // короткі «знайшов» за двома доказами бували хибними — схожих вигинів на сільських дорогах багато)
   proof: 2, blk: 15, blkBits: 2, blkCalm: 2, blkLong: 4,  // …і доказів не менше двох. Доказ — відрізок дороги, що «сказав» ≥ 2 біт за 15 с; новий —
                                                        // після 30 с рівної дороги; довга дуга (≥ 4 блоки поспіль) — два докази; згодна точка вишок — теж доказ
   oddHold: 90,                                         // після «повороту, якого на рейсі немає» 90 с руху нічого не стверджуємо
-  odd: 12, oddN: 6,                                    // поворот від 12° за вікно, якого не пояснює жодна версія, 6 с поспіль — «не на рейсі?»
+  jump: 2500, back: 3000,                              // стрибок версії понад 2,5 км — нова версія; після «знайшов» коридор — 3 км назад і вперед «скільки доїде»
+  conc: 0.6, odd: 12, oddN: 6,                                    // поворот від 12° за вікно, якого не пояснює жодна версія, 6 с поспіль — «не на рейсі?»
 };
 
 /**
@@ -103,8 +108,9 @@ export function setTempo(geo, cal) {
   const { n, K, plan, cap, PI } = geo, m = cal && cal.tempo ? cal.tempo : 0.95, s = cal && cal.tempoS ? cal.tempoS : 0.22;
   for (let i = 0; i < n; i++) {
     let sum = 0; const lim = 1.25 * cap[i] + 1.5;
-    for (let k = 0; k < K; k++) { const v = SH.vs[k], z = (v - m * plan[i]) / (s * plan[i] + 2); const g = v > lim && k > 0 ? 0 : Math.exp(-0.5 * z * z) + 0.03; PI[k][i] = g; sum += g; }
-    for (let k = 0; k < K; k++) PI[k][i] /= sum;
+    for (let k = 1; k < K; k++) { const v = SH.vs[k], z = (v - m * plan[i]) / (s * plan[i] + 2); const g = v > lim && k > 1 ? 0 : Math.exp(-0.5 * z * z) + 0.03; PI[k][i] = g; sum += g; }
+    for (let k = 1; k < K; k++) PI[k][i] *= (1 - SH.stand) / sum;
+    PI[0][i] = SH.stand;                                                // «стоїмо» — будь-де, зрідка
   }
 }
 
@@ -123,14 +129,14 @@ export class Belief {
   uniform(lo = 0, hi = this.g.total) {
     const { K, PI } = this.g; this.cLo = this.lo = this.cellOf(lo); this.cHi = this.hi = Math.max(this.lo, this.cellOf(hi));
     for (let k = 0; k < K; k++) { const b = this.b[k]; b.fill(0); for (let i = this.lo; i <= this.hi; i++) b[i] = PI[k][i]; }
-    this.norm(); this.held = 0; this.mov = 0; this.info = 0; this.odd = 0; this.oddT = 0; this.proof = 0; this.run = 0; this.gap = 0; this.blkT = 0; this.blkI = 0; this.yn = 0; this.sum = null; this.cHiM = hi;
+    this.norm(); this.held = 0; this.mov = 0; this.info = 0; this.odd = 0; this.oddT = 0; this.proof = 0; this.run = 0; this.gap = 0; this.blkT = 0; this.blkI = 0; this.yn = 0; this.sum = null; this.cHiM = hi; this.blind = true; this.fixes = 0; this.lastTop = null; this.anchored = false;
   }
   /** Місце відоме (GPS, збережене): дзвін довкола d. */
   seed(d, sig = 50) {
     const { K, PI, cell, n } = this.g, s = Math.max(sig, cell), c0 = this.cellOf(d - 4 * s), c1 = this.cellOf(d + 4 * s);
     this.cLo = 0; this.cHi = n - 1; this.cHiM = this.g.total; this.lo = c0; this.hi = c1;
     for (let k = 0; k < K; k++) { const b = this.b[k]; b.fill(0); for (let i = c0; i <= c1; i++) { const z = (i * cell - d) / s; b[i] = PI[k][i] * Math.exp(-0.5 * z * z); } }
-    this.norm(); this.held = SH.hold; this.info = 9; this.odd = 0; this.oddT = 0; this.proof = 9; this.sum = null;
+    this.norm(); this.held = SH.hold; this.info = 9; this.odd = 0; this.oddT = 0; this.proof = 9; this.sum = null; this.blind = false; this.fixes = 0; this.lastTop = d; this.anchored = false;
   }
   norm() {
     const { K } = this.g; let s = 0;
@@ -162,6 +168,7 @@ export class Belief {
     else this.yn = 0;
     const info0 = this.info;
     const lo = this.lo, hi = this.hi;
+    this.conc = !!this.sum && this.sum.top >= SH.conc;                    // до цієї секунди версія була, по суті, одна
     // 1) швидкість потроху міняється; після зупинки — заново від «звичної»
     const w = SH.walk, rd = this.still ? SH.redrawGo : SH.redraw; this.still = false;
     for (let i = lo; i <= hi; i++) {
@@ -175,7 +182,7 @@ export class Belief {
         if (PI[k][i] === 0) { carry += x; x = 0; }                       // швидше, ніж дозволяє дуга, — гальмуємо до дозволеного
         this.t[k][i] = x; prev = cur; cur = nxt;
       }
-      if (carry > 0) { let k = K - 1; while (k > 0 && PI[k][i] === 0) k--; this.t[k][i] += carry; }
+      if (carry > 0) { let k = K - 1; while (k > 1 && PI[k][i] === 0) k--; this.t[k][i] += carry; }
     }
     // 2) усі версії — вперед, кожна своєю швидкістю. Край коридору — межа досяжності (туди фура доїхати не могла): що за нього — зникає;
     //    кінець рейсу — «приїхали»: там версії лишаються
@@ -214,7 +221,8 @@ export class Belief {
     if (this.yn > T) {
       const z = this.yh[0] - this.yh[T], o = look(z, E, c.sig0 || SH.sig0, c.sigK || SH.sigK, T);
       // чи пояснює хоч якась версія те, що відчув гіроскоп? Помітний поворот, якого не чекала жодна, — фура, можливо, не на рейсі
-      if (Math.abs(z) >= SH.odd && o.pred < o.floor + 0.15 * (o.best - o.floor)) this.odd++; else if (Math.abs(z) < SH.odd * 0.5) this.odd = Math.max(0, this.odd - 0.25);
+      // (лише коли версія вже одна: поки шукаємо, більшість версій і не має чекати цього повороту — так вони й відсіюються)
+      if (this.conc && Math.abs(z) >= SH.odd && o.pred < o.floor + 0.15 * (o.best - o.floor)) this.odd++; else if (Math.abs(z) < SH.odd * 0.5) this.odd = Math.max(0, this.odd - 0.25);
       if (this.odd >= SH.oddN) { this.oddT = this.mov; this.odd = 0; this.held = 0; }
     }
     if (this.yn > T2) look(this.yh[0] - this.yh[T2], E2, c.sig2 || SH.sig2, c.sigK2 || SH.sigK2, T2);
@@ -233,11 +241,20 @@ export class Belief {
       this.lo = this.cLo; this.hi = this.cHi;
     }
     this.norm(); this.mov += dt; this.sum = null;
-    const s0 = this.summary();
-    if (s0.one) { this.held += dt; if (this.held >= SH.hold && this.held - dt < SH.hold) this.sum = null; } else { if (this.held >= SH.hold) this.sum = null; this.held = 0; }
+    let s0 = this.summary();
+    // головна версія «перестрибнула» в інше місце — це вже інша версія: її докази рахуємо з нуля й суворо, як після пошуку «з нуля»
+    if (s0.top >= 0.5) {
+      if (this.lastTop != null && Math.abs(s0.d - this.lastTop) > SH.jump + 2 * SH.vs[K - 1] * dt) { this.proof = Math.min(this.proof, 1); this.run = 0; this.blind = true; this.fixes = 0; this.held = 0; this.sum = null; s0 = this.summary(); }
+      this.lastTop = s0.d;
+    }
+    if (s0.one) { this.held += dt; this.sum = null; } else { if (this.held > 0) this.sum = null; this.held = 0; }
+    // «знайшов» — далі фура звідси нікуди не дінеться: коридор — від цього місця вперед, скільки встигне доїхати (grow)
+    const s1 = this.summary();
+    if (s1.found && !this.anchored) { this.anchored = true; this.bound(Math.max(0, s1.d - 3 * s1.sig - SH.back), Math.min(this.g.total, s1.d + 3 * s1.sig + SH.back)); this.cHiM = this.cHi * cell; }
+    else if (!s1.found && this.anchored && s1.top < 0.5) this.anchored = false;
   }
   /** Точка вишок чи Wi-Fi (або GPS — тоді acc малий): версії далеко від неї слабшають. Повертає, чи лежить точка біля рейсу взагалі. */
-  fix(lat, lon, acc, { k = SH.netK, min = SH.netMin, tail = SH.netTail } = {}) {
+  fix(lat, lon, acc, { k = SH.netK, min = SH.netMin, tail = SH.netTail, proof = true } = {}) {
     const g = this.g, { K } = g, sig = Math.max(acc, min) * k, kx = Math.cos(lat * D2R) * 111320, ky = 110540;
     let near = Infinity, mass = 0;
     const L = this.m;
@@ -249,7 +266,7 @@ export class Belief {
     if (Math.sqrt(near) > Math.max(400, 3 * acc)) { this.sum = null; return { on: false, off: Math.round(Math.sqrt(near)) }; }
     for (let k2 = 0; k2 < K; k2++) { const b = this.b[k2]; for (let i = this.lo; i <= this.hi; i++) { b[i] *= L[i]; mass += b[i]; } }
     this.norm(); this.sum = null; this.info += Math.min(8, Math.max(0, -Math.log2(Math.max(mass, 1e-9))));
-    if (acc <= 500) this.proof++;                                       // точна точка біля рейсу — доказ (дві — уже два)
+    if (acc <= 500 && proof) { this.proof++; this.fixes++; }            // точна НОВА точка біля рейсу — доказ (дві — уже два)
     return { on: true, off: Math.round(Math.sqrt(near)), agree: mass };
   }
   /** Підказка людини «приблизно тут» (d — метри вздовж рейсу, sig — наскільки приблизно). Не наказ: tail лишається на решті рейсу. */
@@ -295,7 +312,8 @@ export class Belief {
     const one = top.mass >= SH.found && second <= SH.rest && top.sig <= SH.sigMax;
     // «знайшов»: версія одна й вузька, тримається; доказів вистачає (не один поворот — один схожий вигин на рейсі знайдеться завжди);
     // гіроскоп не чув нічого, чого на рейсі немає; і це не «приїхали» (на фініші версії лише збираються)
-    const found = one && this.held >= SH.hold && this.proof >= SH.proof && !odd && !top.end;
+    const strict = this.blind && !this.fixes;                           // шукали з нуля, і жодна точка вишок не допомогла
+    const found = one && this.held >= (strict ? SH.holdSearch : SH.hold) && this.proof >= (strict ? SH.proofSearch : SH.proof) && !odd && !top.end;
     this.sum = { d: top.d, sig: top.sig, top: top.mass, second, v: vw > 0 ? v / vw : 0, peaks, n: peaks.filter(p => p.mass >= 0.03).length, one, found, held: this.held, info: this.info, proof: this.proof, odd, lo: this.cLo * cell, hi: this.cHi * cell };
     return this.sum;
   }
