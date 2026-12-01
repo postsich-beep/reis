@@ -374,8 +374,12 @@ if (run('1')) try {
     if (!p.id || !p.name || !KINDS.includes(p.kind)) say('вид/назва');
     if (!(p.lat > 44 && p.lat < 53 && p.lon > 22 && p.lon < 41)) say('координати поза Україною');
     if (!p.say || !p.say.uk || !p.say.ru) say('опис двома мовами');
-    if (!/^\d{4}-\d{2}$/.test(p.checked || '')) say('місяць перевірки');
-    if (!(p.photos || []).length || (p.thumbs || []).length !== p.photos.length) say('фото й мініатюри');
+    // (п. 59) дата перевірки — місяць «2026-11» або день «2026-11-30» (картка показує обидва, vpDate у ui.js)
+    if (!/^\d{4}-\d{2}(-\d{2})?$/.test(p.checked || '')) say('місяць перевірки');
+    // (1.1.47, домовленість 30.11) чужих фото (Google Maps) у відкритий репозиторій не кладемо: місце без своїх фото — не помилка,
+    // якщо є посилання на Google Maps (там фото й дивляться). Свої фото — як і раніше, з мініатюрами
+    const gm = (p.sources || []).some(x => /^https:\/\/(maps\.google\.com|www\.google\.com\/maps)\//.test(x.url || ''));
+    if ((p.photos || []).length ? (p.thumbs || []).length !== p.photos.length : !gm) say('фото й мініатюри');
     for (const f of [...(p.photos || []), ...(p.thumbs || [])]) { try { const n = statSync(join(ROOT, 'data', f)).size; if (n < 2000 || n > 200000) say('розмір ' + f + ' = ' + n); } catch (_) { say('немає файла ' + f); } }
     // де є ціни — має бути сказано, на який час вони записані
     if (((p.menu || []).length || (p.services || []).length) && !(p.note && /20\d\d/.test(p.note.uk || '') && /20\d\d/.test(p.note.ru || ''))) say('ціни без дати');
@@ -459,7 +463,7 @@ if (run('1')) try {
   await shot(page, '01b-shower');
   await page.click('#panelOk');
   // що показувати на карті (1.1.20): кнопки «Шари» справа вгорі більше немає — усі галочки в «Місцях», там же «Показати все / Прибрати все» і «Готово»
-  ok('кнопки «Шари» справа вгорі більше немає — справа лише швидкі налаштування, тип карти й (1.1.28) звук', await app(page, () => !document.getElementById('bLayers') && [...document.querySelectorAll('#rail > button')].map(b => b.id).join() === 'bQuick,bMap,bSnd,bSearch'));
+  ok('кнопки «Шари» справа вгорі більше немає — справа лише швидкі налаштування, тип карти й (1.1.28) звук', await app(page, () => !document.getElementById('bLayers') && [...document.querySelectorAll('#rail > button')].filter(b => !b.hidden).map(b => b.id).join() === 'bQuick,bMap,bSnd,bSearch'));   // (1.1.51) жучок «Позначка» — лише з журналом розробника
   await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips');
   const plc = await app(page, () => { const R = e => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }, d = document.querySelector('#panelOk'), pb = document.getElementById('panelBody');
     return { keys: [...document.querySelectorAll('.pl-chip')].map(b => b.dataset.plc).join(), labels: [...document.querySelectorAll('.pl-chip')].map(b => b.querySelector('span:last-of-type').textContent).join(), done: d ? { label: d.getAttribute('aria-label'), box: R(d), svg: !!d.querySelector('svg') } : null, body: R(pb),
@@ -7891,7 +7895,8 @@ if (run('64')) try {
   const mk0 = await app(page, () => document.getElementById('bDevMark').hidden);
   await page.click('#panelBody [data-act="devToggle"]'); await sleep(300);
   // вхід ведення: точка GPS і датчики — мають лягти в журнал
-  await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 }); });
+  await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 });
+    b.emit('gnss', { vis: 24, used: 11, cn0: 31.5 }); b.emit('gnssq', { n: 30, agc: 28.1, cn0: 30.2 }); });   // (1.1.51) супутники й рівень сигналу
   await sleep(2300);
   // (1.1.51) «Позначка»: жучок праворуч на карті є лише з увімкненим журналом; дотик — мітка в журналі й кнопки «що сталося»
   await page.click('#panelOk'); await sleep(200);
@@ -7910,6 +7915,7 @@ if (run('64')) try {
   const sv = await app(page, () => { const n = window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json$/.test(x)); let j = null; try { j = JSON.parse(window.__savedText); } catch (_) {}
     const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k, keys: j ? Object.keys(j) : [], sum: j && j.sum }; });
   ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv).slice(0, 400));
+  ok('64: (1.1.51) у журналі й супутники (скільки видно, у розрахунку, сигнал) та рівень сигналу для «глушіння»', sv.k.n >= 1 && sv.k.q >= 1, JSON.stringify(sv.k));
   ok('64: на початку файла — зведення (до рядків): позначка з причиною «turn», скільки хвилин і рядків', sv.keys.indexOf('sum') >= 0 && sv.keys.indexOf('sum') < sv.keys.indexOf('rows') && sv.sum && sv.sum.marks.length === 1 && sv.sum.marks[0].why === 'turn' && sv.sum.rows === Object.values(sv.k).reduce((a, b) => a + b, 0), JSON.stringify(sv.sum));
   const how = await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); return c ? c.textContent : null; });
   await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); if (c) c.scrollIntoView(); }); await shot(page, '64-dev-card');

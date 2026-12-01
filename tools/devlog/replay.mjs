@@ -51,6 +51,8 @@ for (const r of rows) {
   else if (r[0] === 'g') bus.emit('gps', r[2]);
   else if (r[0] === 's') bus.emit('sens', r[2]);
   else if (r[0] === 'm') bus.emit('modSens', r[2]);
+  else if (r[0] === 'q') bus.emit('gnssq', r[2]);                   // (1.1.51) рівень сигналу — за ним nav.js вирішує «глушіння»
+  else if (r[0] === 'n') bus.emit('gnss', r[2]);
   else if (r[0] === 'a') act(r[2]);
   else if (r[0] === 'k' && NOW >= from && NOW <= to) console.log(hm(NOW), 'ПОЗНАЧКА', r[2] && r[2].why || '', '| телефон бачив:', r[2] && r[2].m, 'rd', r[2] && r[2].rd, '| повторення:', nav.pos.mode, 'rd', nav.pos.rd == null ? '—' : Math.round(nav.pos.rd));
 }

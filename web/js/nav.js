@@ -940,7 +940,8 @@ export const routeTurns = () => turns.slice();
 let lastMans = null;
 bus.on('devlogNeedRoute', () => { if (route) bus.emit('navRoute', { c: route.c, mans: lastMans }); });
 // Стенд перевірки ведення без GPS (tests/bench): ті самі обробники, але час і такт задає стенд
-export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); lastTick = Date.now(); }
+// (1.1.51) і рівень сигналу та супутники — повторення журналу «Допомога в розробці» (tools/devlog/replay.mjs) бачить «глушіння», як телефон
+export function benchStart() { bus.on('gps', onGps); bus.on('sens', onSens); bus.on('modSens', onModSens); bus.on('gnssq', onGq); bus.on('gnss', g => { pos.sats = g; }); lastTick = Date.now(); }
 /** Стенд: забути поправку шини й курс модуля (свіжий телефон). */
 export function busReset() { busK = 1; busKn = 0; busSg = busSb = 0; modYawT = 0; ySrc = null; yOff = 0; yLast = null; }
 export const benchTick = () => tick();

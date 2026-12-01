@@ -15,7 +15,8 @@
 //  • «Позначка» — кнопка-жучок на карті, поки журнал пишеться: одне касання ставить у журнал рядок ['k', час, …] («тут дивно»),
 //    причину («поворот», «відстала»…) можна дописати одним дотиком, а можна й ні;
 //  • файл можна взяти коротший — останні 30 хв чи 2 год (повторенню на стенді додаємо рейс і опис телефона, що були до того);
-//  • на початку файла — зведення ('sum'): відрізки без GPS, позначки, події, дотики. Видно одразу, ще до розбору.
+//  • на початку файла — зведення ('sum'): відрізки без GPS, позначки, події, дотики. Видно одразу, ще до розбору;
+//  • ще рядки: 'n' — супутники (vis, used, cn0), 'q' — рівень сигналу (agc, cn0), 'l' — програму згорнули / розгорнули.
 import { bus, S, db, VERSION, log } from './core.js';
 import { pos, debugState } from './nav.js';
 
@@ -47,6 +48,12 @@ function onMod(d) { push(['m', Date.now(), { yaw: d && d.yaw }]); }
 function onRoute(d) { push(['r', Date.now(), d && d.c ? { c: d.c.map(p => [p[0], p[1]]), mans: cp(d.mans) } : null]); }   // точки рейсу — як є (повторення на стенді має бачити той самий рейс)
 function onAct(d) { push(['a', Date.now(), cp(d)]); }
 function onEv(type) { return d => push(['e', Date.now(), type, cp(d)]); }
+// (1.1.51) супутники (оболонка шле раз на 3 с: скільки видно, скільки в розрахунку, середній сигнал CN0) і рівень сигналу для
+// «глушіння» (раз на 2 с: AGC, CN0) — щоб було видно, де GPS пропадає (тримач, руки, глушилка), і щоб повторення на стенді бачило
+// те саме, що nav.js (за 'gnssq' він вирішує «глушіння»). І коли програму згорнули й розгорнули.
+function onSats(d) { push(['n', Date.now(), cp(d)]); }
+function onGq(d) { push(['q', Date.now(), cp(d)]); }
+function onVis() { push(['l', Date.now(), { hidden: !!document.hidden }]); }
 // вихід — раз на секунду
 function tick() {
   const st = debugState(), pf = st && st.pf, g = pf && pf.gate;
@@ -84,7 +91,8 @@ export async function devlogStart() {
   }
   push(['i', Date.now(), meta()]);
   const on = (ev, fn) => { bus.on(ev, fn); handlers.push([ev, fn]); };
-  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct);
+  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct); on('gnss', onSats); on('gnssq', onGq);
+  try { document.addEventListener('visibilitychange', onVis); } catch (_) {}
   for (const e of EVS) on(e, onEv(e));
   dl.timer = setInterval(tick, 1000); dl.flushT = setInterval(flush, FLUSH_MS);
   bus.emit('devlogNeedRoute');                       // рейс, що вже йде, — у журнал одразу
@@ -94,6 +102,7 @@ export function devlogStop() {
   push(['x', Date.now()]); flush();
   dl.on = false; clearInterval(dl.timer); clearInterval(dl.flushT);
   for (const [ev, fn] of handlers.splice(0)) bus.off(ev, fn);
+  try { document.removeEventListener('visibilitychange', onVis); } catch (_) {}
 }
 /** Скільки вже записано: хвилин, приблизний розмір (МБ), позначок. */
 export function devlogStat() {
