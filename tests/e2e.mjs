@@ -7898,24 +7898,26 @@ if (run('64')) try {
     return { vis: !b.hidden && r.width >= 44 && r.height >= 44, inRail: Math.abs((r.left + r.right) / 2 - (q.left + q.right) / 2) < 70 && r.right <= innerWidth, lab: b.getAttribute('aria-label') }; });
   ok('64: журнал увімкнено — праворуч на карті з\'явився жучок «Позначка» (не менш як 44×44, біля кнопок праворуч); вимкнено — його немає', mk0 === true && mk.vis && mk.inRail && /Позначка для розробника/.test(mk.lab), JSON.stringify({ mk0, mk }));
   await page.click('#bDevMark'); await sleep(250);
+  await shot(page, '64-mark-toast');
   const ch = await app(page, () => { const tt = [...document.querySelectorAll('#toasts .toast')].pop(); return { txt: tt && tt.textContent, chips: tt ? [...tt.querySelectorAll('.toast-chips button')].map(b => b.textContent) : [] }; });
   ok('64: дотик до жучка — «Позначено ГГ:ХХ — у журналі. Що сталося?» і кнопки Поворот · Відстала · Стрибок · GPS · Інше', /Позначено \d\d:\d\d — у журналі/.test(ch.txt || '') && ch.chips.join(',') === 'Поворот,Відстала,Стрибок,GPS,Інше', JSON.stringify(ch));
   await page.click('#toasts .toast-chips button:first-child'); await sleep(200);
   await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]'); await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
   const pm = await app(page, () => document.getElementById('panelBody').textContent.replace(/\s+/g, ' '));
-  ok('64: у вікні — скільки записано й позначок, остання позначка з причиною, три кнопки «скільки взяти»', /позначок: 1/.test(pm) && /Позначки: \d\d:\d\d Поворот/.test(pm) && /Останні 30 хв/.test(pm) && /Останні 2 год/.test(pm) && /Увесь/.test(pm), pm.slice(0, 400));
-  await page.click('#panelBody [data-act="devSave"][data-min="0"]'); await sleep(300);
+  ok('64: у вікні — скільки записано й позначок, остання позначка з причиною, три кнопки «скільки взяти»', /позначок: 1/.test(pm) && /Позначки: \d\d:\d\d Поворот/.test(pm) && /скільки взяти \(останні\): ?30 хв ?2 год ?Увесь/.test(pm), pm.slice(0, 400));
+  await page.click('#panelBody [data-act="devSave"][data-min="0"]'); await sleep(800);   // вікно перемальовується через 400 мс (refresh)
   const sv = await app(page, () => { const n = window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json$/.test(x)); let j = null; try { j = JSON.parse(window.__savedText); } catch (_) {}
     const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k, keys: j ? Object.keys(j) : [], sum: j && j.sum }; });
   ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv).slice(0, 400));
   ok('64: на початку файла — зведення (до рядків): позначка з причиною «turn», скільки хвилин і рядків', sv.keys.indexOf('sum') >= 0 && sv.keys.indexOf('sum') < sv.keys.indexOf('rows') && sv.sum && sv.sum.marks.length === 1 && sv.sum.marks[0].why === 'turn' && sv.sum.rows === Object.values(sv.k).reduce((a, b) => a + b, 0), JSON.stringify(sv.sum));
   const how = await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); return c ? c.textContent : null; });
+  await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); if (c) c.scrollIntoView(); }); await shot(page, '64-dev-card');
   ok('64: після збереження — картка, де файл («Завантаження» → «Reis» → назва) і куди натиснути в чаті («+» → «Файли»)', !!how && /«Завантаження» → «Reis» → reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json/.test(how) && /«\+» → «Файли» → «Завантаження» → «Reis»/.test(how), how);
   // коротший файл: останні 30 хв — назва з «-30m», рейс і опис телефона на початку (для повторення на стенді)
   await app(page, () => { window.__nativeCalls.length = 0; });
   await page.click('#panelBody [data-act="devSave"][data-min="30"]'); await sleep(300);
   const s30 = await app(page, () => ({ n: window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}-30m\.json$/.test(x)), i: (() => { try { const j = JSON.parse(window.__savedText); return j.rows[0][0]; } catch (_) { return null; } })() }));
-  ok('64: «Останні 30 хв» — файл reis-dev-…-30m.json, першим рядком — опис телефона', !!s30.n && s30.i === 'i', JSON.stringify(s30));
+  ok('64: «30 хв» — файл reis-dev-…-30m.json, першим рядком — опис телефона', !!s30.n && s30.i === 'i', JSON.stringify(s30));
   await page.click('#panelOk'); await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');
   ok('64: увімкнений режим видно в швидких налаштуваннях — значок червоний', await app(page, () => document.querySelector('#quick .q-dev').classList.contains('on')));
   await shot(page, '64-dev-quick');
@@ -7931,6 +7933,24 @@ if (run('64')) try {
   ok('64: читається (393×800)', (await readCheck(page, '#panel', '#panelBody')).length === 0, JSON.stringify(await readCheck(page, '#panel', '#panelBody')));
   ok('прохід 64 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
+  // (1.1.51) жучок «Позначка» у рейсі без GPS — коли праворуч найтісніше (±100, «Поворот», «Моє місце»): нічого не накладається
+  for (const vp of [null, { width: 1000, height: 540 }, { width: 800, height: 393 }]) {
+    const T = await newPage(true, vp ? { viewport: vp } : undefined), pg = T.page, n = coords.length;
+    const trip = { id: 't-dm', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+      route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700 } };
+    await app(pg, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+    await app(pg, () => { window.__app.S.devHelp = true; window.__app.nav.setManualSpeed(0); window.__app.nav.placeAtD(3000); }); await sleep(1500);
+    await app(pg, () => window.__app.map.setFollow && window.__app.map.setFollow(false)); await sleep(900);
+    const L = await app(pg, () => { const r = e => e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null, b = r(document.getElementById('bDevMark'));
+      const others = ['bQuick', 'bMap', 'bSnd', 'bSearch', 'bCenter', 'bFwd100', 'bBack100', 'bTurn', 'speed', 'tilt'].map(id => [id, r(document.getElementById(id))]).filter(x => x[1]);
+      const hit = b ? others.filter(([id, o]) => b.left < o.right - 1 && o.left < b.right - 1 && b.top < o.bottom - 1 && o.top < b.bottom - 1).map(x => x[0]) : ['немає жучка'];
+      return { b: b && [Math.round(b.left), Math.round(b.top), Math.round(b.width)], hit, inside: !!b && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight, mode: window.__app.nav.pos.mode, cls: document.body.className.match(/rail-\w+/g) }; });
+    const nm = vp ? vp.width + '×' + vp.height : 'екран за замовчуванням';
+    ok(`64: у рейсі без GPS (${nm}) жучок «Позначка» на екрані й не налазить на кнопки праворуч, ±100, «Поворот», круг швидкості`, L.mode === 'dr' && L.inside && L.hit.length === 0, JSON.stringify(L));
+    await shot(pg, '64-mark-rail-' + (vp ? vp.width + 'x' + vp.height : 'def'));
+    ok(`прохід 64 (${nm}) без помилок JS`, T.errors.length === 0, T.errors.join(' | '));
+    await T.ctx.close();
+  }
 } catch (e) { ok('прохід 64 дійшов до кінця', false, e.stack); }
 
 /* ============ прохід 65 (1.1.50): перезапуск програми без GPS і повернення на GPS (замечания власника 01.12) ============ */
