@@ -26,6 +26,7 @@ import { exportGpx, track, trackKm } from './track.js';
 import { jvIsOpen, jvClose, journeysBtnHtml } from './ui_journey.js';
 import { openReview, closeReview, rvIsOpen, RV_ICON, init as initReview } from './review.js';     // (п. 58) «Огляд рейсу»
 import { suggest as waySuggest, asked as wayAsked } from './myways.js';                            // (ідея 1) свій шлях водія
+import { devlogMark, devlogMarkWhy, hhmm } from './devlog.js';                                      // (1.1.51) «Позначка» для розробника
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
@@ -261,7 +262,18 @@ function railState() {
     mb.setAttribute('aria-pressed', String(cur === 'sat')); mb.setAttribute('aria-label', t(cur === 'sat' ? 'mtBtnSat' : 'mtBtnScheme')); }
   const c = $('bCenter'), need = !view.follow;
   if (c.hidden === need) { c.hidden = !need; c.classList.toggle('need', need); }
+  // (1.1.51) жучок «Позначка» — лише поки пишеться журнал «Допомога в розробці»; з'явився чи зник — кнопки праворуч розставляємо заново
+  const dm = $('bDevMark'), dmOn = !!S.devHelp;
+  if (dm && dm.hidden === dmOn) { dm.hidden = !dmOn; if (!dm.innerHTML) { dm.innerHTML = ICON.dev; dm.setAttribute('aria-label', t('devMarkBtn')); } requestAnimationFrame(layoutVars); }
   quickRender();
+}
+// (1.1.51) «Позначка»: одне касання — у журнал «тут дивно» з часом і тим, що програма бачила; причину можна дописати дотиком до кнопки
+// в повідомленні (необов'язково). Розробник не шукає по всій поїздці — дивиться хвилини біля позначок.
+const MARK_WHY = ['devWhyTurn', 'devWhyLag', 'devWhyJump', 'devWhyGps', 'devWhyOther'];
+function devMarkTap() {
+  const at = devlogMark(); if (at == null) return;
+  P.vibrate(30);
+  toast(t('devMarked', hhmm(at)), 'green', 9000, undefined, { reply: true, chips: MARK_WHY.map(k => [t(k), () => { devlogMarkWhy(at, k.slice(6).toLowerCase()); toast(t('devMarkedWhy', t(k)), '', 2500, undefined, { reply: true }); }]) });
 }
 
 const WHY = { timeout: 'whyTimeout', spoof: 'whySpoof', weak: 'whyWeak', manual: 'whyManual' };
@@ -2147,6 +2159,7 @@ export function initUI() {
   bus.on('calib', tabCalSync); bus.on('calibSaved', () => { tabCalSync(); toast(t('cbSaved'), 'green', 5000); });
   bus.on('reports', repTabSync); bus.on('trip', repTabSync);
   $('bMap').onclick = e => { e.stopPropagation(); mapTypeTap(); };
+  $('bDevMark').onclick = e => { e.stopPropagation(); devMarkTap(); };
   $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); P.vibrate(15); };
   // мережа зникла / повернулась: мініатюра на кнопці і — якщо вибрано супутник — коротко водієві
   const netChanged = () => railState();

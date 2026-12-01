@@ -7887,20 +7887,41 @@ if (run('64')) try {
   await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
   let p1 = await app(page, () => ({ title: document.getElementById('panelTitle').textContent, txt: document.getElementById('panelBody').textContent.replace(/\s+/g, ' ') }));
   ok('64: дотик — вікно «Допомога в розробці»: що пишемо, два телефони в одній машині, ім\'я телефона в журналі, «Увімкнути журнал»', p1.title === 'Допомога в розробці' && /Два телефони в одній машині/.test(p1.txt) && /Цей телефон у журналі: [A-Z0-9]{4}/.test(p1.txt) && /Увімкнути журнал/.test(p1.txt), JSON.stringify(p1).slice(0, 300));
+  const mk0 = await app(page, () => document.getElementById('bDevMark').hidden);
   await page.click('#panelBody [data-act="devToggle"]'); await sleep(300);
   // вхід ведення: точка GPS і датчики — мають лягти в журнал
   await app(page, () => { const b = window.__app.bus; b.emit('gps', { prov: 'gps', lat: 50.45, lon: 30.52, acc: 6, spd: 10, brg: 90, t: Date.now() }); b.emit('sens', { var: 0.08, yaw: 12.5 }); });
   await sleep(2300);
-  await page.click('#panelBody [data-act="devSave"]'); await sleep(300);
+  // (1.1.51) «Позначка»: жучок праворуч на карті є лише з увімкненим журналом; дотик — мітка в журналі й кнопки «що сталося»
+  await page.click('#panelOk'); await sleep(200);
+  const mk = await app(page, () => { const b = document.getElementById('bDevMark'), r = b.getBoundingClientRect(), q = document.getElementById('bQuick').getBoundingClientRect();
+    return { vis: !b.hidden && r.width >= 44 && r.height >= 44, inRail: Math.abs((r.left + r.right) / 2 - (q.left + q.right) / 2) < 70 && r.right <= innerWidth, lab: b.getAttribute('aria-label') }; });
+  ok('64: журнал увімкнено — праворуч на карті з\'явився жучок «Позначка» (не менш як 44×44, біля кнопок праворуч); вимкнено — його немає', mk0 === true && mk.vis && mk.inRail && /Позначка для розробника/.test(mk.lab), JSON.stringify({ mk0, mk }));
+  await page.click('#bDevMark'); await sleep(250);
+  const ch = await app(page, () => { const tt = [...document.querySelectorAll('#toasts .toast')].pop(); return { txt: tt && tt.textContent, chips: tt ? [...tt.querySelectorAll('.toast-chips button')].map(b => b.textContent) : [] }; });
+  ok('64: дотик до жучка — «Позначено ГГ:ХХ — у журналі. Що сталося?» і кнопки Поворот · Відстала · Стрибок · GPS · Інше', /Позначено \d\d:\d\d — у журналі/.test(ch.txt || '') && ch.chips.join(',') === 'Поворот,Відстала,Стрибок,GPS,Інше', JSON.stringify(ch));
+  await page.click('#toasts .toast-chips button:first-child'); await sleep(200);
+  await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]'); await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]');
+  const pm = await app(page, () => document.getElementById('panelBody').textContent.replace(/\s+/g, ' '));
+  ok('64: у вікні — скільки записано й позначок, остання позначка з причиною, три кнопки «скільки взяти»', /позначок: 1/.test(pm) && /Позначки: \d\d:\d\d Поворот/.test(pm) && /Останні 30 хв/.test(pm) && /Останні 2 год/.test(pm) && /Увесь/.test(pm), pm.slice(0, 400));
+  await page.click('#panelBody [data-act="devSave"][data-min="0"]'); await sleep(300);
   const sv = await app(page, () => { const n = window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json$/.test(x)); let j = null; try { j = JSON.parse(window.__savedText); } catch (_) {}
-    const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k }; });
-  ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv));
+    const k = j ? j.rows.reduce((a, r) => (a[r[0]] = (a[r[0]] || 0) + 1, a), {}) : {}; return { n, on: window.__app.S.devHelp, meta: j && j.meta && { kind: j.meta.kind, ver: j.meta.ver, id: j.meta.id }, k, keys: j ? Object.keys(j) : [], sum: j && j.sum }; });
+  ok('64: увімкнено — журнал пишеться (вхід: GPS і датчики; вихід: стан щосекунди) і зберігається файлом reis-dev-<телефон>-<дата>.json', sv.on && !!sv.n && sv.meta && sv.meta.kind === 'devlog' && sv.k.g >= 1 && sv.k.s >= 1 && sv.k.p >= 1 && sv.k.i >= 1, JSON.stringify(sv).slice(0, 400));
+  ok('64: на початку файла — зведення (до рядків): позначка з причиною «turn», скільки хвилин і рядків', sv.keys.indexOf('sum') >= 0 && sv.keys.indexOf('sum') < sv.keys.indexOf('rows') && sv.sum && sv.sum.marks.length === 1 && sv.sum.marks[0].why === 'turn' && sv.sum.rows === Object.values(sv.k).reduce((a, b) => a + b, 0), JSON.stringify(sv.sum));
+  const how = await app(page, () => { const c = document.querySelector('#panelBody .dev-how'); return c ? c.textContent : null; });
+  ok('64: після збереження — картка, де файл («Завантаження» → «Reis» → назва) і куди натиснути в чаті («+» → «Файли»)', !!how && /«Завантаження» → «Reis» → reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}\.json/.test(how) && /«\+» → «Файли» → «Завантаження» → «Reis»/.test(how), how);
+  // коротший файл: останні 30 хв — назва з «-30m», рейс і опис телефона на початку (для повторення на стенді)
+  await app(page, () => { window.__nativeCalls.length = 0; });
+  await page.click('#panelBody [data-act="devSave"][data-min="30"]'); await sleep(300);
+  const s30 = await app(page, () => ({ n: window.__nativeCalls.find(x => /^saveFile:reis-dev-[A-Z0-9]{4}-\d{8}-\d{4}-30m\.json$/.test(x)), i: (() => { try { const j = JSON.parse(window.__savedText); return j.rows[0][0]; } catch (_) { return null; } })() }));
+  ok('64: «Останні 30 хв» — файл reis-dev-…-30m.json, першим рядком — опис телефона', !!s30.n && s30.i === 'i', JSON.stringify(s30));
   await page.click('#panelOk'); await page.click('#bQuick'); await page.waitForSelector('#quick [data-q="dev"]');
   ok('64: увімкнений режим видно в швидких налаштуваннях — значок червоний', await app(page, () => document.querySelector('#quick .q-dev').classList.contains('on')));
   await shot(page, '64-dev-quick');
   await page.click('#quick [data-q="dev"]'); await page.waitForSelector('#panelBody [data-act="devToggle"]'); await shot(page, '64-dev-panel');
   await page.click('#panelBody [data-act="devToggle"]'); await sleep(200);
-  ok('64: «Вимкнути журнал» — режим вимкнено, нових записів немає', await app(page, () => !window.__app.S.devHelp));
+  ok('64: «Вимкнути журнал» — режим вимкнено, нових записів немає, жучка на карті немає', await app(page, () => !window.__app.S.devHelp && document.getElementById('bDevMark').hidden));
   // журнал переживає перезапуск програми (лежить у телефоні шматками по 5 хв)
   await sleep(500); await page.reload(); await page.waitForFunction(() => window.__app && window.__app.nav);
   await app(page, () => { window.__app.S.devHelp = true; }); await sleep(1500);

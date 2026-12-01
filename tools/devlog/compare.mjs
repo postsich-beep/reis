@@ -42,5 +42,8 @@ for (let i = 0; i < pa.length; i++) {
     console.log(`  ${hm(st.t)} → ${hm(x.t)} (${Math.round((x.t - st.t) / 60000)} хв): GPS повернувся — позначка стрибнула на ${jump ?? '?'} м`); st = null; }
 }
 if (st) console.log(`  ${hm(st.t)} → кінець запису: без GPS`);
+// (1.1.51) позначки водія («жучок»): що телефон бачив у ту мить
+const marks = A.rows.filter(r => r[0] === 'k');
+if (marks.length) { console.log('\nПозначки водія:'); for (const r of marks) console.log(`  ${hm(r[1])}  ${(r[2] && r[2].why) || '—'}  режим ${r[2] && r[2].m}, rd ${r[2] && r[2].rd}`); }
 console.log('\nПодії телефона без GPS (повороти, «був?», дотики):');
 for (const r of ev) { const k = r[0] === 'a' ? 'дотик ' + (r[2] && r[2].k) : r[2]; if (/^(cpPass|cpAsk|gpsLost|gpsBack|rejoin)$|^дотик/.test(k)) console.log(`  ${hm(r[1])}  ${k}  ${JSON.stringify(r[0] === 'a' ? r[2] : r[3]).slice(0, 140)}`); }
