@@ -5522,6 +5522,9 @@ if (run('45')) try {
 
   // є) GPS зник саме тоді, коли водій уже їхав іншою дорогою, а новий шлях ще не проклали: прокладаємо від останньої справжньої точки
   await app(page, () => { window.__offers.length = 0; window.__auto.length = 0; });
+  // (1.1.53) стенд тут «переносить» фуру на 7 км за секунду; з 1.1.51 таку точку GPS програма відкидає як підміну (фура не могла
+  // туди доїхати від останнього справжнього місця) — тож «старимо» останнє справжнє місце на пів години, як у проході 65
+  await app(page, () => { try { const g = JSON.parse(localStorage.getItem('reis.lastGood') || 'null'); if (g) { g.t = Date.now() - 1800000; localStorage.setItem('reis.lastGood', JSON.stringify(g)); } } catch (_) {} });
   D = 7000; cur = 0; lastFix = 0;
   await drive(2, 0);
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-auto3')); await drive(3, 0);
