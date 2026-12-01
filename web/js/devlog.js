@@ -16,7 +16,8 @@
 //    причину («поворот», «відстала»…) можна дописати одним дотиком, а можна й ні;
 //  • файл можна взяти коротший — останні 30 хв чи 2 год (повторенню на стенді додаємо рейс і опис телефона, що були до того);
 //  • на початку файла — зведення ('sum'): відрізки без GPS, позначки, події, дотики. Видно одразу, ще до розбору;
-//  • ще рядки: 'n' — супутники (vis, used, cn0), 'q' — рівень сигналу (agc, cn0), 'l' — програму згорнули / розгорнули.
+//  • ще рядки: 'n' — супутники (vis, used, cn0), 'q' — рівень сигналу (agc, cn0), 'l' — програму згорнули / розгорнули;
+//    (1.1.52) 'j' — рішення щодо точки GPS; події drStart / drPlace (звідки стартувало ведення без GPS і з якою похибкою), posUnconf, netReloc.
 import { bus, S, db, VERSION, log } from './core.js';
 import { pos, debugState } from './nav.js';
 
@@ -54,6 +55,8 @@ function onEv(type) { return d => push(['e', Date.now(), type, cp(d)]); }
 function onSats(d) { push(['n', Date.now(), cp(d)]); }
 function onGq(d) { push(['q', Date.now(), cp(d)]); }
 function onVis() { push(['l', Date.now(), { hidden: !!document.hidden }]); }
+// (1.1.52) що nav.js вирішив щодо кожної точки GPS: 'ok', 'dr:cand2', 'rej:reach', 'back-route'… (у парі з рядком 'g' перед ним)
+function onV(v) { push(['j', Date.now(), v]); }
 // вихід — раз на секунду
 function tick() {
   const st = debugState(), pf = st && st.pf, g = pf && pf.gate;
@@ -63,7 +66,7 @@ function tick() {
     g: g ? cp(g) : null
   }]);
 }
-const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume'];
+const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc'];
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,
@@ -91,7 +94,7 @@ export async function devlogStart() {
   }
   push(['i', Date.now(), meta()]);
   const on = (ev, fn) => { bus.on(ev, fn); handlers.push([ev, fn]); };
-  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct); on('gnss', onSats); on('gnssq', onGq);
+  on('gps', onGps); on('sens', onSens); on('modSens', onMod); on('navRoute', onRoute); on('drAct', onAct); on('gnss', onSats); on('gnssq', onGq); on('gpsV', onV);
   try { document.addEventListener('visibilitychange', onVis); } catch (_) {}
   for (const e of EVS) on(e, onEv(e));
   dl.timer = setInterval(tick, 1000); dl.flushT = setInterval(flush, FLUSH_MS);

@@ -2039,6 +2039,13 @@ export function initUI() {
   });
   // (1.1.50) перезапуск програми посеред їзди без GPS (оновлення інтерфейсу): позначка продовжила з того місця, де була
   bus.on('drResume', d => toast(t('drResumed', fmtDist(d.sig)), 'yellow', 8000, () => openPanel('gps'), { reply: false, head: true }));
+  // (1.1.52) місце не підтверджене: остання справжня точка давня — позначку без GPS не ведемо; дотик — «Де ви зараз?»
+  bus.on('posUnconf', d => {
+    const ago = d.age == null ? t('unconfLong') : d.age >= 5400 ? t('unconfH', Math.round(d.age / 3600)) : t('unconfM', Math.max(1, Math.round(d.age / 60)));
+    toast(t('posUnconf', ago), 'yellow', 20000, () => { const sb = $('manSnap'); if (sb && !sb.hidden) sb.click(); }, { reply: false, head: true });
+  });
+  // (1.1.52) вишки/Wi-Fi двічі поспіль показали, що позначка далеко, — переставили
+  bus.on('netReloc', d => toast(t('netReloc', fmtDist(Math.abs(d.to - d.from)), t(d.to > d.from ? 'netRelocFwd' : 'netRelocBack')), 'yellow', 9000, undefined, { reply: false }));
   // GPS зник: пояснюємо водієві, що нічого страшного — ведемо тим самим рейсом і де саме звіримо місце
   bus.on('gpsLost', d => {
     P.vibrate(300);
