@@ -4451,6 +4451,13 @@ if (run('35')) try {
   }
   const zp = (await look()).zoom;
   await page.setViewportSize({ width: 200, height: 267 }); await sleep(600);
+  // (1.1.49) значки місць, міток і подій у маленькому вікні сховані (займали третину вікна, обрізались краєм — замечание власника 01.12),
+  // шари-кружечки теж; фініш і низький проїзд — менші
+  const pipMk = await app(page, () => { const m = window.__app.map.map, box = m.getContainer(), mk = cls => { const e = document.createElement('div'); e.className = cls; e.style.cssText = 'position:absolute;left:10px;top:10px'; box.appendChild(e); const r = { d: getComputedStyle(e).display, z: +getComputedStyle(e).zoom || 1 }; e.remove(); return r; };
+    const lay = ['stops-all', 'poi-dot', 'marks-dot', 'cams-ico'].filter(id => m.getLayer(id)).map(id => m.getLayoutProperty(id, 'visibility'));
+    return { vpm: mk('vpm').d, rpm: mk('rpm').d, evm: mk('evm').d, wp: mk('wp').z, hzm: mk('hzm').z, lay }; });
+  ok('маленьке вікно: значків перевірених місць, міток водіїв і подій немає, шари-кружечки (АЗС, стоянки, камери) сховані; фініш і низький проїзд — у 0,62 розміру',
+    pipMk.vpm === 'none' && pipMk.rpm === 'none' && pipMk.evm === 'none' && pipMk.lay.length > 0 && pipMk.lay.every(v => v === 'none') && pipMk.wp < 0.7 && pipMk.hzm < 0.7, JSON.stringify(pipMk));
   ok(`у вікні карта трохи далі (масштаб ${z0} → ${(await look()).zoom}) — видно більше дороги попереду`, (await look()).zoom <= z0 - 0.5, `${z0} → ${zp} → ${(await look()).zoom}`);
   // ґ) з'їхали з маршруту / прибули — у вікні те саме, що й на великому екрані
   await app(page, () => { const g = window.__app.guide.g; g.arrived = true; g.active = false; window.__app.bus.emit('arrived', g); window.__app.bus.emit('guide', g); }); await sleep(1300);
@@ -4461,6 +4468,8 @@ if (run('35')) try {
   await page.setViewportSize({ width: 360, height: 670 }); await emitN('pip', { on: false }); await sleep(900);
   v = await look();
   const back = await app(page, () => { const vis = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'; return { top: vis(document.getElementById('top')), tabs: vis(document.getElementById('tabs')), speed: vis(document.getElementById('speed')), rail: vis(document.getElementById('rail')) }; });
+  const backLay = await app(page, () => { const m = window.__app.map.map; return ['stops-all', 'poi-dot', 'marks-dot', 'cams-ico'].filter(id => m.getLayer(id)).map(id => m.getLayoutProperty(id, 'visibility') || 'visible'); });
+  ok('розгорнули — шари-значки знову видно (як були до вікна)', backLay.length > 0 && backLay.every(v => v === 'visible'), JSON.stringify(backLay));
   ok('розгорнули назад на весь екран — смужки вікна немає, маневр, круг швидкості, кнопки й нижня плашка на місці; нічого не накладається', !v.pip && !v.shown && back.top && back.tabs && back.speed && back.rail && (await page.evaluate(layoutCheck)).length === 0, JSON.stringify({ v: { pip: v.pip, shown: v.shown }, back, lay: await page.evaluate(layoutCheck) }));
   ok('прохід 35 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
