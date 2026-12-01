@@ -8517,6 +8517,10 @@ if (run('70')) try {
   const sD = await snd('day');
   await app(page, () => { window.__app.S.voice = true; window.__app.bus.emit('settings', 'voice'); });
   ok('70: «звук вимкнено» — перекреслений динамік; уночі сірий на звичайному тлі кнопки, удень помаранчевий', sN.off && sN.slash && sD.slash && sN.bg !== sD.bg && !/245, 1[0-9]{2}, /.test(sN.bg) && sN.color !== 'rgb(255, 255, 255)' && sD.off, JSON.stringify({ sN, sD }));
+  // знімки готового вигляду таблички (після появи): номер дороги й «виїхали» — уночі й удень
+  if (SHOTS) { const show = async (th, h, name) => { await app(page, ([th, h]) => { const A = window.__app; A.S.theme = th; A.map.applyTheme(); A.bus.emit('here', h); }, [th, h]); await sleep(800); await shot(page, name); };
+    await show('night', { kind: 'road', text: 'М-06', cls: 'red' }, '70-road-night'); await show('day', { kind: 'road', text: 'М-06', cls: 'red' }, '70-road-day');
+    await show('day', { kind: 'out', text: 'Умань', cls: '' }, '70-out-day'); await show('day', { kind: 'road', text: 'Т-18-17', cls: 'yellow' }, '70-road-yellow'); }
   ok('прохід 70 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 70 дійшов до кінця', false, e.stack); }
