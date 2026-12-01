@@ -245,7 +245,7 @@ function kfInit(d, sig) {
   Object.assign(kf, { on: true, d, v, Pdd: sig * sig, Pdv: 0, Pvv: sv * sv, src, out: [], measT: 0 });
   // (1.1.52) місце не підтверджене — без хмари й замка: простий розрахунок за планом, повороти не звужують похибку
   if (usePf() && tracker() && !pos.unconf) { trk.init(d, Math.max(sig, 15), v, Math.max(sv, 1.5), now / 1000, src === 'gps' || src === 'manual'); trkCal = { sig: trk.est.sig, t: now }; }
-  else if (trk) trk.on = false;
+  else if (trk) { trk.on = false; pos.cp = null; }                       // (1.1.53) і кнопки «Поворот» немає: звіряти нема з чим
 }
 // Вишки/Wi-Fi: точка, спроєктована на маршрут. Викиди (стрибок вишки на 10 км) ігноруємо, доки 3 поспіль не скажуть те саме.
 function kfMeasure(z, acc) {
@@ -1145,7 +1145,7 @@ export function setLost(why) {
   if (d == null) return false;
   pos.unconf = { t: Date.now(), age: null, src: why };
   log('warn', `ведення без GPS: місце втрачено (${why}) — веду за планом приблизно, повороти не звіряю`);
-  placeOnRoute(d, UNCONF_ACC, pos.mode === 'dr' ? pos.reason || 'timeout' : 'timeout', true);
+  placeOnRoute(d, UNCONF_ACC, 'lost', true);                              // причина «lost»: це не слово водія й не вишки
   return true;
 }
 // Автоматичний пошук знайшов місце (вишки, повороти): ставимо позначку, далі — звичайне ведення з хмарою й замком

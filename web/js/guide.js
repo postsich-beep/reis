@@ -449,6 +449,7 @@ export function rerouteNow(fresh = false) { lastReroute = 0; if (pos.lat != null
 
 function announce() {
   const n = g.next; if (!n || !pos.onRoute) return;
+  if (pos.unconf) return;                                 // (1.1.53) «не знаю, де ви»: маневри вголос не кажемо — позначка може бути за кілометри від фури
   const d = g.distNext, v = pos.spd, s = said[g.manI + 1] ||= {};
   const nearD = clamp(v * 6, 50, 250);                    // «зараз» — приблизно за 6 секунд до маневру
   const farD = v > 22 ? 2000 : v > 14 ? 1000 : 0;         // далеке попередження лише на трасі

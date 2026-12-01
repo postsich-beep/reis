@@ -980,9 +980,10 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 #bWhere[hidden]{display:none}
 #bWhere svg{width:32px;height:32px;filter:none}
 #bWhere:active{transform:scale(.93)}
-#bWhere.check{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);animation:whPulse 1.7s ease-in-out infinite}
-#bWhere.lost{background:var(--red);color:#fff;border-color:var(--red);animation:whPulse .75s ease-in-out infinite}
-@keyframes whPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.9)}}
+#bWhere.check{--wh:246,189,22;background:var(--amber);color:var(--amber-ink);border-color:var(--amber);animation:whPulse 1.7s ease-in-out infinite}
+#bWhere.lost{--wh:229,72,77;background:var(--red);color:#fff;border-color:var(--red);animation:whPulse .75s ease-in-out infinite}
+/* блимає яскравістю й «хвилею» навколо — розмір і місце кнопки не змінюються (палець влучає туди ж) */
+@keyframes whPulse{0%{opacity:1;box-shadow:0 0 0 0 rgba(var(--wh),.75)}55%{opacity:.45;box-shadow:0 0 0 16px rgba(var(--wh),0)}100%{opacity:1;box-shadow:0 0 0 0 rgba(var(--wh),0)}}
 /* телефон набік: над кругом місця немає (там верхня плашка) — кнопка праворуч від круга, над плашкою камери */
 @media (orientation:landscape) and (max-height:520px){ #bWhere{left:calc(100% + 16px);top:-34px} }
 /* екран «Перевірка місця» */
@@ -991,7 +992,7 @@ body.map-clean :is(.rpm,.vpm,.evm,.hzm){display:none!important}
 .wh-state.wh-check{border-color:var(--amber)} .wh-state.wh-lost{border-color:var(--red)}
 .wh-key{align-items:flex-start;gap:10px} .wh-key > i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 16px/1 var(--f-ui);font-style:normal;background:var(--line);color:var(--ink-2)}
 .wh-k-ok > i{background:var(--green);color:#fff} .wh-k-half > i{background:var(--amber);color:var(--amber-ink)} .wh-k-bad > i{background:var(--red);color:#fff}
-.wh-q{font:800 var(--fs-xxl)/1.2 var(--f-ui);margin:16px 0 4px} .wh-note{margin:4px 0 8px}
+.wh-q{font:800 var(--fs-xxl)/1.2 var(--f-ui);margin:16px 0 4px} .wh-note{margin:4px 0 8px} .wh-q2{font-size:var(--fs-l);margin-top:20px}
 .wh-row{width:100%;text-align:left;min-height:56px} .wh-row .t{font-weight:700;font-size:var(--fs-l)}
 .wh-row.wh-hyp{border:2px solid var(--amber)} .wh-row.wh-far{opacity:.6} .wh-row.wh-sure{border:2px solid var(--red)}
 /* ---- 1.1.22: нижня стрічка спокійна — значки лінією, без кольорових плям; зеленим світиться лише те, що «є що подивитись» ---- */
@@ -1542,6 +1543,8 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
   .nudge .turn-btn{position:absolute;right:calc(60px + clamp(0px,(36px - (var(--bh,150px) - var(--bl,98px))) * 100,38px));bottom:calc(var(--bl,var(--bh,150px)) - var(--bh,150px))}
   /* камера, поки на екрані кнопка «Поворот»: над кругом швидкості ліворуч (праворуч від круга її місце зайняте) */
   body.turn-on #cam{left:max(7px,calc(var(--ex,32px) - 25px));bottom:calc(var(--bl,var(--bh,150px)) + 170px)}
+  /* (1.1.53) …а коли над кругом ще й кнопка «Де я?» — камера стає над нею */
+  body.turn-on.wh-on #cam{bottom:calc(var(--bl,var(--bh,150px)) + 244px)}
   /* круги ліворуч — дзеркально до правого стовпчика: значки знака й GPS так само далеко від лівого краю, як кнопки від правого */
   #speed{left:calc(max(7px,calc(var(--ex,32px) - 25px)) + 23px);bottom:calc(var(--bl,var(--bh,150px)) + 14px)}
   #cam{left:calc(max(7px,calc(var(--ex,32px) - 25px)) + 143px);bottom:calc(var(--bl,var(--bh,150px)) + 43px)}

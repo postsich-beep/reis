@@ -17,7 +17,7 @@ import { bus, log } from './core.js';
 import { pos, locEvidence, setLost, seekPlace, routeCps, legSec } from './nav.js';
 
 export const LOC = { askAfter: 20000, askEvery: 180000, grow: 3000, growHold: 20000, contNear: 2000, contNearS: 180, contFar: 15000, contFarS: 1200,
-  turnFresh: 15000, humanFresh: 10000, askWin: 600000, badHold: 180000, pendHold: 5000, noneAfter: 45000 };
+  turnFresh: 15000, humanFresh: 10000, askWin: 600000, badHold: 180000, pendHold: 5000, noneAfter: 45000, netFresh: 45 };
 export const loc = { st: 'ok', why: '', since: 0, score: 0, keys: [], hyp: null, cands: 0, askT: 0, asks: [], turn: null, human: null, seek: null,
   felt: [], bigT: 0, pendT: 0, badT: 0, noneT: 0, claim: null, replaced: false, anchorAge: null, anchorT: 0 };
 
@@ -26,11 +26,13 @@ const sum = keys => Math.round(keys.reduce((a, k) => a + (k.ok ? k.w : 0), 0) * 
 
 /** Що кажуть джерела просто зараз. withCont — рахувати «відлік від точного місця» (лише поки сумніву не було). */
 export function keysNow(ev = locEvidence(), withCont = loc.st === 'ok') {
-  const out = [], dr = ev.mode === 'dr', fresh = (x, lim) => !!x && dr && ev.drDist >= x.dr && ev.drDist - x.dr < lim;
+  // позначка «невідомо де» (unconf) нічого не варта: підтверджувати нічого — усі ключі, крім GPS, нульові (місце дадуть вишки, повороти, людина)
+  const out = [], dr = ev.mode === 'dr' && !ev.unconf, fresh = (x, lim) => !!x && dr && ev.drDist >= x.dr && ev.drDist - x.dr < lim;
   if (ev.mode === 'gps') out.push({ src: 'gps', w: 1, ok: true, acc: ev.gpsAcc });
   else out.push({ src: 'gps', w: 0, ok: false, bad: !!ev.pending, pend: ev.pending ? ev.pending.d : null, spoof: ev.spoofAge != null && ev.spoofAge < 600, age: ev.gpsAge });
   if (ev.net && ev.net.acc <= 2000 && ev.rd != null && dr) {
-    const dd = Math.abs(ev.net.d - ev.rd), near = dd <= Math.max(1500, 3 * ev.net.acc), far = dd > Math.max(5000, 5 * ev.net.acc) && ev.net.acc <= 2000;
+    // ключем є лише свіжа точка (до 45 с: за цей час фура проїде до кілометра — у межах допуску); старіша — уже не про «зараз»
+    const dd = Math.abs(ev.net.d - ev.rd), near = dd <= Math.max(1500, 3 * ev.net.acc) && ev.net.age <= LOC.netFresh, far = dd > Math.max(5000, 5 * ev.net.acc) + 30 * ev.net.age;
     out.push({ src: 'net', w: near ? Math.min(1, (ev.net.acc <= 500 ? 0.7 : 0.5) + (ev.net.twin ? 0.3 : 0)) : 0, ok: near, bad: far && !ev.unconf, acc: Math.round(ev.net.acc), dd: Math.round(dd), age: ev.net.age, twin: ev.net.twin });
   } else out.push({ src: 'net', w: 0, ok: false, acc: ev.net ? Math.round(ev.net.acc) : null, age: ev.net ? ev.net.age : null });
   const asks = loc.asks.filter(t => ev.now - t < LOC.askWin).length;

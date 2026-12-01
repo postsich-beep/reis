@@ -287,7 +287,7 @@ function whereBtn() {
   const b = $('bWhere'); if (!b) return;
   const on = g.active && !!g.route && pos.mode !== 'gps' && !pos.sim && (pos.mode === 'dr' || loc.st !== 'ok');
   const cls = !on ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
-  if (b.hidden === on) b.hidden = !on;
+  if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
 }
 const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont' };
@@ -440,6 +440,10 @@ function hud() {
       man.classList.add('info');
       $('manIco').innerHTML = manIcon(8); $('manDist').textContent = t('noGpsRoute');
       $('manText').textContent = t('noGpsRouteSub'); $('manThen').hidden = true;
+    } else if (pos.unconf) {                                   // (1.1.53) «не знаю, де ви»: маневр із здогадної позначки не показуємо як справжній
+      man.classList.add('info');
+      $('manIco').innerHTML = ICON.where; $('manDist').textContent = t('manUnknown');
+      $('manText').textContent = t('manUnknownSub'); $('manThen').hidden = true;
     } else if (g.offRoute || pos.rd == null) {
       man.classList.add('info'); if (g.offRoute) man.classList.add('off');
       $('manIco').innerHTML = manIcon(8); $('manDist').textContent = g.offRoute ? t('offRoute') : t('toRoute');

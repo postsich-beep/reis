@@ -77,7 +77,9 @@ function html() {
     out.push(row('unknown', t('whUnknown'), t('whUnknownSub')));
     q = `<div class="wh-q">${t('whereTitle')}</div><div class="muted wh-note">${t(ev.cor ? 'whAskNote' : 'whAskNoteAll', ev.cor ? mins(ev.cor.age) : '')}</div><div class="list wh-list">${out.join('')}</div>`;
   }
-  return head + `<div class="list wh-keys">${rows}</div>` + q;
+  const keysBox = `<div class="list wh-keys">${rows}</div>`;
+  // питання — одразу під станом (водієві треба відповісти, а не читати); що кажуть джерела — нижче
+  return st !== 'ok' || asking ? head + q + `<div class="wh-q wh-q2">${t('whKeysTitle')}</div>` + keysBox : head + keysBox + q;
 }
 definePanel('where', {
   title: () => t('whTitle'),
