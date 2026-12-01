@@ -8276,6 +8276,108 @@ if (run('67')) try {
   }
 } catch (e) { ok('прохід 67 дійшов до кінця', false, e.stack); }
 
+/* ============ прохід 68 (1.1.54): «Штурман» — версії «де ми» за гіроскопом, вишками й підказкою людини; тренування й атестат; радник → атестований ============ */
+if (run('68')) try {
+  const { page, ctx, errors } = await newPage(true);
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  // а) сам розрахунок (shturman.js) на тестовому рейсі: 90° ліворуч на 2-му км, 90° праворуч на 3,5-му, 45° праворуч на 6-му, далі 20 км рівно
+  const c1 = await app(page, async cs => {
+    const { RouteIndex } = window.__app.core, sh = await import('/js/shturman.js');
+    const idx = new RouteIndex(cs), geo = sh.makeGeo(idx, () => 15, 25), prof = sh.roundedProfile(idx), turns = [2000, 3500, 6000, 26000];
+    let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    // фура їде справжнім рейсом: 14 м/с, перед поворотом гальмує до 4 м/с; гіроскоп — курс рейсу плюс шум
+    const drive = (B, d0, secs, o = {}) => { let d = d0, found = null, two = null;
+      for (let s = 0; s < secs && d < idx.total - 30; s++) {
+        const near = Math.min(...turns.map(t => Math.abs(t - d))), v = o.stand ? 0 : near < 60 ? 4 : near < 150 ? 8 : 14, d1 = d + v;
+        let dy = prof.at(d1) - prof.at(d) + (rnd() - 0.5) * 0.6; if (o.fake && s >= o.fake[0] && s < o.fake[0] + 8) dy += o.fake[1] / 8;
+        d = d1; if (o.fixEvery && s % o.fixEvery === 0) { const p = idx.at(d); B.fix(p.lat, p.lon, 80, { proof: s === 0 }); }
+        B.step(dy, 1, true, true); const m = B.summary();
+        if (!two && d > 4200) two = { top: m.top, d: m.d, found: m.found, proof: m.proof, err: Math.round(m.d - d) };
+        if (m.found && !found) found = { s: s + 1, err: Math.round(m.d - d), at: Math.round(d) }; }
+      const m = B.summary(); return { d: Math.round(d), found, two, top: +m.top.toFixed(2), est: m.d, sig: m.sig, odd: m.odd, isFound: m.found, n: m.n, v: +m.v.toFixed(1) }; };
+    const t0 = performance.now(), out = { n: geo.n };
+    { const B = new sh.Belief(geo); B.uniform(0, idx.total); out.a = drive(B, 500, 640); }
+    { const B = new sh.Belief(geo); B.uniform(0, idx.total); out.b = drive(B, 10000, 400); }
+    { const B = new sh.Belief(geo); B.uniform(0, idx.total); B.hint(20000, 3000); const h = B.summary(); out.c = { hint: [h.d, +h.top.toFixed(2)], ...drive(B, 500, 400) }; }
+    { const B = new sh.Belief(geo); B.uniform(0, idx.total); const p = idx.at(12000), f1 = B.fix(p.lat, p.lon, 80), s1 = B.summary(), f1b = B.fix(p.lat, p.lon, 80, { proof: false }), s1b = B.summary();
+      drive(B, 12000, 20); const q = idx.at(12300), f2 = B.fix(q.lat, q.lon, 80), r = drive(B, 12300, 20);
+      const B2 = new sh.Belief(geo); B2.uniform(0, idx.total); const o = idx.at(12000), side = B2.fix(o.lat + 0.03, o.lon, 80);
+      out.d = { f1, one: [s1.d, s1.found, s1.proof], again: [s1b.found, s1b.proof], f2, two: [r.est, r.isFound, r.d], side }; }
+    { const B = new sh.Belief(geo); B.seed(12000, 100); out.e = drive(B, 12000, 60, { fake: [20, 90] }); }
+    { const B = new sh.Belief(geo); B.seed(12000, 100); out.f = drive(B, 12000, 150, { stand: true, fixEvery: 10 }); const B2 = new sh.Belief(geo); B2.seed(12000, 100); out.f0 = drive(B2, 12000, 150, { stand: true }); }
+    out.ms = Math.round(performance.now() - t0); return out; }, coords);
+  ok('68: Штурман шукає з нуля лише за гіроскопом: після двох поворотів версія вже одна й біля правди, але «знайшов» каже не одразу — версія має протриматись 90 с руху; потім «знайшов», помилка до 300 м',
+    c1.a.two && !c1.a.two.found && c1.a.two.top > 0.9 && Math.abs(c1.a.two.err) < 300 && c1.a.found && c1.a.found.at > 4400 && Math.abs(c1.a.found.err) < 300, JSON.stringify(c1.a));
+  ok('68: рівна траса без поворотів — Штурман нічого не стверджує (версія розмита на кілометри)', !c1.b.isFound && !c1.b.found && c1.b.sig > 1500, JSON.stringify(c1.b));
+  ok('68: хибна підказка людини («біля 20-го км», а фура на початку) — не наказ: спершу версія там, після поворотів головна версія — біля правди', c1.c.hint[0] > 12000 && c1.c.hint[1] > 0.6 && Math.abs(c1.c.est - c1.c.d) < 500 && c1.c.top > 0.6, JSON.stringify(c1.c));
+  ok('68: вишки — одна точка дає версію, але не «знайшов»; та сама точка вдруге — не новий доказ; друга, в іншому місці, — «знайшов»; точка за 3 км від рейсу про місце вздовж рейсу нічого не каже',
+    c1.d.f1.on && Math.abs(c1.d.one[0] - 12000) < 400 && !c1.d.one[1] && c1.d.one[2] === 1 && !c1.d.again[0] && c1.d.again[1] === 1 && c1.d.two[1] && Math.abs(c1.d.two[0] - c1.d.two[2]) < 300 && !c1.d.side.on && c1.d.side.off > 2000, JSON.stringify(c1.d));
+  ok('68: поворот на 90°, якого на рейсі немає (а версія була одна), — прапорець «не на рейсі?», і «знайшов» знято', c1.e.odd && !c1.e.isFound, JSON.stringify(c1.e));
+  ok('68: зупинка з увімкненим двигуном (кабіну трясе, як у русі): вишки повторюють те саме місце — версія стоїть на місці; без вишок — їде далі (чесна межа: цього гіроскоп не бачить)',
+    Math.abs(c1.f.est - 12000) < 500 && c1.f0.est - 12000 > 1000, JSON.stringify({ f: c1.f, f0: c1.f0 }));
+  ok('68: розрахунок не гальмує телефон (усі сценарії — тисяча секунд їзди — швидше 6 с)', c1.ms < 6000, c1.ms + ' мс, клітинок ' + c1.n);
+
+  // б) у програмі: рейс, GPS, тренування наосліп і атестат
+  const n = coords.length;
+  const trip = { id: 't-68', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    towns: [{ d: 4000, name: 'Ближнє' }, { d: 14000, name: 'Середнє' }, { d: 24000, name: 'Дальнє' }],
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700 } };
+  await app(page, tr => { window.__app.guide.startTrip(tr, { onRoute: true }); window.__app.guide.g.trip.towns = tr.towns; try { localStorage.removeItem('reis.shturman'); } catch (_) {} }, trip);
+  // їдемо з GPS від 300 м до 8,9 км (як 700 секунд дороги, стиснуто): Штурман тим часом тренується — шукає місце наосліп і звіряє з GPS
+  const dr = await app(page, async () => {
+    const A = window.__app, { RouteIndex } = A.core, sh = await import('/js/shturman.js'), agent = await import('/js/agent.js');
+    const idx = new RouteIndex(A.guide.g.route.coords), prof = sh.roundedProfile(idx), turns = [2000, 3500, 6000, 26000], ev = [];
+    A.bus.on('agDrill', e => ev.push(e));
+    let d = 300, t = Date.now() - 600000, seed = 3; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let s = 0; s < 720 && d < 8900; s++) {
+      const near = Math.min(...turns.map(x => Math.abs(x - d))), v = near < 60 ? 4 : near < 150 ? 8 : 14, d1 = d + v, p = idx.at(d1);
+      window.__reis('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 5, spd: v, brg: p.brg, t: t += 1000 });
+      A.bus.emit('yawStep', { dy: prof.at(d1) - prof.at(d) + (rnd() - 0.5) * 0.6, dt: 1, moving: true, hand: false, v: 0.3 });
+      d = d1; if (s % 50 === 49) await new Promise(r => setTimeout(r, 0));
+    }
+    const v = agent.view(); return { ev, st: v.st, drills: v.drills, trust: v.trust, acts: v.acts, toGo: v.toGo, mode: A.nav.pos.mode, d: Math.round(d), saved: !!localStorage.getItem('reis.shturman') }; });
+  ok('68: з GPS Штурман тренується: шукав наосліп, знайшов, звірив із GPS — «знайшов», помилка до 700 м; атестат збережено; довіра — 0,4 (радник: до права діяти ще 14 тренувань)',
+    dr.mode === 'gps' && dr.st === 'gps' && dr.ev.length === 1 && dr.ev[0].res === 'ok' && Math.abs(dr.ev[0].err) < 700 && dr.ev[0].src === 'gps' && dr.drills.n === 1 && dr.drills.ok === 1 && dr.trust === 0.4 && !dr.acts && dr.toGo === 14 && dr.saved, JSON.stringify(dr));
+  // в) GPS зник: Штурман веде від останнього місця; на екрані «Перевірка місця» — його картка, версія «тут стоїть позначка», рядок джерела, атестат
+  await page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 12000 }); await sleep(1500);
+  await app(page, () => { const A = window.__app; for (let i = 0; i < 3; i++) A.bus.emit('yawStep', { dy: 0.1, dt: 1, moving: true, hand: false, v: 0.3 }); }); await sleep(1200);
+  await page.click('#bWhere'); await sleep(900);
+  const pv = await app(page, async () => { const agent = await import('/js/agent.js'), v = agent.view(), b = document.getElementById('panelBody');
+    return { st: v.st, d: v.d, rd: Math.round(window.__app.nav.pos.rd), txt: b.textContent.replace(/\s+/g, ' '), rows: [...b.querySelectorAll('.wh-ag .t')].map(e => e.textContent), here: b.querySelectorAll('.wh-ag-here').length, key: [...b.querySelectorAll('.wh-key')].map(e => e.textContent.replace(/\s+/g, ' ')).find(x => /Штурман/.test(x)) || '', btn: (b.querySelector('[data-w="agToggle"]') || {}).textContent }; });
+  ok('68: без GPS — картка «Штурман» на екрані «Перевірка місця»: «Знайшов: … від початку», версія з вагою й позначкою «тут стоїть позначка», атестат («тренувань 1, знайшов 1»), «радник», кнопка «Вимкнути»',
+    pv.st === 'found' && Math.abs(pv.d - pv.rd) < 600 && /Штурман/.test(pv.txt) && /Знайшов: /.test(pv.txt) && pv.rows.length >= 1 && / %/.test(pv.rows[0]) && pv.here === 1 && /тут стоїть позначка/.test(pv.txt) && /Атестат: тренувань 1, знайшов 1, помилився 0/.test(pv.txt) && /Зараз він радник/.test(pv.txt) && pv.btn === 'Вимкнути', JSON.stringify(pv).slice(0, 700));
+  ok('68: серед джерел — рядок «Штурман: знайшов те саме місце» (вага радника — 0,4: сам місця не підтверджує)', /Штурман.*знайшов те саме місце/.test(pv.key), pv.key);
+  await app(page, async () => { const m = await import('./js/ui_base.js'); m.closePanel(); }); await sleep(300);
+  // г) радник не діє: місце втрачено, Штурман своє місце знає — але позначку сам не ставить
+  const st = () => app(page, async () => { const L = (await import('/js/locate.js')).loc, P = window.__app.nav.pos; return { loc: L.st, why: L.why, rd: P.rd == null ? null : Math.round(P.rd), unconf: !!P.unconf, acc: P.acc }; });
+  await app(page, async () => { (await import('/js/locate.js'))._test.toLost('claim'); document.getElementById('toasts').innerHTML = ''; }); await sleep(2600);
+  const g1 = await st(), gv = await app(page, async () => { const v = (await import('/js/agent.js')).view(); return { st: v.st, acts: v.acts, d: v.d }; });
+  ok('68: «не знаю, де ви», Штурман-радник місце знає, але позначку сам не чіпає (стан лишається «не знаю»)', g1.loc === 'lost' && g1.unconf && gv.st === 'found' && !gv.acts, JSON.stringify({ g1, gv }));
+  // ґ) атестований (15 успішних тренувань без помилок) — діє: сам ставить позначку у своє місце, стан — «перевіряю» (потрібен другий ключ)
+  await app(page, async () => { const a = await import('/js/agent.js'); a._test.ag.L.last = Array(15).fill('ok'); a._test.ag.L.ok = 15; a._test.ag.L.n = 15; }); await sleep(2600);
+  const g2 = await st(), tg = await app(page, () => document.getElementById('toasts').textContent), gv2 = await app(page, async () => { const v = (await import('/js/agent.js')).view(); return { trust: v.trust, acts: v.acts, d: v.d }; });
+  ok('68: атестований Штурман (довіра 0,7) у стані «не знаю» сам ставить позначку у своє місце — стан «перевіряю» (причина — Штурман), повідомлення «Штурман знайшов місце… перевіряю»',
+    gv2.trust === 0.7 && gv2.acts && g2.loc === 'check' && g2.why === 'agent' && !g2.unconf && Math.abs(g2.rd - gv2.d) < 600 && /Штурман знайшов місце/.test(tg), JSON.stringify({ g2, gv2, tg: tg.slice(-160) }));
+  // д) другий ключ — слово людини («Позначка стоїть правильно»): Штурман 0,7 + людина 0,5 — підтверджено
+  await app(page, async () => { (await import('/js/locate.js')).answer('ok'); }); await sleep(2400);
+  const g3 = await st(), tk = await app(page, () => document.getElementById('toasts').textContent);
+  ok('68: людина згодна («позначка стоїть правильно») — другий ключ: «Місце підтверджене: Штурман + ваше слово»', g3.loc === 'ok' && /Місце підтверджене: (Штурман \+ ваше слово|ваше слово \+ Штурман)/.test(tk), JSON.stringify({ g3, tk: tk.slice(-140) }));
+  // е) вимикач: «Вимкнути» — Штурман мовчить (картка каже «Вимкнено», рядка серед джерел немає); налаштування збережено
+  await page.click('#bWhere'); await sleep(800);
+  await page.click('#panelBody [data-w="agToggle"]'); await sleep(900);
+  const off = await app(page, async () => { const b = document.getElementById('panelBody'), v = (await import('/js/agent.js')).view(); return { st: v.st, S: window.__app.S.shturman, txt: b.textContent.replace(/\s+/g, ' '), key: [...b.querySelectorAll('.wh-key .t')].map(e => e.textContent), btn: (b.querySelector('[data-w="agToggle"]') || {}).textContent }; });
+  ok('68: «Вимкнути» — Штурман вимкнено (налаштування збережено), серед джерел його рядка немає, кнопка — «Увімкнути»', off.st === 'off' && off.S === false && /Вимкнено\./.test(off.txt) && !off.key.includes('Штурман') && off.btn === 'Увімкнути', JSON.stringify(off).slice(0, 500));
+  await page.click('#panelBody [data-w="agToggle"]'); await sleep(600);
+  const on2 = await app(page, () => window.__app.S.shturman);
+  ok('68: «Увімкнути» — знову працює', on2 === true, String(on2));
+  // є) у журналі розробника — події Штурмана
+  const lg = await app(page, async () => { const A = window.__app; A.S.devHelp = true; await new Promise(r => setTimeout(r, 300)); const got = []; const h = e => got.push(e); A.bus.on('agState', h);
+    const a = await import('/js/agent.js'); a._test.ag.logT = 0; A.bus.emit('yawStep', { dy: 0, dt: 1, moving: true, hand: false, v: 0.3 }); A.bus.off('agState', h); A.S.devHelp = false; return got; });
+  ok('68: раз на 30 с Штурман пише в журнал розробника свій стан і версії (agState: стан, версії [м, %, ±м], час кроку)', lg.length === 1 && typeof lg[0].st === 'string' && Array.isArray(lg[0].top) && lg[0].top.length >= 1 && lg[0].top[0].length === 3 && typeof lg[0].ms === 'number', JSON.stringify(lg));
+  ok('прохід 68 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 68 дійшов до кінця', false, e.stack); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
