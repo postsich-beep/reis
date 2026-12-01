@@ -3,14 +3,18 @@
 // відлік від точної точки — кожен рядок із позначкою ✓ / ✗ / —. Нижче — питання «Де ви зараз?»: здогадка програми, міста вздовж рейсу
 // (лише ті, до яких фура могла доїхати), «Показати на карті», «Позначка стоїть правильно», «Не знаю».
 // Відповідь людини — один ключ із двох, не істина: позначка стає туди, а кнопка ліворуч блимає, доки не з'явиться другий ключ.
-import { bus, fmtDist } from './core.js';
-import { pos, placeAtD, locEvidence } from './nav.js';
+import { bus, fmtDist, sleep } from './core.js';
+import { pos, placeAtD, locEvidence, navRoute } from './nav.js';
 import { loc, keysNow, declare, answer } from './locate.js';
 import { view as agView, agHint, agReset } from './agent.js';
 import { S } from './core.js';
 import { routeCps } from './nav.js';
-import { g, rerouteFromNet } from './guide.js';
+import { g, rerouteFromNet, say } from './guide.js';
 import { $, ICON, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc } from './ui_base.js';
+import * as P from './platform.js';
+import { TYPES } from './stopsdb.js';
+import { buildLandmarks, landmarkList, matchLandmark } from './landmarks.js';
+import { chat } from './chat.js';
 import { t } from './i18n.js';
 
 const mins = s => s == null ? '' : s < 90 ? t('whSec', Math.max(1, Math.round(s))) : s < 5400 ? t('whMin', Math.round(s / 60)) : t('whHour', Math.round(s / 360) / 10);
@@ -53,6 +57,61 @@ function keyRow(k, ev) {
 const MARK = { ok: '✓', half: '✓', bad: '✗', no: '—' };
 const WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', human: 'whyHuman', seek: 'whySeek', unknown: 'whyUnknown', off: 'whyOff', agent: 'whyAgent' };
 let showAll = false, sure = null, asking = false;
+// (1.1.55) «Орієнтир»: список того, що водій бачить за вікном (landmarks.js), і «сказати, що бачите»
+const lm = { open: false, more: 0, rows: [], heard: null, mic: false, err: '' };
+const LM_TY = { f: 'lmTyFuel', e: 'lmTyFood', m: 'lmTyMotel', s: 'lmTySvc', p: 'lmTyPark', c: 'lmTyCam', vp: 'lmTyVp', town: 'lmTyTown', turn: '' };
+const LM_COLOR = { vp: '#7c3aed', town: '#f2f3f5', turn: '#c8202c' };      // населений пункт — білий, як знак; з'їзд — червоний, як номер траси
+function lmCtx(ev, extra = {}) { return { rd: ev.mode === 'dr' || ev.mode === 'gps' ? ev.rd : null, unconf: !!ev.unconf, cor: ev.cor || null, net: ev.net || null, ...extra }; }      // landmarkList сам зважить «не вірити позначці»
+function lmAll() { const idx = navRoute(); return idx ? buildLandmarks(idx, (g.route && g.route.mans) || []) : []; }
+const lmTitle = x => x.ty === 'f' ? (x.name === 'АЗС' ? x.name : t('lmFuel', x.name)) : x.ty === 'turn' ? t('lmTurn', x.name) : x.ty === 'c' ? t('lmCam') : x.name || t(x.ty === 'p' ? 'lmPark' : 'lmSvc');
+function lmSub(x) {
+  const rel = x.rel == null ? t('lmKm', fmtDist(x.d)) : Math.abs(x.rel) < 150 ? t('lmHere') : t(x.rel > 0 ? 'lmAhead' : 'lmBehind', fmtDist(Math.abs(x.rel)));
+  return [LM_TY[x.ty] ? t(LM_TY[x.ty]) : '', rel, x.side ? t(x.side === 'r' ? 'lmR' : x.side === 'l' ? 'lmL' : 'lmB') : ''].filter(Boolean).join(' · ');
+}
+function lmRow(x) {
+  const key = 'lm:' + x.k, color = (TYPES[x.ty] && TYPES[x.ty].color) || LM_COLOR[x.ty] || '#5a6470';
+  return `<button class="item wh-row wh-lm${sure === key ? ' wh-sure' : x.inCor ? '' : ' wh-far'}" data-w="${key}"><i class="wh-dot" style="background:${color}"></i><div class="grow"><div class="t">${esc(lmTitle(x))}</div><div class="muted">${esc(sure === key ? t('whSure') : lmSub(x) + (x.inCor ? '' : ' · ' + t('whFar')))}</div></div></button>`;
+}
+/** Екран «Що ви проїжджаєте?»: сказати голосом, список за порядком шляху, «Ще орієнтири», карта, назад. */
+function lmHtml(ev) {
+  const all = lmAll(), h = lm.heard;
+  const L = h && h.cands.length ? { rows: h.cands, more: false } : landmarkList(all, lmCtx(ev, { more: lm.more }));
+  lm.rows = L.rows;
+  const say1 = P.canListen() ? `<button class="item wh-row wh-say${lm.mic ? ' on' : ''}" data-w="lmSay"><i class="wh-mic">${ICON.mic}</i><div class="grow"><div class="t">${t(lm.mic ? 'lmListening' : 'lmSay')}</div><div class="muted">${t('lmSaySub')}</div></div></button>` : '';
+  const heard = lm.err ? `<div class="muted wh-note wh-lm-heard">${t(lm.err)}</div>` : h ? `<div class="muted wh-note wh-lm-heard">${esc(t('lmHeard', h.heard))}${h.cands.length ? '' : ' ' + t('lmNoMatch')}</div>` : '';
+  const rows = L.rows.length ? L.rows.map(lmRow).join('') : `<div class="muted wh-note">${t('lmEmpty')}</div>`;
+  return `<div class="wh-q">${t('lmTitle')}</div><div class="muted wh-note">${t('lmNote')}</div><div class="list wh-list">${say1}</div>${heard}<div class="list wh-list">${rows}` +
+    (L.more ? `<button class="item wh-row" data-w="lmMore"><div class="grow"><div class="t">${t('lmMore')}</div></div></button>` : '') +
+    `<button class="item wh-row" data-w="map"><div class="grow"><div class="t">${t('whMap')}</div><div class="muted">${t('whMapSub')}</div></div></button>` +
+    `<button class="item wh-row" data-w="lmBack"><div class="grow"><div class="t">${t('lmBack')}</div></div></button></div>`;
+}
+function lmPlace(x, key, by) {
+  const inCor = x.inCor !== false;
+  // далі, ніж можна було доїхати, — перепитуємо один раз (як із містами)
+  if (!inCor && sure !== key) { sure = key; refresh('where'); return false; }
+  bus.emit('locAnswer', { kind: 'landmark', ty: x.ty, by, d: Math.round(x.d), sig: x.sig, inCor, st: loc.st });
+  if (!placeAtD(x.d, x.sig)) { toast(t('snapFail'), 'yellow', 6000, undefined, { reply: true }); return false; }
+  done(t('lmPlaced', lmTitle(x)));
+  return true;
+}
+async function lmListen() {
+  if (lm.mic) { P.stopListen(); return; }
+  try { P.stopSpeak(); } catch (_) {}
+  // слухач у програмі один (platform.js): якщо слухає чат — спершу зупиняємо його (як у пошуку)
+  if (chat.listening || chat.live) { chat.live = false; P.stopListen(); await sleep(200); }
+  lm.mic = true; lm.err = ''; lm.heard = null; refresh('where');
+  let text = '', err = '';
+  try { text = await P.listen(); } catch (e) { err = String(e && e.message || e || 'stt'); }
+  lm.mic = false;
+  if (currentPanel() !== 'where' || !lm.open) return;
+  if (err) { lm.err = /denied|not-allowed|permission/i.test(err) ? 'lmMicDenied' : 'lmMicErr'; refresh('where'); return; }
+  if (!String(text).trim()) { lm.err = 'lmNoHear'; refresh('where'); return; }
+  const ev = locEvidence(), m = matchLandmark(text, landmarkList(lmAll(), lmCtx(ev, { full: true })).rows);
+  bus.emit('locHeard', { n: m.cands.length, pick: !!m.pick, words: m.words.length });
+  // збіг один і в межах досяжності — ставимо одразу й кажемо вголос, що зрозуміли; інакше — список на вибір
+  if (m.pick && m.pick.inCor) { lm.heard = null; say(t('lmSayPlaced', lmTitle(m.pick))); lmPlace(m.pick, 'lm:' + m.pick.k, 'voice'); return; }
+  lm.heard = m; refresh('where');
+}
 
 function towns(ev) {
   const all = ((g.trip && g.trip.towns) || []).filter(x => x.d > 500 && x.name).sort((a, b) => a.d - b.d);
@@ -62,6 +121,8 @@ function towns(ev) {
   if (!showAll && list.length > 8) { const ref = ev.rd != null && !ev.unconf ? ev.rd : cor ? cor.d : 0; list = list.slice().sort((a, b) => Math.abs(a.d - ref) - Math.abs(b.d - ref)).slice(0, 8).sort((a, b) => a.d - b.d); }
   return { list, more: all.length > list.length, inC };
 }
+// чотири найімовірніші орієнтири (за вагою близькості до позначки чи іншої опори), за порядком шляху
+const nearest = (rows, n) => rows.slice().sort((a, b) => b.wt - a.wt).slice(0, n).sort((a, b) => a.d - b.d);
 // «біля <міста>» — найближче місто рейсу в межах 4 км; інакше — кілометр від початку
 function whereName(d) {
   let best = null; for (const x of ((g.trip && g.trip.towns) || [])) if (x.name && Math.abs(x.d - d) < 4000 && (!best || Math.abs(x.d - d) < Math.abs(best.d - d))) best = x;
@@ -87,13 +148,18 @@ function agCard(ev) {
   }
   const dip = d.n ? t('agDiploma', d.n, d.ok, d.bad, d.none) + (d.km != null ? ' ' + t('agDiplomaKm', String(d.km).replace('.', ',')) : '') : t('agDiploma0');
   return `<div class="wh-q wh-q2 wh-ag-title"><span>${t('agTitle')}</span><button class="btn sm" data-w="agToggle">${t(a.on ? 'agTurnOff' : 'agTurnOn')}</button></div>` + body +
-    (a.on ? `<div class="muted wh-note">${esc(dip)} ${t('agTrust', String(a.trust).replace('.', ','))} ${esc(a.acts ? t('agRoleAct') : a.toGo == null ? t('agRoleBad') : t('agRoleAdv', a.toGo))}</div>` : '');
+    // (1.1.55, розбір інтерфейсу) «вага слова 0,4» — мова розробника: показуємо лише в режимі «Допомога в розробці»
+    (a.on ? `<div class="muted wh-note">${esc(dip)} ${S.devHelp ? t('agTrust', String(a.trust).replace('.', ',')) + ' ' : ''}${esc(a.acts ? t('agRoleAct') : a.toGo == null ? t('agRoleBad') : t('agRoleAdv', a.toGo))}</div>` : '');
 }
 function html() {
   const ev = locEvidence(), keys = keysNow(ev, loc.st === 'ok'), st = ev.mode === 'gps' ? 'ok' : loc.st;
-  const head = `<div class="wh-state wh-${st}"><b>${t(st === 'ok' ? 'whStOk' : st === 'check' ? 'whStCheck' : 'whStLost')}</b>` +
-    (st !== 'ok' && WHY[loc.why] ? `<div>${esc(t(WHY[loc.why]))}</div>` : '') + '</div>';
-  const rows = keys.filter(k => k.src !== 'seek' || k.ok).map(k => { const [m, txt] = keyRow(k, ev); return `<div class="item wh-key wh-k-${m}"><i>${MARK[m]}</i><div class="grow"><div class="t">${t('whSrc_' + k.src)}</div><div class="muted">${esc(txt)}</div></div></div>`; }).join('');
+  if (lm.open) return lmHtml(ev);
+  // (1.1.55, власник: «верхня плашка „Місце підтверджене" не потрібна») спокійний стан видно й так: кнопка «Де я?» не блимає
+  const head = st === 'ok' ? '' : `<div class="wh-state wh-${st}"><b>${t(st === 'check' ? 'whStCheck' : 'whStLost')}</b>` +
+    (WHY[loc.why] ? `<div>${esc(t(WHY[loc.why]))}</div>` : '') + '</div>';
+  // (1.1.55, власник) рядок людини — «Орієнтир», і він діє: дотик відкриває список того, що поруч на рейсі
+  const rows = keys.filter(k => k.src !== 'seek' || k.ok).map(k => { const [m, txt] = keyRow(k, ev), act = k.src === 'human';
+    return `<${act ? 'button data-w="lm"' : 'div'} class="item wh-key${act ? ' wh-act' : ''} wh-k-${m}"><i>${MARK[m]}</i><div class="grow"><div class="t">${t('whSrc_' + k.src)}</div><div class="muted">${esc(txt)}</div></div>${act ? '<span class="wh-go">›</span>' : ''}</${act ? 'button' : 'div'}>`; }).join('');
   const hasMarker = ev.mode === 'dr' && ev.rd != null;
   let q = '';
   if (ev.mode === 'gps' && !asking) q = `<div class="btns"><button class="btn wide" data-w="declare">${t('whDeclare')}</button></div>`;
@@ -106,6 +172,10 @@ function html() {
     if (loc.hyp && ev.unconf) out.push(row('d:' + loc.hyp.d + ':600', t('whHyp', fmtDist(loc.hyp.d)), t(loc.hyp.n >= 2 ? 'whHypTurns' : 'whHypTurn'), 'wh-hyp'));
     if (ev.net && (ev.unconf || !hasMarker)) out.push(row('d:' + Math.round(ev.net.d) + ':' + Math.round(Math.max(600, ev.net.acc)), t('whHyp', fmtDist(ev.net.d)), t('whHypNet', Math.round(ev.net.acc)), 'wh-hyp'));
     if (hasMarker && !ev.unconf) out.push(row('ok', t('whMarkerOk'), t('whMarkerOkSub', fmtDist(ev.rd))));
+    // (1.1.55) те, що за вікном: до чотирьох орієнтирів біля позначки (чи біля місця від вишок) і вхід у повний список із голосом
+    { const L = landmarkList(lmAll(), lmCtx(ev)); lm.rows = L.rows.length > 4 ? nearest(L.rows, 4) : L.rows;
+      lm.rows.forEach(x => out.push(lmRow(x)));
+      out.push(row('lm', t('lmOpen'), t(P.canListen() ? 'lmOpenSubSay' : 'lmOpenSub'))); }
     for (const x of T.list) {
       const far = !T.inC(x), key = 'd:' + Math.round(x.d) + ':1500';
       out.push(row(key, t('whNear', x.name), sure === key ? t('whSure') : fmtDist(x.d) + ' ' + t('fromStart') + (far ? ' · ' + t('whFar') : ''), sure === key ? 'wh-sure' : far ? 'wh-far' : ''));
@@ -131,6 +201,11 @@ definePanel('where', {
       const w = b.dataset.w;
       if (w === 'declare') { const r = declare('driver'); asking = true; if (r.res === 'confirmed') toast(t('locConfirmed'), 'green', 6000, undefined, { reply: true }); refresh('where'); return; }
       if (w === 'all') { showAll = true; refresh('where'); return; }
+      if (w === 'lm') { lm.open = true; lm.more = 0; lm.heard = null; lm.err = ''; sure = null; refresh('where'); body.scrollTop = 0; return; }
+      if (w === 'lmBack') { lm.open = false; lm.heard = null; lm.err = ''; sure = null; refresh('where'); return; }
+      if (w === 'lmMore') { lm.more += 60; lm.heard = null; refresh('where'); return; }
+      if (w === 'lmSay') { lmListen(); return; }
+      if (w.startsWith('lm:')) { const x = lm.rows.find(r => r.k === w.slice(3)); if (x) lmPlace(x, w, 'tap'); return; }
       if (w === 'agToggle') { S.shturman = S.shturman === false; refresh('where'); return; }
       if (w.startsWith('ag:')) {                                          // версія Штурмана: людина з нею згодна — позначка туди (слово людини + Штурман)
         const [, d, sig] = w.split(':').map(Number);
@@ -151,7 +226,7 @@ definePanel('where', {
       }
     };
   },
-  close() { asking = false; showAll = false; sure = null; }
+  close() { asking = false; showAll = false; sure = null; if (lm.mic) { try { P.stopListen(); } catch (_) {} } lm.open = false; lm.more = 0; lm.heard = null; lm.err = ''; lm.mic = false; }
 });
 function done(msg, ms = 6000) { closePanel(); toast(msg, 'green', ms, undefined, { reply: true }); }
 // стан змінився, поки екран відкритий, — перемалювати

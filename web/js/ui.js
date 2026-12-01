@@ -545,6 +545,14 @@ export async function resumeTrip() {
 const STRIP_MS = { red: 20000, yellow: 12000, green: 10000 }, STRIP_TAP_MS = 15000;
 let stripOpen = { id: null, until: 0 }, stripTimer = null;
 function stripShow(id, ms) { stripOpen = { id, until: Date.now() + ms }; }
+// (1.1.55) Табличка «де їдемо» не повинна міняти висоту верхнього блока: від неї залежать кнопки праворуч і місце стрілки на карті.
+// Є рядок плашки подій (згорнута чи спокійна) — табличка стоїть у ньому. Плашку сховано (рейс, подій немає) — табличка «висить»
+// під блоком і місця не займає; спливні написи тоді починаються нижче (--hh).
+function hereFloat() {
+  const el = $('here'), fl = !el.hidden && $('strip').hidden;
+  el.classList.toggle('float', fl);
+  document.documentElement.style.setProperty('--hh', fl ? '46px' : '0px');      // 6 + 36 (табличка) + проміжок
+}
 function stripUpdate() {
   const s = strip(), el = $('strip');
   const off = !S.lookahead, calm = off || !s.top, manOn = !$('man').hidden, now = Date.now();
@@ -555,7 +563,7 @@ function stripUpdate() {
   el.classList.toggle('calm', calm);
   if (el.classList.contains('mini') !== mini) { el.classList.toggle('mini', mini); requestAnimationFrame(layoutVars); }
   const hide = calm && manOn;
-  if (el.hidden !== hide) { el.hidden = hide; $('top').classList.toggle('nostrip', hide); requestAnimationFrame(layoutVars); }
+  if (el.hidden !== hide) { el.hidden = hide; $('top').classList.toggle('nostrip', hide); hereFloat(); requestAnimationFrame(layoutVars); }
   const h0 = el.offsetHeight;
   $('stripText').textContent = off ? t('stripOff') : mini ? '' : s.top ? ((s.label ? s.label + ' · ' : '') + (s.top.sum || s.top.text)).replace(/\s+/g, ' ').slice(0, 140) : t('stripEmpty');
   el.setAttribute('aria-label', mini ? t('stripMini') : '');
@@ -2076,6 +2084,17 @@ export function initUI() {
   setInterval(() => { hud(); if (currentPanel() === 'trip' && g.active) refresh('trip'); }, 1000);
   bus.on('pos', hud); bus.on('pos', autoStart); bus.on('guide', hud); bus.on('poi', () => { hud(); refresh('trip'); });
   bus.on('feed', () => { stripUpdate(); refresh('feed'); if (g.active) refresh('trip'); });
+  // (1.1.55) табличка «де їдемо» під верхньою плашкою: назва населеного пункту / перекреслена назва / номер дороги (here.js)
+  bus.on('here', h => {
+    const el = $('here'), was = el.hidden;
+    el.hidden = !h.kind;
+    if (h.kind) {
+      el.className = 'here ' + h.kind + (h.cls ? ' ' + h.cls : ''); el.textContent = h.text;
+      el.setAttribute('aria-label', h.kind === 'town' ? t('hereTown', h.text) : h.kind === 'out' ? t('hereOut', h.text) : t('hereRoad', h.text));
+      if (h.kind !== 'out') { void el.offsetWidth; el.classList.add('pop'); }
+    }
+    hereFloat();
+  });
   bus.on('chat', () => refresh('chat'));
   bus.on('micLevel', v => { const e = $('micLvl'); if (e) e.style.width = Math.round(v * 100) + '%'; });
   bus.on('vplaces', () => { refresh('places'); refresh('place'); });
@@ -2091,8 +2110,12 @@ export function initUI() {
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });
   bus.on('toast', x => { const s = $('strip'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse');
     // (1.1.54) програма оголосила подію, що стоїть згори, — показати її в плашці ще раз
-    { const st = strip(); if (x && x.id && st.top && st.top.id === x.id) { stripShow(x.id, STRIP_MS[st.top.level] || 10000); stripUpdate(); } }
-    if (S.popups) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
+    const st = strip(), same = !!(S.lookahead && x && x.id && st.top && st.top.id === x.id);
+    if (same) { stripShow(x.id, STRIP_MS[st.top.level] || 10000); stripUpdate(); }
+    // (1.1.55, розбір інтерфейсу) те саме повідомлення двічі не показуємо: воно вже розкрите в плашці згори — спливного напису не треба
+    // …якщо плашку справді видно (верхній блок буває схований: клавіатура, огляд рейсу, вікно «Маршрут» на низькому екрані)
+    const shown = same && s.offsetParent !== null && getComputedStyle($('top')).visibility !== 'hidden';
+    if (S.popups && !shown) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
   bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним

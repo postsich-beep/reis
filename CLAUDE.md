@@ -52,6 +52,10 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
   без DOM и событий); `agent` 190 — обвязка: события `yawStep` / `netFix` из `nav.js`, тренировки вслепую и аттестат
   (`reis.shturman`), доверие (советник → аттестованный), `view()` для `locate.js` и карточки в `ui_where.js`. Проверка на
   журнале — `tools/devlog/shturman-eval.mjs`.
+- **Табличка «де їдемо»** (1.1.55): `here` 73 — населённый пункт (`limits.townNow`) / перечёркнутое название после выезда /
+  номер дороги (`roadRef`: манёвр рейса или плитки карты через `map.roadAt`); событие `here` → `#here` в `.top-row` (`ui.js`).
+- **«Орієнтир»** (1.1.55): `landmarks` 133 — ориентиры вдоль рейса из данных телефона (`buildLandmarks`), список в пределах
+  досягаемости (`landmarkList`), сказанное → ориентир (`matchLandmark`); экран — вид «Що ви проїжджаєте?» в `ui_where.js`.
 - **Прочее:** `obd` 320 — модуль, протокол v1; `ukspeech` 140; `sfx` 73; `pticons` 14; `ua_border` 3. С оболочкой №11 появится `share`.
 - **Вне `web/`:** `android/` — оболочка; `firmware/` — прошивка (`core/` — переносимое ядро на C, `src/` — ESP32, `test/` —
   `make -C firmware/test`, протокол — `PROTOCOL.md`, стол — `BENCH.md`); `server/valhalla/` — подготовка своего сервера маршрутов;
@@ -91,7 +95,8 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `guide.js`, `ui_offer.js`, `myways.js` | 2в, 6, 11, 18, 45, 59 |
 | `nav.js`, `drpf.js`, `accel.js`, `sensors.js`, `locate.js` | 2б, 2г, 2д, 2ґ, 5, 10, 18, 22, 44, 46, 47, 65, 66, 67, 68 + `drbench` |
 | `shturman.js`, `agent.js` | 68, 67, 66 + `node tools/devlog/shturman-eval.mjs` на журнале |
-| `ui_where.js`, `devlog.js` | 67, 68, 64 |
+| `ui_where.js`, `landmarks.js`, `devlog.js` | 67, 68, 71, 64 |
+| `here.js`, `limits.js` | 70, 13 |
 | `calib.js` / `map.js` / `offline.js`, `addr.js` | 32, 31 / 15, 21, 30, 7, 3 / 3, 28, 30 |
 | `journey.js` / `review.js` / `hzwarn.js`, `roads.js` | 34, 47, 59 / 58 / 53, 13 |
 | `reports.js`, `sec.js` / `safe.js` / `backup.js` / `csp.js` | 12, 60 / 63 / 62 / 61, 59 |

@@ -45,6 +45,7 @@ import { initSecUi } from './ui_sec.js';
 import * as review from './review.js';
 import { devlogInit } from './devlog.js';
 import { locInit } from './locate.js';                // (1.1.53) протокол «Де я?»
+import { init as hereInit } from './here.js';         // (1.1.55) табличка «де їдемо»: населений пункт або номер дороги
 import { agInit } from './agent.js';                  // (1.1.54) «Штурман»
 
 async function boot() {
@@ -61,7 +62,7 @@ async function boot() {
   initUI(); initLab(); lab.initLabApp(); uiJourney.initJourneyUi(); initOfferUi(); initSearch(); initObdUi(); pipWin.init(); initSecUi();
   await route.loadTrips();
   await feed.init();
-  stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init(); devlogInit(); agInit(); locInit();   // (1.1.48) «Допомога в розробці»
+  stopsdb.load(); vplaces.init(); reports.init(); limits.init(); safe.init(); devlogInit(); agInit(); locInit(); hereInit();   // (1.1.48) «Допомога в розробці»
   P.nativeReady(); P.startLocation(); P.keepAwake(S.keepAwake !== false);
   resumeTrip().catch(() => false).then(() => journey.afterResume());   // (1.1.25) рейс не відновлено — недописаний пройдений шлях завершуємо й питаємо, чи зберегти
   initOnboard();                          // (п. 17) перший запуск — екран «навіщо місце»; немає доступу — плашка «Дозволити»

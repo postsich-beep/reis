@@ -580,6 +580,45 @@ function tuneLabels() {
   // Офлайн-карта: шар номерів уже в стилі (джерело — addr.js, із запасом у телефоні); ставимо його теж під назви вулиць
   else if (map.getLayer('reis-house') && firstRoad) { try { map.moveLayer('reis-house', firstRoad); } catch (_) {} }
 }
+// Номер дороги під точкою — з плиток карти, що вже в пам'яті (жодних запитів у мережу): найближча лінія з номером не далі
+// maxM метрів. OpenFreeMap тримає номери в шарі «transportation_name» (поле ref), офлайн-карта Protomaps — у «roads» (shield_text).
+// → рядок із плитки («М-06», «Т-18-17;E 40») або null, якщо поруч дороги з номером немає чи плитку ще не завантажено.
+let roadSrc = { t: 0, pairs: [] };          // які джерела й шари стилю несуть номери доріг; стиль читаємо не частіше як раз на 30 с (getStyle — дорогий)
+function roadSources() {
+  const now = Date.now(); if (now - roadSrc.t < 30000) return roadSrc.pairs;
+  let ls; try { ls = map.getStyle().layers || []; } catch (_) { return roadSrc.pairs; }
+  const seen = new Set(), pairs = [];
+  for (const l of ls) { const sl = l['source-layer']; if (sl !== 'transportation_name' && sl !== 'roads') continue; const key = l.source + '|' + sl; if (!seen.has(key)) { seen.add(key); pairs.push([l.source, sl]); } }
+  roadSrc = { t: now, pairs }; return pairs;
+}
+export const roadSourcesReset = () => { roadSrc.t = 0; roadNear = null; };          // стиль карти змінили (день/ніч, офлайн) — перечитати
+// лінії з номером довкола (до ROAD_NEAR м) тримаємо в пам'яті; плитки перечитуємо, коли від'їхали на ROAD_MOVE м або минуло 60 с:
+// біля великого міста у видимих плитках десятки тисяч об'єктів, читати їх щотри секунди — зайве
+const ROAD_NEAR = 1500, ROAD_MOVE = 300;
+let roadNear = null;
+export function roadAt(p, maxM = 35) {
+  if (!map || !p || p.lat == null) return null;
+  const kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110540, now = Date.now();
+  if (!roadNear || now - roadNear.t > 60000 || Math.hypot((roadNear.lon - p.lon) * kx, (roadNear.lat - p.lat) * ky) > ROAD_MOVE) {
+    const lines = [], dLat = ROAD_NEAR / ky, dLon = ROAD_NEAR / kx;
+    for (const [src, sl] of roadSources()) {
+      let fs = []; try { fs = map.querySourceFeatures(src, { sourceLayer: sl, filter: ['any', ['has', 'ref'], ['has', 'shield_text']] }); } catch (_) { continue; }
+      for (const f of fs) {
+        const gm = f.geometry, ref = f.properties && (f.properties.ref || f.properties.shield_text); if (!gm || !ref) continue;
+        for (const ln of gm.type === 'LineString' ? [gm.coordinates] : gm.type === 'MultiLineString' ? gm.coordinates : [])
+          if (ln.some(c => Math.abs(c[0] - p.lon) < dLon && Math.abs(c[1] - p.lat) < dLat)) lines.push([String(ref), ln]);
+      }
+    }
+    roadNear = { t: now, lat: p.lat, lon: p.lon, lines };
+  }
+  let best = null, bd = maxM;
+  for (const [ref, ln] of roadNear.lines) for (let i = 1; i < ln.length; i++) {
+    const ax = (ln[i - 1][0] - p.lon) * kx, ay = (ln[i - 1][1] - p.lat) * ky, dx = (ln[i][0] - p.lon) * kx - ax, dy = (ln[i][1] - p.lat) * ky - ay;
+    const L2 = dx * dx + dy * dy, k = L2 ? clamp(-(ax * dx + ay * dy) / L2, 0, 1) : 0, d = Math.hypot(ax + k * dx, ay + k * dy);
+    if (d < bd) { bd = d; best = ref; }
+  }
+  return best;
+}
 // Контрольні повороти рейсу: видно, коли GPS немає, або коли водій увімкнув їх у Лабораторії.
 // (1.1.36, власник: «був перехрестя і не було точки; навіть коли перехрестя пройдено, точка має лишатись, щоб я міг на неї повернутись;
 // кожен поворот на маршруті») Показуємо ВСІ повороти рейсу, а не лише 12 найближчих попереду: пройдені лишаються (p: 1 — білі з обідком),
@@ -1057,7 +1096,7 @@ export function currentStyle() { try { if (offlineActive()) return offlineStyle(
 export function applyMapSource() { setMapStyle(currentStyle()); bus.emit('mapSource', offlineActive()); }
 export function setMapStyle(url) {
   if (!map || !url) return;
-  view.blank = false; doneD = -1;
+  view.blank = false; doneD = -1; roadSourcesReset();
   document.body.classList.toggle('mapdark', typeof url === 'object' && !!(url.metadata && url.metadata.reisNight));
   // diff: false — повне перезавантаження стилю, інакше бібліотека «порівнює» стилі й мовчки викидає наші шари маршруту
   try { map.setStyle(url, { diff: false }); } catch (e) { log('warn', 'стиль карти: ' + e.message); }
