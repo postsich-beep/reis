@@ -53,7 +53,8 @@
 </div>
 
 <!-- круг швидкості: праворуч угорі — знак обмеження, праворуч унизу (1.1.22) — кружечок GPS: зелений — сигнал є, червоний — немає; дотик — подробиці -->
-<div id="speed"><b id="spdVal">0</b><span id="spdUnit"></span><i id="spdLim" hidden></i><button id="spdGps" type="button"></button></div>
+<!-- (1.1.53) над кругом — «Де я?»: без GPS спокійна; блимає жовтим — перевіряю місце, червоним — не знаю, де ви (протокол у locate.js) -->
+<div id="speed"><b id="spdVal">0</b><span id="spdUnit"></span><i id="spdLim" hidden></i><button id="spdGps" type="button"></button><button id="bWhere" type="button" hidden></button></div>
 <div id="spdPop" hidden></div>
 <div id="wherePop" hidden></div>
 <div id="photoView" hidden></div>

@@ -392,6 +392,15 @@ export function rerouteFromHere() {
   return true;
 }
 
+/** (1.1.53) Без GPS вишки й Wi-Fi тричі поспіль показали місце осторонь рейсу (nav.js, подія netOff): фура їде іншою дорогою —
+ *  прокладаємо рейс від цього місця. У режимі «питати» — лише на дотик до повідомлення (force). */
+export function rerouteFromNet(force = false) {
+  if (!g.active || !g.trip || pos.lat == null || pos.mode === 'gps' || (!force && !offAuto())) return false;
+  holdRejoin(15 * 60000);
+  autoReroute(true, true);
+  return true;
+}
+
 async function reroute(lead = false, fresh = false, force = false) {
   if (!g.trip) return;
   if (g.rerouting) { if (force) g.reroutePending = { lead, fresh: true, force: true }; return; }      // контрольну точку поставили під час перерахунку — ще раз, уже з нею
@@ -449,6 +458,7 @@ export function rerouteNow(fresh = false) { lastReroute = 0; if (pos.lat != null
 
 function announce() {
   const n = g.next; if (!n || !pos.onRoute) return;
+  if (pos.unconf) return;                                 // (1.1.53) «не знаю, де ви»: маневри вголос не кажемо — позначка може бути за кілометри від фури
   const d = g.distNext, v = pos.spd, s = said[g.manI + 1] ||= {};
   const nearD = clamp(v * 6, 50, 250);                    // «зараз» — приблизно за 6 секунд до маневру
   const farD = v > 22 ? 2000 : v > 14 ? 1000 : 0;         // далеке попередження лише на трасі
@@ -548,4 +558,5 @@ export function init() {
     holdRejoin(15 * 60000); autoReroute(true, true, pos.spd > 2 ? pos.hdg : null);
   });
   bus.on('manualOff', () => { rerouteFromHere(); });
+  bus.on('netOff', () => { rerouteFromNet(); });
 }

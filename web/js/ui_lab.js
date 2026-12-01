@@ -14,14 +14,15 @@ import * as rough from './rough.js';
 import { track, trackKm, exportGpx, clearTrack } from './track.js';
 import { vp, adOn as vpAdOn, adStats } from './vplaces.js';
 import { noLoc } from './ui_onboard.js';
-import { $, ICON, RL, toast, definePanel, openPanel, refresh, esc, toggleRow, currentPanel } from './ui_base.js';
+import { $, ICON, RL, toast, definePanel, openPanel, closePanel, refresh, esc, toggleRow, currentPanel } from './ui_base.js';
 import { locState, lostReason, nextCp, cpWhat } from './ui.js';
 import { t } from './i18n.js';
 import { micName } from './chat.js';
 import { logoHtml } from './lab.js';
 import { packInfo, packDownloadAll, packStop, packDeleteAll, autoSet } from './addr.js';
 import { repKeyHtml, repKeySet, repKeyAct, trailHtml, trailToggle, trailAct, dataHtml, dataAct } from './ui_sec.js';
-import { devId, devlogStat, devlogFile, devlogClear, devlogMarks, hhmm } from './devlog.js';
+import { devId, devlogStat, devlogFile, devlogClear, devlogMarks, devlogMark, hhmm } from './devlog.js';
+import { loc, declare as locDeclare } from './locate.js';                // (1.1.53) «Маршрут втрачено» — заява оператора
 
 /* =====================  ЛАБОРАТОРІЯ  ===================== */
 const TG = [
@@ -455,7 +456,7 @@ definePanel('gps', {
 // позначки («жучок» на карті) — тут списком, щоб водій бачив, що вони лягли.
 let devLast = null;                                   // останній збережений файл: { name, mb }
 const DEV_LEN = [[30, 'devLen30'], [120, 'devLen120'], [0, 'devLenAll']];
-const DEV_WHY = { turn: 'devWhyTurn', lag: 'devWhyLag', jump: 'devWhyJump', gps: 'devWhyGps', other: 'devWhyOther' };
+const DEV_WHY = { lost: 'devWhyLost', turn: 'devWhyTurn', lag: 'devWhyLag', jump: 'devWhyJump', gps: 'devWhyGps', other: 'devWhyOther' };
 function devHtml() {
   const st = devlogStat(), marks = S.devHelp || st.n ? devlogMarks(5) : [];
   const inApp = P.appInfo().native === true;
@@ -468,6 +469,8 @@ function devHtml() {
       ${marks.length ? `<div class="item dev-marks"><div class="grow">${esc(t('devMarksLbl'))} ${marks.map(m => `<b>${hhmm(m.t)}</b>${m.why && DEV_WHY[m.why] ? ' ' + esc(t(DEV_WHY[m.why])) : ''}`).join(' · ')}</div></div>` : ''}
     </div>
     <div class="btns"><button class="btn wide${S.devHelp ? '' : ' pri'}" data-act="devToggle">${t(S.devHelp ? 'devOffBtn' : 'devOnBtn')}</button></div>
+    ${S.devHelp ? `<div class="muted" style="margin-top:14px">${t('devLostHint', t(loc.st === 'ok' ? 'whStOk' : loc.st === 'check' ? 'whStCheck' : 'whStLost'))}</div>
+    <div class="btns"><button class="btn wide" data-act="devLost">${t('devWhyLost')}</button></div>` : ''}
     <div class="muted" style="margin-top:14px">${t('devSendLbl')}</div>
     <div class="btns dev-len">${DEV_LEN.map(([m, k]) => `<button class="btn${S.devHelp && m === 30 ? ' pri' : ''}" data-act="devSave" data-min="${m}">${t(k)}</button>`).join('')}</div>
     ${devLast ? `<div class="card dev-how" style="margin-top:10px">${esc(t(inApp ? 'devHowApp' : 'devHowWeb', devLast.name, String(devLast.mb).replace('.', ',')))}</div>` : ''}
@@ -487,6 +490,7 @@ definePanel('dev', {
           else { devLast = { name: f.name, mb: Math.max(0.1, f.mb) }; toast(t('devSaved', f.name), 'green', 5000); } }
       }
       else if (a === 'devClear') { await devlogClear(); devLast = null; toast(t('devCleared'), '', 2000); }
+      else if (a === 'devLost') { devlogMark('lost'); closePanel(); locDeclare('operator'); return; }   // заява оператора: програма перевірить її всіма джерелами
       refresh('dev');
     };
   }

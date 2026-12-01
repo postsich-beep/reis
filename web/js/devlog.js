@@ -62,11 +62,13 @@ function tick() {
   const st = debugState(), pf = st && st.pf, g = pf && pf.gate;
   push(['p', Date.now(), {
     m: pos.mode, la: r5(pos.lat), lo: r5(pos.lon), h: r1(pos.hdg), v: r1(pos.spd), a: r1(pos.acc), rd: r1(pos.rd), on: pos.onRoute ? 1 : 0, off: r1(pos.off),
+    lc: pos.loc || 'ok', un: pos.unconf ? 1 : undefined,
     pf: pf ? { d: pf.d, v: pf.v, sig: pf.sig, cpi: pf.cpi, tr: pf.trust } : null,
     g: g ? cp(g) : null
   }]);
 }
-const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc'];
+const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc',
+  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,

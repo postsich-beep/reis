@@ -4,7 +4,7 @@ import { openObd, tileState as obdTile } from './ui_obd.js';
 import * as P from './platform.js';
 import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp } from './nav.js';
 import { chime, initSfx } from './sfx.js';
-import { g, startTrip, stopTrip, rerouteNow, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
+import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
 import { poi, stopsAhead, stopLabel, restore as restorePoi, snapshot as poiSnapshot } from './poi.js';
 import { feed, strip, vote, markSeen, regionsAhead, setRouteContext, pollTelegram, pollAir, tgAvailable, activeChannels, feedLists, relLabel, zoneRegions, nearM } from './feed.js';
 import { chat, send, voiceOnce, toggleLive, clearChat, errorText, micLine } from './chat.js';
@@ -27,6 +27,8 @@ import { jvIsOpen, jvClose, journeysBtnHtml } from './ui_journey.js';
 import { openReview, closeReview, rvIsOpen, RV_ICON, init as initReview } from './review.js';     // (п. 58) «Огляд рейсу»
 import { suggest as waySuggest, asked as wayAsked } from './myways.js';                            // (ідея 1) свій шлях водія
 import { devlogMark, devlogMarkWhy, hhmm } from './devlog.js';                                      // (1.1.51) «Позначка» для розробника
+import { loc, declare as locDeclare } from './locate.js';                                           // (1.1.53) протокол «Де я?»
+import { openWhere } from './ui_where.js';
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
@@ -269,11 +271,66 @@ function railState() {
 }
 // (1.1.51) «Позначка»: одне касання — у журнал «тут дивно» з часом і тим, що програма бачила; причину можна дописати дотиком до кнопки
 // в повідомленні (необов'язково). Розробник не шукає по всій поїздці — дивиться хвилини біля позначок.
-const MARK_WHY = ['devWhyTurn', 'devWhyLag', 'devWhyJump', 'devWhyGps', 'devWhyOther'];
+// (1.1.53) перша кнопка — «Маршрут втрачено»: заява оператора. Не наказ: програма перевіряє її всіма джерелами (locate.js declare)
+const MARK_WHY = ['devWhyLost', 'devWhyTurn', 'devWhyLag', 'devWhyJump', 'devWhyGps', 'devWhyOther'];
 function devMarkTap() {
   const at = devlogMark(); if (at == null) return;
   P.vibrate(30);
-  toast(t('devMarked', hhmm(at)), 'green', 9000, undefined, { reply: true, chips: MARK_WHY.map(k => [t(k), () => { devlogMarkWhy(at, k.slice(6).toLowerCase()); toast(t('devMarkedWhy', t(k)), '', 2500, undefined, { reply: true }); }]) });
+  toast(t('devMarked', hhmm(at)), 'green', 9000, undefined, { reply: true, chips: MARK_WHY.map(k => [t(k), () => {
+    devlogMarkWhy(at, k.slice(6).toLowerCase());
+    if (k === 'devWhyLost') locDeclare('operator'); else toast(t('devMarkedWhy', t(k)), '', 2500, undefined, { reply: true });
+  }]) });
+}
+// (1.1.53) Кнопка «Де я?» над кругом швидкості: з GPS її немає; без GPS — спокійна (торкнутись і перевірити місце); блимає жовтим —
+// «перевіряю» (є сумнів), червоним і часто — «не знаю, де ви». Блимає, доки місце не підтвердять два джерела або GPS.
+function whereBtn() {
+  const b = $('bWhere'); if (!b) return;
+  const on = g.active && !!g.route && pos.mode !== 'gps' && !pos.sim && (pos.mode === 'dr' || loc.st !== 'ok');
+  const cls = !on ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
+  if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
+  if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
+}
+const LOC_BY = { gps: 'locBy_gps', net: 'locBy_net', turn: 'locBy_turn', seek: 'locBy_seek', human: 'locBy_human', cont: 'locBy_cont' };
+const LOC_WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: 'whyWait', turns: 'whyTurns', net: 'whyNet', gps: 'whyGps', claim: 'whyClaim', unknown: 'whyUnknown' };
+let locVoiceT = 0, locAskVoiceT = 0;
+function locEvents() {
+  bus.on('locState', d => {
+    whereBtn();
+    if (!g.active) return;
+    if (d.st === 'ok' && d.prev !== 'ok') {
+      const by = String(d.why || '').split('+').filter(x => LOC_BY[x]).map(x => t(LOC_BY[x]));
+      if (d.why === 'noroute') return;
+      toast(by.length ? t('locOk', by.join(' + ')) : t('locOkGone'), 'green', 7000, () => openWhere(), { reply: false });
+      if (d.prev === 'lost') say(t('voiceLocOk'));
+    } else if (d.st === 'check') {
+      const k = 'locCheck_' + d.why;
+      if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
+      // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
+    } else if (d.st === 'lost') {
+      if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
+      toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openWhere(true), { reply: false, head: true });
+      if (Date.now() - locVoiceT > 180000) { locVoiceT = Date.now(); say(t('voiceLocLost'), { urgent: true }); }
+    }
+  });
+  // вишки й Wi-Fi тричі поспіль показали місце осторонь рейсу: «сам» — прокладаємо звідти й кажемо про це; «питати» — кнопка
+  bus.on('netOff', d => {
+    if (!g.active) return;
+    const auto = S.offMode !== 'ask', dist = fmtDist(d.off);
+    if (auto) toast(t('netOffAuto', dist), 'yellow', 12000, () => openWhere(), { reply: false, head: true });
+    else toast(t('netOffAsk', dist), 'yellow', 30000, () => { rerouteFromNet(true); }, { reply: false, head: true });
+    say(t('voiceNetOff'), { urgent: true });
+  });
+  bus.on('locAsk', () => {
+    if (!g.active || currentPanel() === 'where') return;
+    toast(t('locAskToast'), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
+    if (Date.now() - locAskVoiceT > 170000) { locAskVoiceT = Date.now(); say(t('voiceLocAsk'), { urgent: true }); }
+  });
+  bus.on('locClaim', d => {
+    if (d.res === 'confirmed') {
+      const by = (d.keys || []).filter(k => k.ok && LOC_BY[k.s]).sort((a, b) => b.w - a.w).slice(0, 2).map(k => t(LOC_BY[k.s]));
+      if (currentPanel() !== 'where') toast(t('locClaimOk', by.join(' + ') || 'GPS'), 'green', 12000, undefined, { reply: true, chips: [[t('locShow'), () => openWhere(true)]] });
+    } else if (d.res !== 'noroute') openWhere(true);
+  });
 }
 
 const WHY = { timeout: 'whyTimeout', spoof: 'whySpoof', weak: 'whyWeak', manual: 'whyManual' };
@@ -350,6 +407,7 @@ function hud() {
   // кружечок GPS біля круга швидкості, праворуч унизу (1.1.22; до того — у нижній стрічці): є справжній GPS — зелений, немає — червоний
   const gOk = pos.mode === 'gps' && !off && !spoofNow, tg = $('spdGps');
   tg.classList.toggle('g-ok', gOk); tg.classList.toggle('g-bad', !gOk);
+  whereBtn();
   const gShort = gOk ? (pos.acc != null ? '±' + accText(pos.acc) : 'GPS') : pos.mode === 'dr' ? 'GPS ✕' : off ? t('locOffChip') : nl ? t('noLocShort') : t('tabNoGps');
   if (tg.dataset.s !== gShort) tg.dataset.s = gShort;
   if (Date.now() - repTabT > 4000) repTabSync();
@@ -391,6 +449,10 @@ function hud() {
       man.classList.add('info');
       $('manIco').innerHTML = manIcon(8); $('manDist').textContent = t('noGpsRoute');
       $('manText').textContent = t('noGpsRouteSub'); $('manThen').hidden = true;
+    } else if (pos.unconf) {                                   // (1.1.53) «не знаю, де ви»: маневр із здогадної позначки не показуємо як справжній
+      man.classList.add('info');
+      $('manIco').innerHTML = ICON.where; $('manDist').textContent = t('manUnknown');
+      $('manText').textContent = t('manUnknownSub'); $('manThen').hidden = true;
     } else if (g.offRoute || pos.rd == null) {
       man.classList.add('info'); if (g.offRoute) man.classList.add('off');
       $('manIco').innerHTML = manIcon(8); $('manDist').textContent = g.offRoute ? t('offRoute') : t('toRoute');
@@ -2042,7 +2104,8 @@ export function initUI() {
   // (1.1.52) місце не підтверджене: остання справжня точка давня — позначку без GPS не ведемо; дотик — «Де ви зараз?»
   bus.on('posUnconf', d => {
     const ago = d.age == null ? t('unconfLong') : d.age >= 5400 ? t('unconfH', Math.round(d.age / 3600)) : t('unconfM', Math.max(1, Math.round(d.age / 60)));
-    toast(t('posUnconf', ago), 'yellow', 20000, () => { const sb = $('manSnap'); if (sb && !sb.hidden) sb.click(); }, { reply: false, head: true });
+    if (d.src === 'none') toast(t('posNowhere'), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
+    else toast(t('posUnconf', ago), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
     say(t('voicePosUnconf'), { urgent: true });
   });
   // (1.1.52) вишки/Wi-Fi двічі поспіль показали, що позначка далеко, — переставили
@@ -2169,6 +2232,8 @@ export function initUI() {
   bus.on('reports', repTabSync); bus.on('trip', repTabSync);
   $('bMap').onclick = e => { e.stopPropagation(); mapTypeTap(); };
   $('bDevMark').onclick = e => { e.stopPropagation(); devMarkTap(); };
+  $('bWhere').onclick = e => { e.stopPropagation(); openWhere(loc.st !== 'ok'); };
+  locEvents();
   $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); P.vibrate(15); };
   // мережа зникла / повернулась: мініатюра на кнопці і — якщо вибрано супутник — коротко водієві
   const netChanged = () => railState();
