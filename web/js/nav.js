@@ -790,7 +790,13 @@ function judge(f) {
   if (!fusedGood && (f.prov === 'network' || f.prov === 'fused' || f.prov === 'last' || f.prov === 'saved')) {
     // мережеве місце: і «network», і «fused» без супутників (точність гірша за 150 м) — це вишки й Wi-Fi
     if ((f.prov === 'network' || (f.prov === 'fused' && (f.acc || 0) >= 150)) && inUkraine(f)) {
-      const fresh = !net || net.t !== f.t || net.lat !== f.lat;
+      // (1.1.53, журнал власника 01.12) Android буває віддає ТУ САМУ точку ще й ще з новим часом: зв'язку немає — у хід іде
+      // запам'ятована. О 12:07–12:12 чотири хвилини поспіль були одні координати, а фура їхала (датчики — як на трасі), і позначку
+      // це тримало на місці: відстала на 10 км. Ті самі координати В РУСІ — не нове вимірювання: вдруге не враховуємо зовсім
+      // (ні поправка, ні «друга згодна точка», ні швидкість за вишками; і «свіжою» така точка не стає). На стоянці — як і було.
+      const same = !!net && net.lat === f.lat && net.lon === f.lon;
+      if (same && moving) return approx(f);
+      const fresh = !net || net.t !== f.t || !same;
       net = { lat: f.lat, lon: f.lon, acc: f.acc || 2000, rt: now, t: f.t }; netSpeed(net);
       if (fresh && !netOffCheck(now)) netCorrect();
     }
