@@ -392,6 +392,15 @@ export function rerouteFromHere() {
   return true;
 }
 
+/** (1.1.53) Без GPS вишки й Wi-Fi тричі поспіль показали місце осторонь рейсу (nav.js, подія netOff): фура їде іншою дорогою —
+ *  прокладаємо рейс від цього місця. У режимі «питати» — лише на дотик до повідомлення (force). */
+export function rerouteFromNet(force = false) {
+  if (!g.active || !g.trip || pos.lat == null || pos.mode === 'gps' || (!force && !offAuto())) return false;
+  holdRejoin(15 * 60000);
+  autoReroute(true, true);
+  return true;
+}
+
 async function reroute(lead = false, fresh = false, force = false) {
   if (!g.trip) return;
   if (g.rerouting) { if (force) g.reroutePending = { lead, fresh: true, force: true }; return; }      // контрольну точку поставили під час перерахунку — ще раз, уже з нею
@@ -549,4 +558,5 @@ export function init() {
     holdRejoin(15 * 60000); autoReroute(true, true, pos.spd > 2 ? pos.hdg : null);
   });
   bus.on('manualOff', () => { rerouteFromHere(); });
+  bus.on('netOff', () => { rerouteFromNet(); });
 }

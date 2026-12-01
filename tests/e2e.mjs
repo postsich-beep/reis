@@ -8214,6 +8214,42 @@ if (run('67')) try {
     for (let i = 0; i < 8; i++) { S([0, 9.6, 2]); await new Promise(r => setTimeout(r, 450)); }
     window.__app.bus.off('hand', h); return { brake, on, all: ev }; });
   ok('67: гальмування (уявний «низ» на 14°, телефон не обертається) — не «рука»; телефон нахилили на ~33° — «у руках» (повороти не рахуємо); повернули в тримач — за кілька секунд знову «не в руках»', hd.brake.length === 0 && hd.on.join() === 'true' && hd.all.join() === 'true,false', JSON.stringify(hd));
+  // є) (журнал 01.12, 11:43) рейс перебудували під час ведення без GPS: стара «хмара» не веде позначку своєю відстанню по новій лінії
+  await sleep(6500);                                                    // GPS мовчить — ведення без GPS
+  const f1 = await app(page, async () => { const A = window.__app, R = A.core.RouteIndex, nav = A.nav, c = A.guide.g.route.coords, idx = new R(c);
+    const was = nav.pos.rd, mode0 = nav.pos.mode, cut = []; for (let d = 2000; d <= idx.total; d += 20) { const p = idx.at(d); cut.push([p.lat, p.lon]); }
+    nav.setRoute(new R(cut), null); await new Promise(r => setTimeout(r, 1600));
+    const s = nav.debugState(), mid = { rd: Math.round(nav.pos.rd), on: nav.pos.onRoute, pf: !!s.pf, pfd: s.pf ? s.pf.d : null, cps: s.pf ? s.pf.cps : 0 };
+    nav.setRoute(idx, A.guide.g.route.mans); await new Promise(r => setTimeout(r, 1600));          // і назад — на повний рейс
+    const s2 = nav.debugState();
+    return { was: Math.round(was), mode0, mid, back: { rd: Math.round(nav.pos.rd), on: nav.pos.onRoute, pf: !!s2.pf, mode: nav.pos.mode } }; });
+  ok('67: рейс перебудували під час ведення без GPS — позначка лишилась на своєму місці вже на новому рейсі (не за старою відстанню по новій лінії), і «хмара» із замком на поворотах працює на новому рейсі',
+    f1.mode0 === 'dr' && f1.mid.on && Math.abs(f1.mid.rd - (f1.was - 2000)) < 200 && f1.mid.pf && Math.abs(f1.mid.pfd - f1.mid.rd) < 200 && f1.back.on && f1.back.pf && Math.abs(f1.back.rd - f1.was) < 400 && f1.back.mode === 'dr', JSON.stringify(f1));
+  // ж) (журнал 01.12: 10:23, 10:55, 11:40) з'їзд із рейсу за вишками: точні мережеві точки осторонь рейсу. Дві — «перевіряю»;
+  // три поспіль за ≥ 20 с — позначка стає в мережеве місце (не на рейсі), у режимі «питати» — повідомлення з кнопкою «прокласти звідси»
+  await app(page, () => { window.__app.S.offMode = 'ask'; document.getElementById('toasts').innerHTML = ''; window.__nOff = []; window.__app.bus.on('netOff', d => window.__nOff.push(d)); });
+  const sideFix = async (d, off, acc = 70) => { const p = await at(d), br = (p.brg + 90) * Math.PI / 180;
+    await emitN('loc', { prov: 'network', lat: p.lat + off * Math.cos(br) / 110540, lon: p.lon + off * Math.sin(br) / (111320 * Math.cos(p.lat * Math.PI / 180)), acc, t: Date.now() }); };
+  const r0 = (await st()).rd;
+  await sideFix(r0 + 100, 300); await sleep(1300);                      // 300 м убік при ±70 м — ще «на рейсі» (стоянка, АЗС): нічого
+  const g0 = await st(), n0 = await app(page, () => window.__nOff.length);
+  await sideFix(r0 + 150, 800); await sleep(1300); await sideFix(r0 + 300, 900); await sleep(2600);
+  const g2 = await st();
+  await sleep(8500); await sideFix(r0 + 450, 1000); await sleep(9500); await sideFix(r0 + 600, 1100); await sleep(1600);
+  const g3 = await st(), tg = await toasts(), offp = await app(page, () => { const P = window.__app.nav.pos; return { on: P.onRoute, off: Math.round(P.off || 0), reason: P.reason, n: window.__nOff.length, ev: window.__nOff[0] }; });
+  ok('67: мережева точка за 300 м від рейсу (±70 м) — не тривога; дві точні точки за 800–900 м УБІК — стан «перевіряю» (вишки осторонь рейсу)', g0.loc === 'ok' && n0 === 0 && g2.loc === 'check' && g2.why === 'off' && g2.cls === 'check', JSON.stringify({ g0, g2 }));
+  ok('67: три й більше таких поспіль за 20 с — позначка стає в мережеве місце (не на рейсі, близько кілометра вбік); у режимі «питати» — повідомлення «…ви за … від рейсу. Торкніться, щоб прокласти рейс звідси»',
+    offp.n === 1 && !offp.on && offp.off > 700 && offp.off < 1300 && offp.reason === 'net' && g3.loc === 'check' && g3.why === 'off' && /показують: ви за (\d{3} м|1[.,]\d км) від рейсу\. Торкніться, щоб прокласти рейс звідси/.test(tg), JSON.stringify({ offp, g3, tg: tg.slice(-200) }));
+  await page.click('#bWhere'); await sleep(900);
+  const pw = await panelTxt();
+  ok('67: екран «Перевірка місця» — причина «вишки й Wi-Fi показують місце осторонь рейсу», перший варіант — «Прокласти рейс звідси», у рядку вишок — «УБІК від рейсу» з хрестиком', /осторонь рейсу/.test(pw.txt) && pw.rows[0] === 'Прокласти рейс звідси' && /УБІК від рейсу/.test(pw.txt), JSON.stringify(pw).slice(0, 500));
+  await app(page, async () => { const m = await import('./js/ui_base.js'); m.closePanel(); }); await sleep(300);
+  // фура сама повернулась на рейс: точна точка знову на лінії — позначка назад на рейс, тривогу знято
+  { const p = await at(r0 + 900); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); } await sleep(1500);
+  { const p = await at(r0 + 930); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); } await sleep(12500);
+  const g4 = await st(), on4 = await app(page, () => window.__app.nav.pos.onRoute);
+  ok('67: точна мережева точка знову на рейсі — позначка повернулась на рейс у це місце; друга згодна — «місце підтверджене»', on4 && Math.abs(g4.rd - (r0 + 930)) < 700 && g4.loc === 'ok', JSON.stringify({ g4, on4, r0 }));
+  await app(page, () => { window.__app.S.offMode = 'auto'; });
   ok('прохід 67 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
   // є) кнопка «Де я?» на інших екранах (планшет 1000×540, телефон набік 800×393): на екрані, ні на що не налазить; у стані «не знаю»

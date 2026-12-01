@@ -39,7 +39,7 @@ bus.on('cpAsk', e => NOW >= from && NOW <= to && console.log(hm(NOW), '«БУВ?
 const logged = new Map(); for (const r of rows) if (r[0] === 'p') logged.set(Math.round(r[1] / 1000), r[2]);
 let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [], firstI = true;
 const noDr = args.includes('--no-drstate');
-for (const ev of ['drStart', 'posUnconf', 'netReloc', 'drResume', 'locState', 'locHyp', 'locAsk', 'locClaim', 'hand', 'feltTurn']) bus.on(ev, e => NOW >= from && NOW <= to && (ev !== 'feltTurn' || args.includes('--felt')) && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 200)));
+for (const ev of ['drStart', 'posUnconf', 'netReloc', 'netOff', 'drResume', 'locState', 'locHyp', 'locAsk', 'locClaim', 'hand', 'feltTurn']) bus.on(ev, e => NOW >= from && NOW <= to && (ev !== 'feltTurn' || args.includes('--felt')) && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 200)));
 const act = a => { if (!a) return; if (a.k === 'claim') locate.declare(a.by || 'operator'); else if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
 function tick() {
   nav.benchTick(); locate.locTick(NOW);

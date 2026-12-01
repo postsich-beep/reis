@@ -160,13 +160,25 @@ export function setRoute(idx, mans = null) {
   const keepDr = pos.mode === 'dr' && route && idx && pos.onRoute;     // перебудова під час розрахунку — лишаємось на маршруті
   plan = makePlan(idx, mans); heldTurn = null; rejoinHold = 0;
   if (!idx || !keepDr) kf.on = false;
+  // (1.1.53, журнал власника 01.12, 11:43) Рейс перебудували під час ведення без GPS — стара «хмара» лишалась увімкненою й вела
+  // позначку СВОЄЮ відстанню (33 км старого рейсу) по лінії нового: позначка стала за 33 км попереду, а коли стару хмару замінила
+  // нова (вимкнена) — 55 хв ішов простий розрахунок без звірки поворотів, аж до перезапуску програми. Стара хмара — про старий рейс.
+  if (trk && trkFor !== idx) trk.on = false;
+  netOffRun = []; netOffHold = false;
   route = idx; pos.rd = null; pos.onRoute = false; pos.off = 0;
   routeInUA = true;
   turns = idx ? findTurns(idx) : [];
   if (idx) for (let i = 0; i < idx.c.length; i += 200) if (!inUkraine({ lat: idx.c[i][0], lon: idx.c[i][1] })) { routeInUA = false; break; }
   if (idx && pos.lat != null) {
     const loc = idx.locate(pos, null);
-    if (keepDr && loc && loc.off < 400) { pos.rd = loc.d; pos.onRoute = true; pos.off = 0; if (kf.on) kf.d = loc.d; }
+    if (keepDr && loc && loc.off < 400) {
+      // місце позначки — на новому рейсі: звідси нова хмара й замок на поворотах НОВОГО рейсу (причина й «не підтверджено» — як були)
+      const sig = clamp(Math.max(pos.acc || 0, loc.off + 60), 60, UNCONF_ACC);
+      pos.rd = loc.d; pos.onRoute = true; pos.off = 0; waitMv = null; netInnov = []; holdSince = 0;
+      const a = idx.at(pos.rd); pos.lat = a.lat; pos.lon = a.lon; pos.hdg = a.brg;
+      pos.accRef = pos.drDist; pos.accBase = sig; pos.acc = Math.round(sig);
+      kfInit(pos.rd, sig);
+    }
     else matchRoute(pos, pos.spd);
   }
   if (idx && pos.mode === 'dr' && !pos.onRoute) rejoinRoute();    // (1.1.34) рейс задали (чи перебудували), коли GPS уже не було
@@ -344,11 +356,59 @@ export function setManualSpeed(kmh) {
 }
 export const manualSpeed = () => manualSpd == null ? null : Math.round(manualSpd * 3.6);
 // Вишки й Wi-Fi під час розрахунку по маршруту: у фільтр (місце і швидкість уздовж маршруту)
+// (1.1.53, журнал власника 01.12 — 5 годин без GPS) З'ЇЗД ІЗ РЕЙСУ ЗА ВИШКАМИ Й WI-FI. За день фура тричі з'їжджала з рейсу, і щоразу
+// мережеві точки (точність 50–160 м) лягали за 500 м – 7 км УБІК від лінії рейсу — за 40 с – 2 хв до того, як це виправили руками.
+// Решта 560 мережевих точок дня — у межах 400 м від рейсу: жодної хибної тривоги. Раніше точку до 6 км убік вважали «на рейсі»
+// й тягли позначку вздовж нього. Тепер точна точка (до NETOFF.acc) убік від рейсу на ≥ max(off, k × точність) — «осторонь»:
+// уздовж рейсу нею нічого не виправляємо; три такі поспіль (за ≥ 20 с, згодні між собою з урахуванням руху) — фура не на рейсі:
+// позначка стає в мережеве місце, рейс прокладається звідти (guide.js), у режимі «питати» — повідомлення з кнопкою.
+// Точка знову на рейсі — тривогу знято, позначка сама повертається на рейс.
+const NETOFF = { acc: 200, off: 500, k: 4, n: 3, span: 20000, keep: 120000, on: 400, onK: 3, again: 60000 };
+let netOffRun = [], netOffAt = 0, netOffHold = false;
+const netOnRoute = l => !!l && l.off <= Math.max(NETOFF.on, NETOFF.onK * net.acc);
+function netOffCheck(now) {
+  if (!route || simOn || pos.mode === 'gps' || pos.mode === 'none' && pos.lat == null && !net) { netOffRun = []; return false; }
+  const l = route.locate(net, null); if (!l) return false;
+  const side = net.acc <= NETOFF.acc && l.off >= Math.max(NETOFF.off, NETOFF.k * net.acc);
+  if (!side) {
+    if (netOnRoute(l) && net.acc <= NETOFF.acc) {
+      netOffRun = [];
+      if (netOffHold) {                                                  // точна точка знову на рейсі: тривогу знято, позначка — назад на рейс, у це місце
+        netOffHold = false; rejoinHold = 0; rejoinT = 0;
+        if (pos.mode === 'dr' && !pos.onRoute) { pos.lat = net.lat; pos.lon = net.lon; pos.reason = 'net'; rejoinRoute(Math.max(NETOFF.on, NETOFF.onK * net.acc)); }
+      }
+    }
+    return false;
+  }
+  netOffRun = netOffRun.filter(x => now - x.t <= NETOFF.keep);
+  // згодні між собою: нова точка не далі від попередніх, ніж фура проїде за цей час (плюс точності) — інакше це різні «викиди», рахуємо знову
+  if (netOffRun.some(x => hav(x, net) > 1.25 * VMAX() * (now - x.t) / 1000 + 3 * Math.max(x.acc, net.acc) + 300)) netOffRun = [];
+  netOffRun.push({ t: now, lat: net.lat, lon: net.lon, acc: net.acc, off: l.off });
+  const proven = netOffRun.length >= NETOFF.n && now - netOffRun[0].t >= NETOFF.span;
+  bus.emit('netSide', { off: Math.round(l.off), acc: Math.round(net.acc), n: netOffRun.length, proven });
+  if (!proven) return true;
+  // позначку — у мережеве місце (вільний розрахунок від нього), на старий рейс не повертаємо, поки точки осторонь
+  rejoinHold = Math.max(rejoinHold, now + 90000); netOffHold = true;
+  const sig = clamp(Math.max(net.acc, 100), 100, 500), first = pos.onRoute || pos.mode !== 'dr' || now - netOffAt > NETOFF.again;
+  pos.unconf = null; waitMv = null; pos.lat = net.lat; pos.lon = net.lon; pos.acc = Math.round(sig);
+  if (pos.mode === 'dr') { pos.reason = 'net'; pos.accRef = pos.manRef = pos.drDist; pos.accBase = sig; pos.pending = null; }
+  else { pos.mode = 'approx'; enterDR('net'); pos.accBase = sig; }
+  kf.on = false; if (trk) { trk.on = false; pos.cp = null; }
+  matchRoute(pos, 0); pos.onRoute = false;
+  bus.emit('pos', pos);
+  if (first) {
+    netOffAt = now;
+    log('warn', `вишки/Wi-Fi: фура за ${Math.round(l.off)} м від рейсу (${netOffRun.length} точки поспіль, ±${Math.round(net.acc)} м) — позначку ставлю туди`);
+    bus.emit('netOff', { off: Math.round(l.off), acc: Math.round(net.acc), n: netOffRun.length });
+  }
+  return true;
+}
 function netCorrect() {
   if (pos.mode !== 'dr' || !route || !pos.onRoute || pos.rd == null || !kf.on) return;
   // водій щойно сам поставив точку — перші 1,5 км вишкам не перебивати (відлік від його точки, а не від останньої вишки)
   if (pos.reason === 'manual' && pos.drDist - (pos.manRef ?? pos.accRef) < 1500) return;
-  const l = route.locate(net, kf.d); if (!l || l.off > Math.max(6000, 3 * net.acc)) return;
+  // (1.1.53) точна точка далі від рейсу, ніж її точність дозволяє, — не про місце ВЗДОВЖ рейсу (було: до 6 км убік — «на рейсі»)
+  const l = route.locate(net, kf.d); if (!netOnRoute(l)) return;
   // (1.1.53) кожну мережеву точку на рейсі запам'ятовуємо: дві згодні між собою (через ≥ 4 с) — «близнюки», другий ключ для протоколу «Де я?»
   { const now = Date.now();
     netRel = netRel.filter(x => now - x.t <= 120000);
@@ -732,7 +792,7 @@ function judge(f) {
     if ((f.prov === 'network' || (f.prov === 'fused' && (f.acc || 0) >= 150)) && inUkraine(f)) {
       const fresh = !net || net.t !== f.t || net.lat !== f.lat;
       net = { lat: f.lat, lon: f.lon, acc: f.acc || 2000, rt: now, t: f.t }; netSpeed(net);
-      if (fresh) netCorrect();
+      if (fresh && !netOffCheck(now)) netCorrect();
     }
     return approx(f);
   }
@@ -1118,7 +1178,7 @@ function restoreSaved() {
 export function benchRestart(opts = {}) {
   if (opts.noDrState) { try { localStorage.removeItem(DR_KEY); } catch (_) {} } else saveDr(true);
   startT = Date.now(); lastFixT = 0; lockT = 0; kf.on = false; cand = []; badRun = 0; carry = 0; resumeDr = null; drStored = false;
-  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0;
+  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0; netOffRun = []; netOffAt = 0; netOffHold = false;
   Object.assign(pos, { mode: 'none', lat: null, lon: null, acc: null, spd: 0, hdg: 0, raw: null, pending: null, rd: null, onRoute: false, off: 0,
     reason: '', drDist: 0, accRef: 0, accBase: 15, unconf: null });
   arcLog = []; arcLast = 0; handBase = null; handUntil = 0;
@@ -1138,10 +1198,15 @@ export function reachCorridor(now = Date.now()) {
 export function locEvidence() {
   const now = Date.now(), cor = reachCorridor(now);
   let n = null;
-  if (net && route && now - net.rt < 120000) { const l = route.locate(net, pos.rd); if (l && l.off <= Math.max(6000, 3 * net.acc)) n = { d: l.d, acc: net.acc, age: Math.round((now - net.rt) / 1000), twin: !!net.twin }; }
+  let side = null;
+  if (net && route && now - net.rt < 120000) {
+    const l = route.locate(net, pos.rd), age = Math.round((now - net.rt) / 1000);
+    if (netOnRoute(l)) n = { d: l.d, acc: net.acc, age, twin: !!net.twin };
+    else if (l && netOffRun.length && now - netOffRun[netOffRun.length - 1].t < 120000) side = { off: Math.round(l.off), acc: Math.round(net.acc), age, n: netOffRun.length };
+  }
   return { now, mode: pos.mode, rd: pos.rd, acc: pos.acc, onRoute: !!pos.onRoute, route: !!route, total: route ? route.total : 0, reason: pos.reason, drDist: pos.drDist, drSince: pos.lostSince,
     gpsAge: lastFixT ? Math.round((now - lastFixT) / 1000) : null, gpsAcc: pos.mode === 'gps' ? pos.acc : null, pending: pos.pending ? { ...pos.pending } : null,
-    spoofAge: pos.spoofAt ? Math.round((now - pos.spoofAt) / 1000) : null, net: n, cor, unconf: !!pos.unconf, moving, movSec, vmax: VMAX(), v: vCruise, hand: handOn,
+    spoofAge: pos.spoofAt ? Math.round((now - pos.spoofAt) / 1000) : null, net: n, side, cor, unconf: !!pos.unconf, moving, movSec, vmax: VMAX(), v: vCruise, hand: handOn,
     wait: waitMv && trk ? Math.round(0.5 * Math.max(vCruise, 8) * Math.max(0, (trk.movT || 0) - waitMv.mv)) : 0 };
 }
 // «Не знаю, де ви»: позначка далі йде за планом із похибкою «невідомо де», без хмари й замка на поворотах (як після старту з давньою

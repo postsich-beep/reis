@@ -27,14 +27,20 @@ const sum = keys => Math.round(keys.reduce((a, k) => a + (k.ok ? k.w : 0), 0) * 
 /** Що кажуть джерела просто зараз. withCont — рахувати «відлік від точного місця» (лише поки сумніву не було). */
 export function keysNow(ev = locEvidence(), withCont = loc.st === 'ok') {
   // позначка «невідомо де» (unconf) нічого не варта: підтверджувати нічого — усі ключі, крім GPS, нульові (місце дадуть вишки, повороти, людина)
-  const out = [], dr = ev.mode === 'dr' && !ev.unconf, fresh = (x, lim) => !!x && dr && ev.drDist >= x.dr && ev.drDist - x.dr < lim;
+  // позначка осторонь рейсу (вишки показали з'їзд, новий рейс іще не прокладено) — звіряти її з рейсом нема як
+  const out = [], dr = ev.mode === 'dr' && !ev.unconf && ev.onRoute !== false, fresh = (x, lim) => !!x && dr && ev.drDist >= x.dr && ev.drDist - x.dr < lim;
   if (ev.mode === 'gps') out.push({ src: 'gps', w: 1, ok: true, acc: ev.gpsAcc });
   else out.push({ src: 'gps', w: 0, ok: false, bad: !!ev.pending, pend: ev.pending ? ev.pending.d : null, spoof: ev.spoofAge != null && ev.spoofAge < 600, age: ev.gpsAge });
   if (ev.net && ev.net.acc <= 2000 && ev.rd != null && dr) {
     // ключем є лише свіжа точка (до 45 с: за цей час фура проїде до кілометра — у межах допуску); старіша — уже не про «зараз»
     const dd = Math.abs(ev.net.d - ev.rd), near = dd <= Math.max(1500, 3 * ev.net.acc) && ev.net.age <= LOC.netFresh, far = dd > Math.max(5000, 5 * ev.net.acc) + 30 * ev.net.age;
     out.push({ src: 'net', w: near ? Math.min(1, (ev.net.acc <= 500 ? 0.7 : 0.5) + (ev.net.twin ? 0.3 : 0)) : 0, ok: near, bad: far && !ev.unconf, acc: Math.round(ev.net.acc), dd: Math.round(dd), age: ev.net.age, twin: ev.net.twin });
-  } else out.push({ src: 'net', w: 0, ok: false, acc: ev.net ? Math.round(ev.net.acc) : null, age: ev.net ? ev.net.age : null });
+  } else {
+    // (журнал 01.12) точні мережеві точки ОСТОРОНЬ рейсу, дві й більше поспіль, — фура, схоже, з'їхала: це сумнів («перевіряю»);
+    // три — nav.js ставить позначку туди й рейс прокладається звідти
+    const side = ev.side && ev.side.n >= 2 && ev.side.age <= LOC.netFresh ? ev.side : null;
+    out.push({ src: 'net', w: 0, ok: false, bad: !!side, side, acc: ev.net ? Math.round(ev.net.acc) : null, age: ev.net ? ev.net.age : null });
+  }
   const asks = loc.asks.filter(t => ev.now - t < LOC.askWin).length;
   if (fresh(loc.turn, LOC.turnFresh)) out.push({ src: 'turn', w: loc.turn.n >= 2 ? 1 : 0.5, ok: true, n: loc.turn.n, dist: Math.round(ev.drDist - loc.turn.dr) });
   else out.push({ src: 'turn', w: 0, ok: false, bad: asks >= 2, asks });
@@ -86,7 +92,7 @@ export function locTick(now = Date.now()) {
     if (ev.acc > LOC.grow) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return ev.wait > 2500 ? toCheck('wait') : toLost('grow'); } else loc.bigT = 0;
     // GPS показує інше місце й чекає «Прийняти GPS»: сумнів — якщо решта джерел (без «відліку») самі не дають двох ключів
     if (ev.pending && sum(keys.filter(k => k.src !== 'cont')) < 1) { if (!loc.pendT) loc.pendT = now; else if (now - loc.pendT > LOC.pendHold) return toCheck('gps'); } else loc.pendT = 0;
-    const b = bad.find(k => k.src !== 'gps'); if (b) return toCheck(b.src === 'net' ? 'net' : 'turns');
+    const b = bad.find(k => k.src !== 'gps'); if (b) return toCheck(b.src === 'net' ? (b.side ? 'off' : 'net') : 'turns');
     return;
   }
   // два ключі зійшлись, і ніщо, крім GPS «в іншому місці» (це, найпевніше, підміна), їм не суперечить — підтверджено
@@ -99,7 +105,8 @@ export function locTick(now = Date.now()) {
     if (ev.acc > LOC.grow && !(ev.wait > 2500)) { if (!loc.bigT) loc.bigT = now; else if (now - loc.bigT > LOC.growHold) return toLost('grow'); } else loc.bigT = 0;
     if (loc.why === 'wait' && !(ev.wait > 500) && !bad.length && now - loc.since > 10000) return toOk('wait-gone');   // поворот пройдено чи позначку переставили
     // сумнів був лише через GPS чи одну точку вишок, і він минув (GPS більше не показує інше місце; точка вишок не повторилась)
-    if (!bad.length && !ev.pending && (loc.why === 'gps' || loc.why === 'net') && now - loc.since > 10000) return toOk(loc.why + '-gone');
+    // «з'їхали» (off): минуло, коли позначка знову на рейсі (новому, прокладеному звідси, або фура сама повернулась на старий)
+    if (!bad.length && !ev.pending && (loc.why === 'gps' || loc.why === 'net' || loc.why === 'off' && ev.onRoute) && now - loc.since > 10000) return toOk(loc.why + '-gone');
     return;
   }
   // lost: автоматичний пошук іде сам (GPS — nav.js; вишки — netReloc; повороти — feltTurn); людину питаємо не одразу й не часто
@@ -191,6 +198,8 @@ export function locInit(opts = {}) {
     else if (r === 'seek') { loc.replaced = true; if (loc.st === 'lost') toCheck('seek'); }
     if (r === 'manual' || r === 'net' || r === 'seek') { if (loc.turn) loc.turn = null; }  // поворот має збігтися вже ПІСЛЯ нового місця
   });
+  // вишки тричі поспіль показали місце осторонь рейсу — позначка вже там (nav.js): місце є, але не на рейсі — «перевіряю»
+  bus.on('netOff', () => { if (!(loc.st === 'check' && loc.why === 'off')) toCheck('off'); });
   bus.on('cpPass', e => {
     if (!e) return;
     if (e.by === 'gyro' || e.by === 'pair') { if (!(Math.abs(e.jump || 0) > 400)) loc.turn = { t: Date.now(), dr: pos.drDist, n: (loc.turn ? loc.turn.n : 0) + 1 }; }

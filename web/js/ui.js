@@ -4,7 +4,7 @@ import { openObd, tileState as obdTile } from './ui_obd.js';
 import * as P from './platform.js';
 import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp } from './nav.js';
 import { chime, initSfx } from './sfx.js';
-import { g, startTrip, stopTrip, rerouteNow, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
+import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
 import { poi, stopsAhead, stopLabel, restore as restorePoi, snapshot as poiSnapshot } from './poi.js';
 import { feed, strip, vote, markSeen, regionsAhead, setRouteContext, pollTelegram, pollAir, tgAvailable, activeChannels, feedLists, relLabel, zoneRegions, nearM } from './feed.js';
 import { chat, send, voiceOnce, toggleLive, clearChat, errorText, micLine } from './chat.js';
@@ -305,11 +305,20 @@ function locEvents() {
     } else if (d.st === 'check') {
       const k = 'locCheck_' + d.why;
       if (d.why === 'net' || d.why === 'seek' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
+      // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
       toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openWhere(true), { reply: false, head: true });
       if (Date.now() - locVoiceT > 180000) { locVoiceT = Date.now(); say(t('voiceLocLost'), { urgent: true }); }
     }
+  });
+  // вишки й Wi-Fi тричі поспіль показали місце осторонь рейсу: «сам» — прокладаємо звідти й кажемо про це; «питати» — кнопка
+  bus.on('netOff', d => {
+    if (!g.active) return;
+    const auto = S.offMode !== 'ask', dist = fmtDist(d.off);
+    if (auto) toast(t('netOffAuto', dist), 'yellow', 12000, () => openWhere(), { reply: false, head: true });
+    else toast(t('netOffAsk', dist), 'yellow', 30000, () => { rerouteFromNet(true); }, { reply: false, head: true });
+    say(t('voiceNetOff'), { urgent: true });
   });
   bus.on('locAsk', () => {
     if (!g.active || currentPanel() === 'where') return;
