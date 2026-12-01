@@ -2130,7 +2130,8 @@ if (run('15')) try {
   await shot(page, '18c-far-dots');
   // (1.1.20) кнопки «Шари» на головному екрані більше немає: галочки — у «Місцях», екран вільніший
   const lb = await app(page, () => ({ gone: !document.getElementById('bLayers'), rail: [...document.querySelectorAll('#rail > button')].map(b => b.id).join(), quickHasLayers: !!document.querySelector('#quick .ly-row') }));
-  ok('кнопки «Шари» справа немає; справа — швидкі налаштування, тип карти й (1.1.28) звук', lb.gone && /^bQuick,bMap,bSnd(,bSearch)?$/.test(lb.rail) && !lb.quickHasLayers, JSON.stringify(lb));
+  // (1.1.51) у стовпчику ще жучок «Позначка» (#bDevMark) — лише з увімкненим журналом «Допомога в розробці», тут його немає
+  ok('кнопки «Шари» справа немає; справа — швидкі налаштування, тип карти й (1.1.28) звук', lb.gone && /^bQuick,bMap,bSnd(,bSearch)?(,bDevMark)?$/.test(lb.rail) && !lb.quickHasLayers && await app(page, () => document.getElementById('bDevMark').hidden), JSON.stringify(lb));
   await page.click('#tabs button[data-panel="places"]'); await page.waitForSelector('.pl-chips'); await sleep(200);
   ok('галочки — у «Місцях»: 11 плиток', await app(page, () => document.querySelectorAll('#panelBody .pl-chip').length === 11));
   await shot(page, '18d-layers');
