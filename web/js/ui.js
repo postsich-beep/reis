@@ -2025,10 +2025,12 @@ export function initUI() {
     const src = it.src === 'tg' ? '@' + it.ch : t(SRC[it.src] || 'srcSys');
     toast(src + ' · ' + ago(it.time) + (it.locName ? ' · ' + it.locName : '') + '\n' + (it.sum || it.text).replace(/\s+/g, ' ').slice(0, 260), it.level, 12000, () => openPanel('feed'));
   });
+  // (1.1.50) перезапуск програми посеред їзди без GPS (оновлення інтерфейсу): позначка продовжила з того місця, де була
+  bus.on('drResume', d => toast(t('drResumed', fmtDist(d.sig)), 'yellow', 8000, () => openPanel('gps'), { reply: false, head: true }));
   // GPS зник: пояснюємо водієві, що нічого страшного — ведемо тим самим рейсом і де саме звіримо місце
   bus.on('gpsLost', d => {
     P.vibrate(300);
-    if (d.reason === 'manual') return;
+    if (d.reason === 'manual' || d.reason === 'resume') return;     // (1.1.50) після перезапуску програми — окрема коротка плашка нижче
     if (d.reason === 'spoof') { say(t('voiceSpoof'), { urgent: true }); return; }
     const c = nextCp();
     if (c && c.d - pos.rd < 30000) { const m = c.d - pos.rd; say(t('voiceLostCp', distWords(m)), { urgent: true }); toast(t('lostCpToast', fmtDist(m), cpWhat(c)), 'yellow', 12000, () => openPanel('gps'), { reply: false, head: true }); }
