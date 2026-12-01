@@ -8392,6 +8392,53 @@ if (run('68')) try {
   await ctx.close();
 } catch (e) { ok('прохід 68 дійшов до кінця', false, e.stack); }
 
+/* ============ прохід 69 (1.1.54): верхня плашка подій показує повідомлення кілька секунд і згортається до лічильників; «за кермом» — без напису ============ */
+if (run('69')) try {
+  const { page, ctx, errors } = await newPage(true);
+  const st = () => app(page, () => { const e = document.getElementById('strip'), r = e.getBoundingClientRect(); return { level: e.dataset.level, mini: e.classList.contains('mini'), hidden: e.hidden, text: document.getElementById('stripText').textContent, counts: document.getElementById('stripCounts').textContent, w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, panel: !document.getElementById('panel').hidden }; });
+  // стенд сам підкидає тривогу, канали й погоду — тут вони зайві: вимикаємо й чистимо стрічку
+  await app(page, () => { const A = window.__app; A.S.air = false; A.S.tg = false; A.S.weather = false; A.feed.clearFeed(); }); await sleep(400);
+  await app(page, p => window.__reis('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 6, spd: 0, brg: 0, t: Date.now() }), coords[0]); await sleep(600);
+  await app(page, () => window.__app.feed.clearFeed()); await sleep(300);
+  const push = (o) => app(page, ([o, p]) => window.__app.bus.emit('feedPush', { lat: p[0], lon: p[1], ...o }), [o, coords[0]]);
+  await app(page, () => { window.__said69 = []; window.__toast69 = []; window.__app.bus.on('toast', x => window.__toast69.push(x.text)); });
+  // а) «за кермом 4,5 години» — у плашці не показуємо зовсім і спливного напису немає (лишається в «Подіях»)
+  await push({ src: 'drive', level: 'red', key: 't69-drive', text: 'За кермом 4 з половиною години. Час на перерву 45 хвилин.', voice: 'За кермом 4 з половиною години.', lat: undefined, lon: undefined }); await sleep(900);
+  const a = await st(), af = await app(page, () => ({ inFeed: window.__app.feed.feed.items.some(i => i.src === 'drive'), toasts: window.__toast69.slice() }));
+  ok('69: нагадування «за кермом 4,5 години» у верхній плашці не показується (плашка спокійна), спливного напису немає; у «Подіях» воно є', a.level === 'none' && !a.mini && !/кермом/.test(a.text) && a.counts === '' && af.inFeed && !af.toasts.some(x => /кермом/.test(x)), JSON.stringify({ a, af }));
+  // б) подія про обстановку (жовта): плашка розкрита з текстом
+  await push({ src: 'rep', level: 'yellow', key: 't69-a', text: 'Попереду ремонт дороги, одна смуга' }); await sleep(900);
+  const b = await st();
+  ok('69: подія про обстановку — плашка розкрита: жовта, з текстом і лічильником', b.level === 'yellow' && !b.mini && /ремонт дороги/.test(b.text) && /1/.test(b.counts) && b.w > b.vw * 0.6, JSON.stringify(b));
+  await shot(page, '69-strip-open');
+  // в) за ~12 с — згорнулась: маленька плашка з самими лічильниками
+  await sleep(12600);
+  const c = await st();
+  ok('69: за 12 с плашка згортається до маленької — лише лічильник подій, тексту немає, карту не закриває', c.mini && c.level === 'none' && c.text === '' && /1/.test(c.counts) && c.w < c.vw * 0.4 && c.h <= 40 && !c.hidden, JSON.stringify(c));
+  await shot(page, '69-strip-mini');
+  // г) дотик до маленької — розкрилась знову (панель не відкривається); ще дотик — «Події»
+  await page.click('#strip'); await sleep(500);
+  const d = await st();
+  ok('69: дотик до маленької плашки — розкривається знову з текстом (панель «Події» не відкривається)', !d.mini && d.level === 'yellow' && /ремонт дороги/.test(d.text) && !d.panel, JSON.stringify(d));
+  await page.click('#strip'); await sleep(700);
+  const e = await st();
+  ok('69: дотик до розкритої — відкриваються «Події», як і раніше', e.panel, JSON.stringify(e));
+  await app(page, async () => { const m = await import('./js/ui_base.js'); m.closePanel(); }); await sleep(400);
+  // ґ) нова, важливіша подія (червона) — плашка сама розкривається на 20 с, потім знову згортається
+  await sleep(15500);
+  const f0 = await st();
+  await push({ src: 'rep', level: 'red', key: 't69-b', text: 'Перекрито рух: ДТП' }); await sleep(900);
+  const f = await st();
+  ok('69: нова червона подія — згорнута плашка сама розкривається: червона, з текстом', f0.mini && !f.mini && f.level === 'red' && /Перекрито рух/.test(f.text), JSON.stringify({ f0, f }));
+  await sleep(14000);
+  const g = await st();
+  await sleep(7000);
+  const h = await st();
+  ok('69: червона тримається довше (на 14-й секунді ще розкрита), за 20 с — згорнута, лічильники: червона й жовта', !g.mini && h.mini && h.text === '' && /1/.test(h.counts) && h.counts.replace(/\s/g, '').length >= 2, JSON.stringify({ g, h }));
+  ok('прохід 69 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 69 дійшов до кінця', false, e.stack); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

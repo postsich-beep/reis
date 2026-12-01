@@ -191,7 +191,7 @@ function alertUser(item, silent) {
   const text = item.voice || item.sum || item.text;
   const pre = r.ahead != null && r.ahead >= 2000 && item.src !== 'stop' && item.src !== 'drive' ? t('voiceInEv', distWords(r.ahead)) + ' ' : '';
   if (r.tier === 'unknown' && item.level !== 'red') { bus.emit('toast', { level: item.level, text: body, id: item.id }); return; }   // невідомо де — без голосу
-  bus.emit('toast', { level: item.level, text: (lbl ? lbl + ' · ' : '') + body, id: item.id });
+  if (item.src !== 'drive') bus.emit('toast', { level: item.level, text: (lbl ? lbl + ' · ' : '') + body, id: item.id });           // (1.1.54) «за кермом» — лише голосом, без напису
   if (item.level === 'red') { say(t('voiceAttention') + ' ' + pre + short(text, 220)); vibrate(400); if (document.hidden && S.notify !== false) notify(t('appName'), (lbl ? lbl + ' · ' : '') + short(text, 160)); }
   else if (item.level === 'yellow') say(pre + short(text, 200));
   else if (item.voice) say(item.voice);
@@ -579,7 +579,9 @@ export async function pollAir() {
 
 /* ---------- стан для шторки ---------- */
 export function strip() {
-  const { main } = feedLists();
+  // (1.1.54, власник 01.12) нагадування «скільки за кермом» у верхній плашці не показуємо зовсім: воно не про дорогу попереду,
+  // а висіло червоним згори годинами. Лишається голосом (один раз) і в «Подіях».
+  const main = feedLists().main.filter(([i]) => i.src !== 'drive');
   const c = { red: 0, yellow: 0, green: 0 }; for (const [i] of main) c[i.level]++;
   const [top, r] = main[0] || [null, null];
   return { top, label: top ? relLabel(top, r) : '', counts: c, unseen: main.filter(([i]) => !i.seen).length };

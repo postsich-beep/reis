@@ -576,6 +576,10 @@ body.lab-on #toasts{display:none}   /* у Лабораторії плашки н
 .man.info .man-text{font-size:var(--fs-s);margin-top:2px}
 #top.nostrip .man{border-radius:var(--rad-m)}
 .strip.alone.calm{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;font-size:var(--fs-m)}
+/* (1.1.54) згорнута плашка подій: лише лічильники за кольорами; дотик — розкрити */
+.strip.mini{width:auto;max-width:100%;align-self:flex-start;min-height:34px;padding:5px 12px;gap:0}
+.strip.mini .strip-dot,.strip.mini .strip-text{display:none}
+.strip.mini .strip-counts{font-size:var(--fs-m);gap:9px}
 .ev.dim{opacity:.7}
 .ev .meta .ev-d{font-weight:700;color:var(--ink)}
 .evm.far{opacity:.7}
