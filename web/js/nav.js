@@ -409,6 +409,7 @@ export function findTurns(idx) {
 // Гіроскоп відчув поворот: знаходимо такий самий поворот маршруту поблизу й ставимо позначку точно на нього.
 function onTurn(ang, ago) {
   if (drTracker()) return;                                            // хмара звіряє повороти сама, безперервно
+  if (pos.unconf) return;                                             // (1.1.52) місце не підтверджене — один схожий поворот нічого не доводить
   if (pos.mode !== 'dr' || !route || !pos.onRoute || pos.rd == null || !turns.length) return;
   const v = curSpeed(), at = pos.rd - v * ago;                        // де ми були посеред повороту
   const w = clamp(300 + 0.25 * (pos.drDist - pos.accRef) + pos.accBase, 400, 3000);
