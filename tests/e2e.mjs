@@ -5765,7 +5765,8 @@ if (run('47')) try {
   const dots = () => app(page, () => { const s = window.__app.map.map.getSource('cps'), d = s.serialize ? s.serialize().data : s._data; return (d && d.features || []).map(f => f.properties); });
   const st = () => app(page, () => { const P = window.__app.nav.pos, b = document.getElementById('bTurn'), g = getComputedStyle(b);
     return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: Math.round(P.cp.d), state: P.cp.state, cls: P.cp.cls, ask: P.cp.ask } : null, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '),
-      btn: b.textContent.trim(), cl: b.className, bg: g.backgroundColor, bd: g.borderTopColor, anim: g.animationName, hidden: b.hidden }; });
+      // (1.1.57) кнопка — обрис-плитка вістрям угору (SVG .sh): колір стану — заливка обрису, а не тло кнопки (воно тепер прозоре)
+      btn: b.textContent.trim(), cl: b.className, bg: (sh => sh ? getComputedStyle(sh).fill : g.backgroundColor)(b.querySelector('.sh path')), bd: g.borderTopColor, anim: g.animationName, hidden: b.hidden }; });
   const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
   // б) кольори: різкий — бордовий (точка на карті й кнопка), затяжний — жовтий
   const paint = await app(page, () => { const m = window.__app.map.map; return JSON.stringify([m.getPaintProperty('cps-dot', 'circle-color'), m.getPaintProperty('cps-dot', 'circle-stroke-color')]); });
