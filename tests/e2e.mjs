@@ -8674,6 +8674,22 @@ if (run('72')) try {
     });
     ok(`[${T}] 72: «Назад до повороту» видно, у межах екрана, ні на що не налазить`, !!L.me && L.me.l >= 0 && L.me.r <= L.vw && L.me.t >= 0 && L.me.b <= L.vh && L.hit.length === 0, JSON.stringify(L));
     await shot(pg.page, '72-layout-' + sc.n);
+    // карту зсунули: з'явилось «Моє місце» — на малих телефонах пігулку ховаємо (місця немає), на решті кнопка лишається на місці
+    const [cx, cy] = await app(pg.page, () => { const b = document.getElementById('bottom').getBoundingClientRect(), tp = document.getElementById('top').getBoundingClientRect(), land = innerWidth > innerHeight;
+      return land ? [Math.round(innerWidth * 0.3), Math.round(innerHeight * 0.55)] : [Math.round(innerWidth * 0.5), Math.round((tp.bottom + b.top) / 2)]; });
+    await app(pg.page, () => { document.getElementById('toasts').innerHTML = ''; });          // сповіщення лежать на карті — тягнемо саму карту
+    await fingerDrag(pg.page, cx, cy, -50, -60);
+    if (await app(pg.page, () => window.__app.map.view.follow)) { await sleep(400); await fingerDrag(pg.page, cx, cy, 60, 50); }
+    // на повільному стенді жест іноді губиться — ще раз, в іншому місці вільної карти (верхня третина між плашками)
+    for (let k = 0; k < 2 && await app(pg.page, () => window.__app.map.view.follow); k++) {
+      const [x2, y2] = await app(pg.page, () => { const tp = document.getElementById('top').getBoundingClientRect(); return [Math.round(innerWidth * 0.45), Math.round(tp.bottom + 40)]; });
+      await sleep(400); await fingerDrag(pg.page, x2, y2, 40, 50);
+    }
+    await sleep(500);
+    const pan = await app(pg.page, async () => { const M = window.__app.map;
+      const b = document.getElementById('bPrevCp'), c = document.getElementById('bCenter'), r = b.getBoundingClientRect(), R = e => e.getBoundingClientRect(), hit = ['rail', 'bFwd100', 'bBack100', 'bCenter', 'bTurn', 'speed'].filter(id => { const o = R(document.getElementById(id)); return r.width && o.width && r.left < o.right - 1 && r.right > o.left + 1 && r.top < o.bottom - 1 && r.bottom > o.top + 1; });
+      const out = { center: !c.hidden, shown: r.width > 0, hit, follow: M.view.follow, at: (() => { const tp = document.getElementById('top').getBoundingClientRect(); const e = document.elementFromPoint(Math.round(innerWidth * 0.45), Math.round(tp.bottom + 40)); return e ? (e.id || String(e.className)).slice(0, 40) : '-'; })() }; M.setFollow(true); return out; });
+    ok(`[${T}] 72: карту зсунули («Моє місце» на екрані) — «Назад до повороту» ні на що не налазить${['small', 'tiny'].includes(sc.n) ? ' (на малому телефоні — схована)' : ''}`, pan.center && pan.hit.length === 0 && (['small', 'tiny'].includes(sc.n) ? !pan.shown : true), JSON.stringify(pan));
     await pg.ctx.close();
   }
 } catch (e) { ok('прохід 72 дійшов до кінця', false, e.stack); }

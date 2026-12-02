@@ -1626,6 +1626,9 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
 @media (orientation:portrait) and (max-height:600px) and (max-width:399px), (orientation:portrait) and (max-width:350px){
   .nudge .prev-btn{position:static;width:88px;height:56px;flex-direction:row;border-radius:999px;gap:4px;border-width:2px;font:800 18px/1 var(--f-num)}
   .nudge .prev-btn svg{width:20px;height:20px}
+  /* карту зсунули — над повзунком з'являється «Моє місце», ±100 піднімаються, і пігулці над ними місця немає (там кнопки справа вгорі):
+     поки карта не стежить за машиною, «Назад до повороту» ховаємо — спершу «Моє місце» */
+  #zoom:has(> #bCenter:not([hidden])) .nudge .prev-btn{display:none}
 }
 @media (orientation:portrait) and (max-height:600px) and (max-width:399px){ .nudge .prev-btn{height:var(--h-tap)} }
 /* вузький телефон (до 340 px): без GPS кнопки ±100 доходять до місця камери праворуч від круга — камера стає над кругом */
