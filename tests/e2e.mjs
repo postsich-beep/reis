@@ -8606,6 +8606,78 @@ if (run('71')) try {
   await ctx.close();
 } catch (e) { ok('прохід 71 дійшов до кінця', false, e.stack); }
 
+/* ============ прохід 72 (1.1.56): без GPS — «Назад до повороту»: позначка одразу за попереднім контрольним поворотом, ще дотик — ще на поворот назад ============ */
+if (run('72')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  const n = coords.length, idx0 = turnIdx[3] + 8;                                     // старт — за 400 м після третього повороту рейсу
+  const trip = { id: 't-back', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 5600 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 5600, aD: null, viaD: null } };
+  await emitN('loc', { prov: 'gps', lat: coords[idx0][0], lon: coords[idx0][1], acc: 5, spd: 0, t: Date.now() });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  for (let k = 0; k < 7; k++) { await emitN('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }           // GPS зник; телефон їде рівно
+  await page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 8000 });
+  for (let k = 0; k < 3; k++) { await emitN('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }
+  const C = await app(page, () => window.__app.nav.routeCps().map(c => ({ d: Math.round(c.d), d0: Math.round(c.d0), d1: Math.round(c.d1), ang: c.ang, cls: c.cls })));
+  const st = () => app(page, () => { const P = window.__app.nav.pos, b = document.getElementById('bPrevCp'), r = b.getBoundingClientRect(), tb = document.getElementById('bTurn').getBoundingClientRect();
+    return { rd: Math.round(P.rd), mode: P.mode, vis: !b.hidden && r.width > 0, txt: b.textContent, aria: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), r: Math.round(r.right), tl: Math.round(tb.left), tb: Math.round(tb.bottom), nextCp: P.cp && Math.round(P.cp.d) }; });
+  const behind = rd => C.filter(c => c.d1 + 8 < rd - 40);
+  const s0 = await st(), p0 = behind(s0.rd);
+  ok('72: без GPS ліворуч від «Поворот» — кнопка «Назад до повороту» того самого розміру, на тій самій висоті; на ній — на скільки назад (до попереднього повороту)',
+    s0.mode === 'dr' && s0.vis && p0.length >= 2 && s0.w === 68 && s0.h === 86 && Math.abs(s0.b - s0.tb) <= 1 && s0.r <= s0.tl - 8 && s0.r >= s0.tl - 12 && /^\d+ м$|^\d+,\d км$/.test(s0.txt.trim()) && /Назад до повороту/.test(s0.aria),
+    JSON.stringify({ s0, behind: p0.map(c => c.d1) }));
+  await shot(page, '72-prev-btn');
+  // дотик — позначка одразу за попереднім поворотом; це слово водія (ключ «людина» в «Де я?»), можна скасувати
+  await app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  await page.click('#bPrevCp'); await sleep(400);
+  const s1 = await st(), t1 = await app(page, () => document.getElementById('toasts').textContent), h1 = await app(page, async () => { const L = (await import('/js/locate.js')).loc; return !!L.human && Date.now() - L.human.t < 3000; });
+  const P1 = p0[p0.length - 1], P2 = p0[p0.length - 2];
+  ok('72: дотик — позначка одразу за попереднім контрольним поворотом (±15 м), «Позначка — одразу за попереднім поворотом (…), на … назад»; для «Де я?» це слово водія',
+    Math.abs(s1.rd - (P1.d1 + 8)) <= 15 && /Позначка — одразу за попереднім поворотом \((різкий|поворот|дуга|плавний)?.*\), на \d/.test(t1) && h1, JSON.stringify({ s1, P1, t1: t1.slice(0, 160), h1 }));
+  // ще дотик одразу — ще на поворот назад (а не знову на той самий, хоч позначка вже трохи від'їхала)
+  for (let k = 0; k < 3; k++) { await emitN('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }
+  await page.click('#bPrevCp'); await sleep(400);
+  const s2 = await st();
+  ok('72: ще дотик протягом 20 с — ще на один поворот назад', Math.abs(s2.rd - (P2.d1 + 8)) <= 15, JSON.stringify({ s2, P2 }));
+  // «скасувати» — позначка там, де була до першого дотику (плюс те, що фура відтоді проїхала)
+  await page.click('#toasts .toast:has-text("скасувати")'); await sleep(400);
+  const s3 = await st();
+  ok('72: «Скасувати» — позначка знову там, де була до першого дотику (плюс проїхане відтоді)', s3.rd >= s0.rd - 30 && s3.rd <= s0.rd + 200, JSON.stringify({ s0: s0.rd, s3: s3.rd }));
+  // попереду метрів 40 від повороту — «назад» веде на поворот перед ним, а не на той, за яким уже стоїмо
+  await app(page, d => window.__app.nav.nudge(d), P1.d1 + 8 + 20 - s3.rd); await sleep(300);
+  await app(page, () => new Promise(r => setTimeout(r, 0)));
+  const s4 = await st(), lbl4 = s4.txt.trim();
+  ok('72: позначка щойно за поворотом (20 м) — кнопка показує відстань до поворота перед ним', s4.vis && (() => { const m = lbl4.match(/^([\d,]+) (м|км)$/); const v = m ? parseFloat(m[1].replace(',', '.')) * (m[2] === 'км' ? 1000 : 1) : -1; return Math.abs(v - (s4.rd - (P2.d1 + 8))) <= 60; })(), JSON.stringify({ s4, P2 }));
+  // з GPS кнопки немає
+  for (let k = 0; k < 6; k++) { await emitN('loc', { prov: 'gps', lat: coords[idx0 + 4][0], lon: coords[idx0 + 4][1], acc: 5, spd: 8, brg: 0, t: Date.now() }); await sleep(450); }
+  await page.waitForFunction(() => window.__app.nav.pos.mode === 'gps', null, { timeout: 8000 }).catch(() => {});
+  await sleep(500);
+  ok('72: повернувся GPS — кнопки «Назад до повороту» немає', await app(page, () => document.getElementById('bPrevCp').hidden));
+  ok('прохід 72 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // розкладка: на всіх екранах кнопка не налазить ні на що й не виходить за екран
+  const VIEWS = [...SCREENS, { n: 'tab', w: 1000, h: 540, title: 'планшет набік 1000×540' }, { n: 'wide', w: 1050, h: 600, title: 'планшет набік 1050×600' }, { n: 'half', w: 494, h: 540, title: 'вікно на пів екрана 494×540' }];
+  for (const sc of VIEWS.filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) {
+    const T = sc.title, pg = await newPage(true, { viewport: { width: sc.w, height: sc.h }, ...(sc.dpr ? { deviceScaleFactor: sc.dpr } : {}) });
+    const em = (type, d) => app(pg.page, ([type, d]) => window.__reis(type, d), [type, d]);
+    await em('loc', { prov: 'gps', lat: coords[idx0][0], lon: coords[idx0][1], acc: 5, spd: 0, t: Date.now() });
+    await app(pg.page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+    for (let k = 0; k < 7; k++) { await em('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }
+    await pg.page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 8000 });
+    for (let k = 0; k < 2; k++) { await em('sens', { var: 0.05, yaw: 0 }); await sleep(800); }
+    const L = await app(pg.page, () => {
+      const R = e => { if (!e || e.hidden) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null; };
+      const me = R(document.getElementById('bPrevCp')), others = {};
+      for (const id of ['bTurn', 'bFwd100', 'bBack100', 'bCenter', 'speed', 'spdLim', 'spdGps', 'bWhere', 'cam', 'tilt', 'tabs', 'bottom', 'attr', 'rail', 'top']) { const r = R(document.getElementById(id)); if (r) others[id] = r; }
+      const hit = Object.entries(others).filter(([id]) => id !== 'bottom').filter(([id, o]) => me && me.l < o.r - 1 && me.r > o.l + 1 && me.t < o.b - 1 && me.b > o.t + 1).map(([id]) => id);
+      return { me, hit, vw: innerWidth, vh: innerHeight };
+    });
+    ok(`[${T}] 72: «Назад до повороту» видно, у межах екрана, ні на що не налазить`, !!L.me && L.me.l >= 0 && L.me.r <= L.vw && L.me.t >= 0 && L.me.b <= L.vh && L.hit.length === 0, JSON.stringify(L));
+    await shot(pg.page, '72-layout-' + sc.n);
+    await pg.ctx.close();
+  }
+} catch (e) { ok('прохід 72 дійшов до кінця', false, e.stack); }
+
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);

@@ -223,7 +223,8 @@ export function locInit(opts = {}) {
   });
   bus.on('cpAsk', () => { loc.asks.push(Date.now()); while (loc.asks.length > 6) loc.asks.shift(); });
   // водій сам показав поворот на карті чи натиснув «Поворот» — це його слово (ключ «людина»); ±100 місця не підтверджує
-  bus.on('drAct', a => { if (a && (a.k === 'cp' || a.k === 'turn') && pos.mode === 'dr' && !pos.unconf) loc.human = { t: Date.now(), dr: pos.drDist }; });
+  // (1.1.56) «Назад до повороту» — теж слово водія про місце (як дотик до повороту на карті): ключ «людина»
+  bus.on('drAct', a => { if (a && (a.k === 'cp' || a.k === 'turn' || a.k === 'back') && pos.mode === 'dr' && !pos.unconf) loc.human = { t: Date.now(), dr: pos.drDist }; });
   bus.on('feltTurn', f => { if (!f) return; const now = Date.now(); loc.felt.push({ t: now, dy: f.dy, mv: f.mv }); while (loc.felt.length > 6) loc.felt.shift(); if (loc.st === 'lost') trySeek(); });
   if (!opts.noTimer && typeof setInterval === 'function') timer = setInterval(() => { try { locTick(); } catch (e) { log('err', 'locate ' + e); } }, 1000);
 }
