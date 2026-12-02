@@ -120,6 +120,18 @@ function saveMotion(now) {
   if (now - motionT < 5000 || pos.sim) return; motionT = now;
   try { localStorage.setItem('reis.motion', JSON.stringify({ v: Math.round(vCruise * 10) / 10, t: now })); } catch (_) {}
 }
+// (1.1.58, прохання власника) Останнє місце зі справжнім GPS — «де зник GPS» на екрані «Знайдіть себе на карті»: видно, де й коли
+// пропав сигнал. Окремо від reis.lastGood: туди пишеться й місце, яке поставила людина.
+let lastGpsMem = null, lastGpsSaveT = 0;
+function gpsMark(f, now) {
+  if (f) lastGpsMem = { lat: +(+f.lat).toFixed(6), lon: +(+f.lon).toFixed(6), acc: f.acc == null ? null : Math.round(f.acc), t: now };
+  if (!lastGpsMem || (f && now - lastGpsSaveT < 10000)) return; lastGpsSaveT = now;
+  try { localStorage.setItem('reis.lastGps', JSON.stringify(lastGpsMem)); } catch (_) {}
+}
+export function lastGps() {
+  if (lastGpsMem) return lastGpsMem;
+  try { const g = JSON.parse(localStorage.getItem('reis.lastGps') || 'null'); return g && g.lat != null && g.t > 0 ? g : null; } catch (_) { return null; }
+}
 // Останнє справжнє місце: з нього стартуємо після перезапуску, якщо GPS підмінено.
 let goodT = 0;
 function saveGood() {
@@ -678,6 +690,7 @@ function accept(f) {
   vCruiseT = now; saveMotion(now);
   if (inUkraine(f)) hadUA = true;
   pos.raw = f; lastFixT = now; pos.mode = 'gps'; pos.unconf = null;
+  if (!pos.sim) gpsMark(f, now);
   pos.lat = f.lat; pos.lon = f.lon; pos.acc = f.acc == null ? null : Math.round(f.acc); pos.spd = spd; pos.hdg = hdg;
   const loc = matchRoute(f, spd);
   if (loc && loc.off < 35) {              // притискаємо позначку до дороги
@@ -753,6 +766,7 @@ function approx(f) {
 function enterDR(reason) {
   if (pos.lat == null || pos.mode === 'dr') return;
   pos.mode = 'dr'; pos.reason = reason; pos.lostSince = Date.now(); kf.on = false;
+  gpsMark(null, Date.now());                                // GPS зник — останню справжню точку записуємо одразу
   pos.drDist = 0; pos.accRef = 0; pos.manRef = 0; pos.accBase = clamp(pos.acc || 15, 15, 60);
   pos.pending = null; cand = []; badRun = 0;
   // Машина їхала й ті секунди, поки ми помічали втрату: надолужимо їх на першому ж кроці.

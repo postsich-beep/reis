@@ -1,6 +1,6 @@
 // Ядро: шина подій, журнал, налаштування, сховище, геометрія, форматування.
 import { UA_RINGS } from './ua_border.js';
-export const VERSION = { web: 86, name: '1.1.57' };
+export const VERSION = { web: 87, name: '1.1.58' };
 
 /* ---------- шина подій ---------- */
 const handlers = {};

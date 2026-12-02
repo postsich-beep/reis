@@ -266,6 +266,7 @@ export function initMap() {
   setInterval(drawEvents, 60000);
   bus.on('settings', k => { if (k === 'theme') applyTheme(); if (k === 'view3d') follow(true); });
   bus.on('settings', k => { if (k === 'mapType' || k === 'satUrl') applySat(true); });
+  bus.on('mapType', () => { if (shopsOn) shopsApply(); });                // підписи магазинів — світлі на супутнику
   window.addEventListener('online', () => applySat(false)); window.addEventListener('offline', () => applySat(false));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { cam.anc = null; follow(true); } });
   window.addEventListener('resize', () => { cam.anc = null; if (view.follow) follow(true); });
@@ -550,6 +551,7 @@ function addLayers() {
   offlineWatch();
   tuneLabels();
   satLayer();
+  shopsApply();
   if (clean || view.pip) auxApply();                                     // стиль перезавантажився — «чиста карта» / маленьке вікно знову без значків
 }
 const firstSymbolId = () => { try { const l = (map.getStyle().layers || []).find(x => x.type === 'symbol'); return l ? l.id : undefined; } catch (_) { return undefined; } };
@@ -724,6 +726,48 @@ const cam = { cur: null, from: null, to: null, t0: 0, dur: 0, lastPosT: 0, brg: 
   dd: null, rdT: 0, rdAt: 0, v: 0, idx: null, onR: false };
 export const camState = cam;
 /** (1.1.57) Підсвітити ділянку рейсу (широка напівпрозора смуга під лінією): coords — [[lon, lat], …] або null — сховати. */
+// (1.1.58, власник) «Знайдіть себе на карті» → «Магазини й кафе»: магазини, супермаркети й кафе з самої базової карти — у нашій базі
+// зупинок магазинів немає, а з вивіски їх легко впізнати. Онлайн-карта OpenFreeMap — шар «poi», поле subclass (значення тегу OSM);
+// офлайн-карта Protomaps — шар «pois», поле kind. У плитках карти вони є від масштабу ~14, тож і показуємо зблизька.
+const FM_SHOP = ['supermarket', 'convenience', 'grocery', 'general', 'department_store', 'mall', 'greengrocer', 'bakery', 'butcher', 'alcohol', 'beverages', 'deli', 'variety_store'];
+const FM_EAT = ['cafe', 'restaurant', 'fast_food', 'food_court'];
+let shopsOn = false;
+function shopSrc() {
+  let st; try { st = map.getStyle(); } catch (_) { return null; }
+  if (st && st.sources && st.sources.protomaps) return { src: 'protomaps', sl: 'pois', key: 'kind' };
+  for (const l of (st && st.layers) || []) if (l['source-layer'] === 'poi' && l.source) return { src: l.source, sl: 'poi', key: 'subclass' };
+  return null;
+}
+function shopsApply() {
+  if (!map) return;
+  try { for (const id of ['fm-shop-lbl', 'fm-shop']) if (map.getLayer(id)) map.removeLayer(id); } catch (_) {}
+  if (!shopsOn) return;
+  const s = shopSrc(); if (!s) return;
+  let font = null;
+  try { for (const l of map.getStyle().layers || []) { const f = l.layout && l.layout['text-font']; if (Array.isArray(f) && f.every(x => typeof x === 'string')) { font = f; break; } } } catch (_) {}
+  const k = ['get', s.key], shop = ['in', k, ['literal', FM_SHOP]], flt = ['any', shop, ['in', k, ['literal', FM_EAT]]];
+  const night = view.night || satOn(), before = map.getLayer('stops-major') ? 'stops-major' : undefined;
+  try {
+    map.addLayer({ id: 'fm-shop', type: 'circle', source: s.src, 'source-layer': s.sl, minzoom: 13, filter: flt, paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 4.5, 16, 8.5], 'circle-color': ['case', shop, '#7c3aed', '#c2410c'],
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 2.5] } }, before);
+    if (font) map.addLayer({ id: 'fm-shop-lbl', type: 'symbol', source: s.src, 'source-layer': s.sl, minzoom: 14.5, filter: flt,
+      layout: { 'text-field': ['coalesce', ['get', 'name:uk'], ['get', 'name'], ''], 'text-font': font, 'text-size': 12.5, 'text-anchor': 'top',
+        'text-offset': [0, 0.8], 'text-max-width': 8, 'text-optional': true },
+      paint: { 'text-color': night ? '#eef1f4' : '#3b1d78', 'text-halo-color': night ? '#0f1317' : '#ffffff', 'text-halo-width': 1.8 } }, before);
+  } catch (e) { log('warn', 'магазини на карті: ' + e.message); }
+}
+export function showShops(on) { if (shopsOn === !!on) return; shopsOn = !!on; shopsApply(); }
+export const _shops = () => ({ on: shopsOn, src: map ? shopSrc() : null, layer: !!(map && map.getLayer('fm-shop')) });
+// (1.1.58) «Де зник GPS»: кружечок і час на місці, де востаннє був справжній GPS (лише в «Знайдіть себе на карті»)
+let fmGpsM = null;
+export function showFmGps(p, label) {
+  if (fmGpsM) { try { fmGpsM.remove(); } catch (_) {} fmGpsM = null; }
+  if (!map || !p) return;
+  const el = document.createElement('div'); el.className = 'fm-gps-mk';
+  const b = document.createElement('b'); b.textContent = label || 'GPS'; el.append(document.createElement('i'), b);
+  fmGpsM = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lon, p.lat]).addTo(map);
+}
 export function showZone(coords) {
   const src = map && map.getSource && map.getSource('fm-zone'); if (!src) return;
   src.setData(coords && coords.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } : EMPTY);

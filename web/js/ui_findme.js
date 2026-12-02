@@ -1,88 +1,116 @@
 // «Знайдіть себе на карті» (1.1.57, прохання власника 02.12) — що відкриває кнопка «Де я?» без GPS.
 // Не інформаційний екран, а чиста карта на весь екран: зверху — заголовок, «Деталі» (екран «Перевірка місця», як і був) і пошук
-// адреси; праворуч — перемикачі того, що видно з дороги (АЗС, кафе й мотелі, стоянки; спершу вимкнено); посередині — хрестик;
-// унизу — «Назад» і «Я тут». Водій посуває карту (або торкається місця — воно стає під хрестик) і тисне «Я тут».
+// адреси; праворуч — перемикачі того, що видно з дороги (АЗС, магазини й кафе, стоянки; спершу вимкнено) і «Супутник»; посередині —
+// приціл; ліворуч унизу — «Де зник GPS»; унизу — «Назад» і «Я тут». Водій посуває карту (або торкається місця — воно стає під
+// приціл) і тисне «Я тут». (1.1.58, власник) «Я тут» режим не закриває: позначка стає туди, рейс перебудовується, на екрані
+// написано, що зроблено; уточнити — посунути ще раз, вийти — «Назад».
 // Позначка — туди: біля лінії рейсу — на рейс, осторонь — точно сюди (рейс перебудується звідти, як із «Я тут» у меню точки).
 // Для протоколу «Де я?» це слово водія — один ключ із двох. Далі, ніж фура могла доїхати, — «Я тут» жовтіє й просить ще дотик.
 // На карті підсвічено ділянку рейсу, куди фура могла доїхати від останньої точної точки (nav.reachCorridor) — це межа, а не здогадка.
 // Версій «Штурмана» й точок вишок тут навмисно не показуємо: інакше слово людини перестане бути незалежним.
-// Шари, які тут вмикають, — тимчасові: при виході повертається, як було (і після перезапуску посеред режиму — теж).
-import { bus, S, hav, fmtDist } from './core.js';
-import { pos, placeAtD, setManual, reachCorridor, locEvidence } from './nav.js';
+// Шари й супутник, які тут вмикають, — тимчасові: при виході повертається, як було (і після перезапуску посеред режиму — теж).
+import { bus, S, hav, fmtDur, fmtClock } from './core.js';
+import { pos, placeAtD, setManual, reachCorridor, locEvidence, lastGps } from './nav.js';
 import { g } from './guide.js';
 import * as mapM from './map.js';
-import { $, ICON, toast, closePanel, currentPanel, esc } from './ui_base.js';
+import { $, ICON, toast, closePanel, currentPanel, esc, MT_PIC } from './ui_base.js';
 import { openSearch } from './ui_search.js';
-import { setFindAnchor } from './searchctx.js';
+import { setFindAnchor, homeArea } from './searchctx.js';
 import { openWhere } from './ui_where.js';
 import { loc } from './locate.js';
 import * as P from './platform.js';
 import { t } from './i18n.js';
 
 // шари-перемикачі (як у «Місцях»): що з дороги впізнається за вивіскою. Камер, душу, подій тут немає — з дороги їх не впізнати.
+// (1.1.58, власник) «Магазини й кафе» — одна кнопка: кафе й мотелі з нашої бази + магазини, супермаркети й кафе з самої карти (map.showShops)
 export const FM_LAYERS = [['fuel', ['fuel'], 'fmFuel', '#0e6f8a'], ['food', ['food', 'motel'], 'fmFood', '#c2410c'], ['park', ['park'], 'fmPark', '#1d4ed8']];
 // zoom — з яким масштабом відкриваємо; here — куди наблизити знайдене пошуком; snapPx/snapMin — «біля лінії рейсу» (пікселів / метрів);
 // zoneFit — коридор до стількох метрів показуємо цілком; undoMs — скільки можна скасувати «Я тут»
 export const FM = { zoom: 13.5, here: 15.5, snapPx: 70, snapMin: 150, zoneFit: 15000, undoMs: 10000, corPad: 3000 };
 const SAVE_KEY = 'reis.fmSave';
-const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null };
-const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) } });
-function restore(v) { if (!v) return; S.mapStopTypes = v.mapStopTypes; S.mapStops = v.mapStops; }
+const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null, done: null, doneT: 0 };
+const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) }, mapType: S.mapType });
+function restore(v) { if (!v) return; S.mapStopTypes = v.mapStopTypes; S.mapStops = v.mapStops; if (v.mapType && S.mapType !== v.mapType) S.mapType = v.mapType; mapM.showShops(false); }
 function applyLayers() {
   const m = { ...(S.mapStopTypes || {}) };
   for (const k of ['fuel', 'food', 'park', 'motel', 'shower', 'cam']) m[k] = false;
   for (const [k, keys] of FM_LAYERS) if (fm.on[k]) for (const kk of keys) m[kk] = true;
   S.mapStopTypes = m; if (S.mapStops === false) S.mapStops = true;
+  mapM.showShops(!!fm.on.food);
 }
 export const isOpen = () => fm.open;
 
 const PIC = {
   fuel: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 20V5.6A1.6 1.6 0 0 1 7.1 4h4.8a1.6 1.6 0 0 1 1.6 1.6V20"/><path d="M4 20h11"/><path d="M7.6 7.4h3.8v3.2H7.6z" fill="#fff" stroke="none"/><path d="M13.5 11.2h1.3a1.5 1.5 0 0 1 1.5 1.5v3.8a1.5 1.5 0 0 0 3 0V8.6L17 6.2"/></svg>',
-  food: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v5.8a2.5 2.5 0 0 0 5 0V3"/><path d="M8.5 3v18"/><path d="M17.2 21v-8.6h-2c-.9 0-1.4-.6-1.3-1.5.3-3.2 1.3-5.7 3.3-7.9z"/></svg>',
+  food: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2.2l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h8.4a1.6 1.6 0 0 0 1.6-1.2L20.5 8H6.2"/><circle cx="9.5" cy="19.6" r="1.4" fill="#fff" stroke="none"/><circle cx="17" cy="19.6" r="1.4" fill="#fff" stroke="none"/></svg>',
+  gps: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.6a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><path d="M12 7.6v3l1.9 1.3"/></svg>',
   park: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.2 20.2V4h4.9a4.6 4.6 0 0 1 0 9.2H8.2"/></svg>'
 };
+const satNow = () => mapM.satOn();
+function satHtml() {
+  const on = satNow(), off = !P.online();
+  return `<button class="fm-ly fm-sat${on ? ' on' : ''}${off ? ' nonet' : ''}" data-fm="sat" role="switch" aria-checked="${on}" aria-label="${esc(t('fmSatAria'))}"><i>${MT_PIC.sat}</i><span>${t('fmSat')}</span></button>`;
+}
+const clock = ts => fmtClock(new Date(ts));
+const ago = ts => fmtDur(Math.max(60, (Date.now() - ts) / 1000));
 function html() {
-  const lay = FM_LAYERS.map(([k, , lbl, col]) => `<button class="fm-ly${fm.on[k] ? ' on' : ''}" data-fm="ly:${k}" role="switch" aria-checked="${!!fm.on[k]}" aria-label="${esc(t('fmLyAria', t(lbl)))}"><i style="background:${col}">${PIC[k]}</i><span>${t(lbl)}</span></button>`).join('');
+  const lay = FM_LAYERS.map(([k, , lbl, col]) => `<button class="fm-ly${fm.on[k] ? ' on' : ''}" data-fm="ly:${k}" role="switch" aria-checked="${!!fm.on[k]}" aria-label="${esc(t('fmLyAria', t(lbl)))}"><i style="background:${col}">${PIC[k]}</i><span>${t(lbl)}</span></button>`).join('') + satHtml();
+  const lg = lastGps();
   return `<div class="fm-top"><div class="fm-head"><b>${t('fmTitle')}</b><button class="fm-det" data-fm="info">${t('fmInfo')}</button></div>
     <div class="fm-sr"><button class="fm-sr-in" data-fm="search">${ICON.search}<span>${t('fmSearch')}</span></button>${P.canListen() ? `<button class="fm-mic" data-fm="mic" aria-label="${esc(t('srMicAria'))}">${ICON.mic}</button>` : ''}</div>
-    <div class="fm-note" hidden>${t('fmMoving')}</div></div>
+    <div class="fm-note" hidden>${t('fmMoving')}</div><div class="fm-done" hidden><span></span><button class="fm-undo" data-fm="undo">${t('fmUndo')}</button></div></div>
     <div class="fm-lays" role="group" aria-label="${esc(t('fmLays'))}">${lay}</div>
-    <div class="aim-cross fm-cross" aria-hidden="true"></div><div class="fm-tip">${t('fmTip')}</div>
+    <div class="fm-ret" aria-hidden="true"><i class="d"></i><i class="n"></i><i class="s"></i><i class="w"></i><i class="e"></i></div><div class="fm-tip">${t('fmTip')}</div>
+    ${lg ? `<button class="fm-ly fm-gps" data-fm="lastgps" aria-label="${esc(t('fmGpsLastAria'))}"><i style="background:#475569">${PIC.gps}</i><span>${t('fmGpsLast')}</span></button>` : ''}
     <div class="fm-side"><button class="rb fm-me" data-fm="me" aria-label="${esc(t('fmMe'))}">${ICON.center}</button></div>
     <div class="fm-bot"><button class="btn fm-back" data-fm="back">${ICON.arrowL}<span>${t('fmBack')}</span></button>
       <button class="btn pri fm-here" data-fm="here" disabled><b>${t('fmHere')}</b><small>${t('fmHereMove')}</small></button></div>`;
 }
-// перемикачі — під верхньою плашкою, коли стоять під нею (на вузькому екрані), інакше — від верху; хрестик його не рухає
+// перемикачі — під верхньою плашкою, коли стоять під нею (на вузькому екрані), інакше — від верху; приціл від них не залежить
 function placeLays() {
   const box = $('findme'), lb = box.querySelector('.fm-lays'); if (!lb) return;
   const br = box.getBoundingClientRect(), tr = box.querySelector('.fm-top').getBoundingClientRect(), lr = lb.getBoundingClientRect();
   const under = lr.left < tr.right && lr.right > tr.left;
   lb.style.top = Math.round((under ? tr.bottom + 10 : tr.top) - br.top) + 'px';
+  // низький екран: стовпчик перемикачів дістає до «Моє місце» — тоді воно ліворуч, над «Де зник GPS»
+  const sd = box.querySelector('.fm-side'); if (!sd) return;
+  sd.classList.remove('left'); sd.style.bottom = '';
+  const sr = sd.getBoundingClientRect(), l2 = lb.getBoundingClientRect();
+  if (l2.bottom > sr.top - 6 && l2.left < sr.right && l2.right > sr.left) {
+    sd.classList.add('left'); const gp = box.querySelector('.fm-gps');
+    if (gp) sd.style.bottom = Math.round(br.bottom - gp.getBoundingClientRect().top + 8) + 'px';
+  }
 }
-const noteSync = () => { const n = $('findme').querySelector('.fm-note'), v = !locEvidence().moving; if (n && n.hidden !== v) { n.hidden = v; if (fm.moved) placeLays(); else placeCross(); } };
-// хрестик — посередині вільної карти: між верхньою плашкою й нижньою панеллю, лівіше перемикачів; підказка — над ним,
-// а де над ним не вміщається (низький екран набік) — під ним чи збоку
+const noteSync = () => { const n = $('findme').querySelector('.fm-note'), v = !locEvidence().moving; if (n && n.hidden !== v) { n.hidden = v; placeLays(); placeTip(); } };
+// (1.1.58, власник: «приціл має бути по центру екрана») приціл — посередині екрана по ширині й посередині вільної карти по висоті
+// (між верхньою плашкою й нижньою панеллю); ставимо при відкритті й повороті екрана — далі він не стрибає (під ним — вибране місце)
 function placeCross() {
-  const box = $('findme'), c = box.querySelector('.fm-cross'); if (!c) return;
+  const box = $('findme'), c = box.querySelector('.fm-ret'); if (!c) return;
   placeLays();
   const mc = $('map').getBoundingClientRect(), top = box.querySelector('.fm-top').getBoundingClientRect(), bot = box.querySelector('.fm-bot').getBoundingClientRect();
-  const lays = box.querySelector('.fm-lays').getBoundingClientRect(), y0 = Math.max(mc.top, top.bottom), y1 = Math.min(mc.bottom, bot.top);
-  const xr = lays.top < y1 && lays.bottom > y0 ? Math.min(mc.right, lays.left) : mc.right;
-  fm.x = Math.round((mc.left + xr) / 2); fm.y = Math.round((y0 + y1) / 2);
+  const y0 = Math.max(mc.top, top.bottom), y1 = Math.min(mc.bottom, bot.top);
+  fm.x = Math.round(mc.left + mc.width / 2); fm.y = Math.round((y0 + y1) / 2);
   c.style.left = fm.x + 'px'; c.style.top = fm.y + 'px';
-  const tip = box.querySelector('.fm-tip'); if (!tip || tip.hidden) return;
-  tip.style.visibility = ''; tip.style.maxWidth = '';
-  const h = tip.offsetHeight, R = 52;
+  placeTip();
+}
+// підказка — над прицілом, а де не вміщається (низький екран набік) — під ним чи збоку; ширина — щоб не налізти на перемикачі
+function placeTip() {
+  const box = $('findme'), tip = box && box.querySelector('.fm-tip'); if (!tip || tip.hidden) return;
+  const mc = $('map').getBoundingClientRect(), top = box.querySelector('.fm-top').getBoundingClientRect(), bot = box.querySelector('.fm-bot').getBoundingClientRect();
+  const lays = box.querySelector('.fm-lays').getBoundingClientRect(), y0 = Math.max(mc.top, top.bottom), y1 = Math.min(mc.bottom, bot.top);
+  const xr = Math.min(mc.right, lays.left) - 8, R = 30;
+  tip.style.visibility = ''; tip.style.maxWidth = Math.max(120, Math.min(innerWidth * 0.72, 2 * Math.min(fm.x - mc.left - 8, xr - fm.x))) + 'px';
+  const h = tip.offsetHeight;
   if (fm.y - R - h >= y0 + 4) { tip.style.transform = 'translate(-50%,-100%)'; tip.style.left = fm.x + 'px'; tip.style.top = (fm.y - R) + 'px'; }
   else if (fm.y + R + h <= y1 - 4) { tip.style.transform = 'translate(-50%,0)'; tip.style.left = fm.x + 'px'; tip.style.top = (fm.y + R) + 'px'; }
   else {
-    const room = Math.round(xr - fm.x - R - 12);
+    const room = Math.round(xr - fm.x - R - 4);
     tip.style.transform = 'translate(0,-50%)'; tip.style.left = (fm.x + R) + 'px'; tip.style.top = fm.y + 'px'; tip.style.maxWidth = room + 'px';
     if (room < 140) tip.style.visibility = 'hidden';
   }
 }
 const crossGeo = () => { const mc = $('map').getBoundingClientRect(); return mapM.screenToGeo(fm.x - mc.left, fm.y - mc.top); };
-// зсунути карту так, щоб точка p стала під хрестик
+// зсунути карту так, щоб точка p стала під приціл
 export function lookAt(p, zoom) {
   const map = mapM.map; if (!map || !p) return;
   const mc = $('map').getBoundingClientRect(), z = zoom || Math.max(map.getZoom(), FM.zoom);
@@ -115,32 +143,37 @@ function status() {
   const b = box.querySelector('.fm-here'), sm = b.querySelector('small'), j = fm.moved ? judge() : null;
   b.disabled = !fm.moved;
   b.classList.toggle('far', !!(j && j.far));
-  sm.textContent = !fm.moved ? t('fmHereMove') : j && j.far ? t(fm.sure ? 'fmHereSure' : 'fmHereFar') : j && j.snapD != null ? t('fmHereRoute') : j && j.off ? t(S.offMode !== 'ask' ? 'fmHereOffRe' : 'fmHereOff') : t('fmHereHere');
+  sm.textContent = !fm.moved ? t(fm.placed ? 'fmHereDone' : 'fmHereMove') : j && j.far ? t(fm.sure ? 'fmHereSure' : 'fmHereFar') : j && j.snapD != null ? t('fmHereRoute') : j && j.off ? t(S.offMode !== 'ask' ? 'fmHereOffRe' : 'fmHereOff') : t('fmHereHere');
   noteSync();
 }
-function moved() { if (!fm.open) return; if (!fm.moved) { fm.moved = true; const tip = $('findme').querySelector('.fm-tip'); if (tip) tip.hidden = true; } fm.sure = false; status(); }
+function moved() { if (!fm.open) return; fm.placed = false; if (!fm.moved) { fm.moved = true; const tip = $('findme').querySelector('.fm-tip'); if (tip) tip.hidden = true; } fm.sure = false; status(); }
 let mapHooked = false;
 function hookMap() {
   const map = mapM.map; if (!map || mapHooked) return; mapHooked = true;
-  map.on('movestart', e => { if (fm.open && e && e.originalEvent) moved(); });
-  map.on('moveend', () => { if (fm.open) status(); });
+  const ret = on => { const c = fm.open && $('findme').querySelector('.fm-ret'); if (c) c.classList.toggle('mv', on); };
+  map.on('movestart', e => { if (fm.open && e && e.originalEvent) { moved(); ret(true); } });
+  map.on('moveend', () => { if (fm.open) { ret(false); status(); } });
 }
-/** Довге натискання карти в цьому режимі — те саме, що дотик: місце стає під хрестик (меню точки тут не відкриваємо). */
+/** Довге натискання карти в цьому режимі — те саме, що дотик: місце стає під приціл (меню точки тут не відкриваємо). */
 export function pickAt(p) { if (!fm.open) return false; lookAt(p); moved(); return true; }
 export function openFindMe() {
   if (fm.open) return;
   if (currentPanel()) closePanel();
   bus.emit('fmOpen');                                                        // ui.js закриває швидкі налаштування, меню точки, приціл
-  fm.open = true; fm.on = {}; fm.moved = false; fm.sure = false;
+  fm.open = true; fm.on = {}; fm.moved = false; fm.sure = false; fm.done = null; fm.placed = false;
   const keep = save(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(keep)); } catch (_) {}
   fm.saved = keep; applyLayers();
   const box = $('findme'); box.innerHTML = html(); box.hidden = false; document.body.classList.add('fm-on');
   box.onclick = onClick;
   hookMap(); status(); placeCross();
   mapM.setFollow(false); mapM.setTapHook(p => { lookAt(p); moved(); });
-  const c = zone();
+  const c = zone(), lg = lastGps();
+  if (lg) mapM.showFmGps(lg, t('fmGpsMk', clock(lg.t)));
+  // (1.1.58) і без рейсу, і зовсім без місця: позначка → де зник GPS → домашній район → карта, як є
   if (c && c.hi - c.lo <= FM.zoneFit) { const a = g.idx.at((c.lo + c.hi) / 2); lookAt(a, FM.zoom); }
   else if (pos.lat != null) lookAt(pos, FM.zoom);
+  else if (lg) lookAt(lg, FM.zoom);
+  else { const h = homeArea(); if (h) lookAt(h, 11); }
   status();
   bus.emit('fmState', { open: true });
 }
@@ -149,23 +182,50 @@ export function closeFindMe(why = 'back') {
   fm.open = false;
   restore(fm.saved); fm.saved = null; try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
   const box = $('findme'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('fm-on');
-  mapM.setTapHook(null); mapM.showZone(null); setFindAnchor(null);
+  mapM.setTapHook(null); mapM.showZone(null); mapM.showFmGps(null); setFindAnchor(null); clearTimeout(fm.doneTm); fm.done = null;
   if (why !== 'info') mapM.setFollow(true);
   bus.emit('fmState', { open: false, why });
 }
-// «Я тут» у хрестику: біля лінії рейсу (без GPS) — на рейс (влучити хрестиком точно в лінію незручно), інакше — точно сюди
+// «Я тут» під прицілом: біля лінії рейсу (без GPS) — на рейс (влучити прицілом точно в лінію незручно), інакше — точно сюди.
+// (1.1.58, власник) Режим лишається відкритим: позначка вже тут, рейс перебудовується, згори написано, що зроблено (і «Скасувати»);
+// уточнити — посунути карту ще раз; вийти — «Назад». Сповіщення внизу в цьому режимі сховані, тож усе — на самому екрані.
 export function hereAtCross() {
   const j = judge(); if (!j) return null;
   if (j.far && !fm.sure) { fm.sure = true; status(); return { ask: true }; }          // далі, ніж могли доїхати, — ще дотик
   const prev = { rd: pos.onRoute ? pos.rd : null, lat: pos.lat, lon: pos.lon, acc: pos.acc };
   bus.emit('fmHere', { snap: j.snapD != null, d: j.snapD == null ? null : Math.round(j.snapD), far: j.far, jump: prev.lat != null ? Math.round(hav(prev, j.p)) : null });
-  closeFindMe('here');
-  const undo = () => { if (prev.rd != null && g.active) placeAtD(prev.rd, Math.max(prev.acc || 0, 150)); else if (prev.lat != null) setManual({ lat: prev.lat, lon: prev.lon }); toast(t('turnUndone'), '', 4000); };
-  if (j.snapD != null) { placeAtD(j.snapD); toast(t('fmPlacedRoute'), 'green', FM.undoMs, undo); return { snapD: j.snapD }; }
-  setManual(j.p);
-  if (g.active && !pos.onRoute && S.offMode !== 'ask') toast(t(P.online() ? 'hereReroute' : 'hereSet'), 'green', 7000);
-  else toast(t('fmPlaced'), 'green', FM.undoMs, undo);
-  return { p: j.p };
+  let res, msg;
+  if (j.snapD != null) { placeAtD(j.snapD); msg = t('fmDoneRoute'); res = { snapD: j.snapD }; }
+  else {
+    setManual(j.p); res = { p: j.p };
+    msg = g.active && !pos.onRoute && S.offMode !== 'ask' ? t(P.online() ? 'fmDoneRe' : 'fmDoneLater') : t('fmDone');
+  }
+  const undo = (prev.rd != null && g.active) || prev.lat != null
+    ? () => { if (prev.rd != null && g.active) placeAtD(prev.rd, Math.max(prev.acc || 0, 150)); else setManual({ lat: prev.lat, lon: prev.lon }); } : null;
+  fm.moved = false; fm.sure = false; fm.placed = true;
+  done(msg, undo);
+  zone(); status();
+  return res;
+}
+// рядок «що зроблено» згори з «Скасувати» (FM.undoMs), потім — лише текст, ще трохи
+function done(msg, undo) {
+  const box = $('findme'), el = box && box.querySelector('.fm-done'); if (!el) return;
+  fm.done = undo; fm.doneT = Date.now(); clearTimeout(fm.doneTm);
+  el.querySelector('span').textContent = msg; el.querySelector('.fm-undo').hidden = !undo; el.hidden = false; placeLays(); placeTip();
+  fm.doneTm = setTimeout(() => { if (!fm.open) return; const u = el.querySelector('.fm-undo'); if (u) u.hidden = true; fm.doneTm = setTimeout(() => { if (fm.open) { el.hidden = true; placeLays(); placeTip(); } }, 8000); }, FM.undoMs);
+}
+function undoDone() {
+  const f = fm.done; if (!f) return;
+  f(); fm.done = null; fm.placed = false; clearTimeout(fm.doneTm);
+  const el = $('findme').querySelector('.fm-done'); el.querySelector('span').textContent = t('fmUndone'); el.querySelector('.fm-undo').hidden = true;
+  fm.doneTm = setTimeout(() => { if (fm.open) { el.hidden = true; placeLays(); placeTip(); } }, 4000);
+  zone(); status();
+}
+// «Супутник»: як кнопка типу карти на головному екрані (без інтернету — пояснюємо, карту не чіпаємо); при виході — як було
+function satTap(b) {
+  if (!satNow() && !P.online()) { const el = $('findme').querySelector('.fm-done'); if (el) { el.querySelector('span').textContent = t('mtSatOffline'); el.querySelector('.fm-undo').hidden = true; el.hidden = false; placeLays(); placeTip(); } return; }
+  S.mapType = satNow() ? 'scheme' : 'sat';
+  setTimeout(() => { if (!fm.open) return; const on = satNow(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }, 60);
 }
 function search(listen) {
   setFindAnchor(crossGeo());
@@ -177,6 +237,9 @@ function onClick(e) {
   if (k === 'back') { closeFindMe('back'); return; }
   if (k === 'here') { P.vibrate(40); hereAtCross(); return; }
   if (k === 'me') { if (pos.lat != null) lookAt(pos, FM.zoom); return; }
+  if (k === 'lastgps') { const lg = lastGps(); if (lg) { lookAt(lg, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); const el = $('findme').querySelector('.fm-done'); if (el && !fm.done) { el.querySelector('span').textContent = t('fmGpsWas', clock(lg.t), ago(lg.t)); el.querySelector('.fm-undo').hidden = true; el.hidden = false; placeLays(); placeTip(); } } return; }
+  if (k === 'undo') { undoDone(); return; }
+  if (k === 'sat') { satTap(b); return; }
   if (k === 'info') { closeFindMe('info'); openWhere(loc.st !== 'ok'); return; }          // як раніше відкривала сама кнопка «Де я?»
   if (k === 'search') { search(false); return; }
   if (k === 'mic') { search(true); return; }
