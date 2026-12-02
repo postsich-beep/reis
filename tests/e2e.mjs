@@ -1720,7 +1720,10 @@ if (run('7')) for (const sc of SCREENS.filter(x => !process.env.SCR || process.e
     { const v = await app(page, () => window.__app.nav.pos.spd); camSmooth(T, 'без GPS', r3.out.slice(4), Math.round(v * 10) / 10); }
     await shot(page, `c-${sc.n}-dr`);
     // зсунули карту пальцем, потім «Моє місце» — стрілка знову на своєму місці
-    const [cx, cy] = await app(page, () => { const a = window.__app.map.anchorPoint(), c = window.__app.map.map.getContainer().getBoundingClientRect(); return [Math.round(c.left + a.x + 30), Math.round(c.top + a.y - 90)]; });
+    // тягнемо за вільну карту: праворуч від стрілки, а де там кнопки без GPS (низький екран набік) — ліворуч
+    const [cx, cy] = await app(page, () => { const a = window.__app.map.anchorPoint(), c = window.__app.map.map.getContainer().getBoundingClientRect(), y = Math.round(c.top + a.y - 90);
+      for (const dx of [30, -30, 90, -90]) { const x = Math.round(c.left + a.x + dx), e = document.elementFromPoint(x, y), e2 = document.elementFromPoint(x - 60, y + 70); if (e && e.classList.contains('maplibregl-canvas') && e2 && e2.classList.contains('maplibregl-canvas')) return [x, y]; }
+      return [Math.round(c.left + a.x + 30), y]; });
     await fingerDrag(page, cx, cy, -60, 70);
     if (await app(page, () => window.__app.map.view.follow)) { await sleep(400); await fingerDrag(page, cx, cy, 60, 60); }
     const off = await app(page, () => !window.__app.map.view.follow);
@@ -2515,7 +2518,7 @@ if (run('22')) try {
   await page.click('#bTurn'); await sleep(400);
   const a2 = await app(page, () => ({ rd: window.__app.nav.pos.rd, toast: document.getElementById('toasts').textContent, sfx: window.__app.sfx.sfxLog.map(x => x.kind), by: (window.__cp[window.__cp.length - 1] || {}).by }));
   ok('кнопка «Поворот» — позначка одразу за наступним поворотом, «дзинь», можна скасувати', a2.rd >= b0.cps[1] && a2.rd <= b0.cps[1] + 60 && a2.by === 'button' && a2.sfx.includes('pass') && /за поворотом/.test(a2.toast) && /скасувати/.test(a2.toast), JSON.stringify({ rd: Math.round(a2.rd), cp2: b0.cps[1], t: a2.toast.slice(0, 120) }));
-  await page.click('#toasts .toast:has-text("Позначку поставлено на рейс")'); await sleep(400);
+  await page.click('#toasts .toast:has-text("скасувати")'); await sleep(400);
   const a3 = await app(page, () => ({ rd: window.__app.nav.pos.rd, sgn: window.__app.nav.pos.cp && window.__app.nav.pos.cp.sgn }));
   ok('«Скасувати» — позначка там, де була, наступний поворот знову праворуч', Math.abs(a3.rd - a1.rd) < 120 && a3.sgn === 1, JSON.stringify(a3));
   // телефон узяли в руки (нахил змінився) — його «поворот» не рахуємо: позначка не стрибає
@@ -5263,7 +5266,7 @@ if (run('42')) for (const sc of SCREENS.filter(x => ['xiaomi', 'tiny', 'S10'].in
       const st1 = await app(page, () => ({ rd: window.__app.nav.pos.rd, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | ') }));
       await shot(page, '70-cp-tap-' + sc.n);
       ok(`[${T}] без GPS дотик до контрольного повороту на карті (${cp.ang}°) — позначка перейшла на нього (${Math.round(st0.rd)} → ${Math.round(st1.rd)} м, поворот на ${Math.round(cp.d0)}): «${st1.toast.slice(0, 60)}…»`, st0.mode === 'dr' && st0.dots > 0 && Math.abs(st1.rd - cp.d0) <= 40 && /Позначка — (перед вибраним|на вибраному)/.test(st1.toast), JSON.stringify({ st0, st1, cp }));
-      await page.click('#toasts .toast:has-text("Позначку поставлено на рейс")'); await sleep(400);
+      await page.click('#toasts .toast:has-text("скасувати")'); await sleep(400);
       const st2 = await app(page, () => window.__app.nav.pos.rd);
       ok(`[${T}] дотик до сповіщення — позначка повернулась, де була (${Math.round(st2)} м)`, Math.abs(st2 - st0.rd) <= 40, JSON.stringify({ st2, was: st0.rd }));
     } else ok(`[${T}] на рейсі є контрольні повороти`, false, JSON.stringify(C));
@@ -8640,7 +8643,7 @@ if (run('72')) try {
   const s2 = await st();
   ok('72: ще дотик протягом 20 с — ще на один поворот назад', Math.abs(s2.rd - (P2.d1 + 8)) <= 15, JSON.stringify({ s2, P2 }));
   // «скасувати» — позначка там, де була до першого дотику (плюс те, що фура відтоді проїхала)
-  await page.click('#toasts .toast:has-text("Позначку поставлено на рейс")'); await sleep(400);
+  await page.click('#toasts .toast:has-text("скасувати")'); await sleep(400);
   const s3 = await st();
   ok('72: «Скасувати» — позначка знову там, де була до першого дотику (плюс проїхане відтоді)', s3.rd >= s0.rd - 30 && s3.rd <= s0.rd + 200, JSON.stringify({ s0: s0.rd, s3: s3.rd }));
   // попереду метрів 40 від повороту — «назад» веде на поворот перед ним, а не на той, за яким уже стоїмо
