@@ -1070,10 +1070,10 @@ body.fm-on :is(#top,#rail,#speed,#zoom,#bottom,#pick,#cam,#spdPop,#tilt,#attr,#j
 #findme{position:absolute;inset:0;z-index:13;pointer-events:none}
 #findme[hidden]{display:none}
 #findme > *{pointer-events:auto}
-#findme .fm-cross,#findme .fm-tip{pointer-events:none}
+#findme .fm-ret,#findme .fm-tip{pointer-events:none}
 /* у пошуку себе карту не закриваємо: лишаються тільки червоні плашки (небезпека), і ті — над нижньою панеллю */
 body.fm-on #toasts .toast:not(.red){display:none}
-body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px}
+body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px;left:84px}
 .fm-top{position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:var(--rad-l);background:var(--panel);color:var(--ink);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
 .fm-head{display:flex;align-items:center;gap:8px;min-width:0}
 .fm-head b{flex:1;min-width:0;font:700 var(--fs-xl)/1.25 var(--f-ui)}
@@ -1086,29 +1086,56 @@ body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px}
 .fm-mic svg{width:26px;height:26px}
 .fm-note{font:500 var(--fs-s)/1.3 var(--f-ui);color:var(--ink-2)}
 .fm-note[hidden]{display:none}
+/* (1.1.58) «Я тут» режим не закриває: що зроблено — рядком тут, із «Скасувати» */
+.fm-done{display:flex;align-items:center;gap:10px;font:600 var(--fs-s)/1.3 var(--f-ui);color:var(--ink)}
+.fm-done[hidden],.fm-undo[hidden]{display:none}
+.fm-done span{flex:1;min-width:0}
+.fm-undo{flex:none;min-height:44px;padding:0 14px;border-radius:var(--rad-m);border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:700 var(--fs-s)/1 var(--f-ui)}
 .fm-lays{position:absolute;right:10px;top:calc(var(--st) + 150px);display:flex;flex-direction:column;gap:10px}
 .fm-ly{width:64px;min-height:64px;padding:6px 2px;border-radius:var(--rad-m);border:2px solid var(--edge);background:var(--panel);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:700 var(--fs-xxs)/1.1 var(--f-ui);box-shadow:var(--shadow)}
 .fm-ly i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;opacity:.45;filter:grayscale(.6)}
 .fm-ly i svg{width:19px;height:19px}
 .fm-ly.on{border-color:var(--ink);background:var(--ink);color:var(--panel)}
 .fm-ly.on i{opacity:1;filter:none;box-shadow:0 0 0 2px var(--panel)}
-.fm-cross{position:fixed}
+/* (1.1.58, власник: хрестик завеликий і зміщений) приціл — посередині екрана, малий (38 px), середина відкрита: саме місце під ним
+   видно; чотири риски й крапка кольору «Я тут» з темним обідком — читаються і на схемі, і на супутнику, вдень і вночі; поки карту
+   тягнуть, риски розходяться (видно, що приціл «у русі») */
+.fm-ret{position:fixed;width:0;height:0}
+.fm-ret i{position:absolute;display:block;background:var(--amber);border-radius:2px;box-shadow:0 0 0 1.5px #13171c,0 0 0 3px rgba(255,255,255,.55);transition:transform .15s ease-out}
+.fm-ret .d{left:-3.5px;top:-3.5px;width:7px;height:7px;border-radius:50%}
+.fm-ret .n,.fm-ret .s{left:-1.5px;width:3px;height:11px}
+.fm-ret .n{top:-21px} .fm-ret .s{top:10px}
+.fm-ret .w,.fm-ret .e{top:-1.5px;width:11px;height:3px}
+.fm-ret .w{left:-21px} .fm-ret .e{left:10px}
+.fm-ret.mv .n{transform:translateY(-4px)} .fm-ret.mv .s{transform:translateY(4px)} .fm-ret.mv .w{transform:translateX(-4px)} .fm-ret.mv .e{transform:translateX(4px)}
+.fm-sat i{background:none;opacity:.6;filter:grayscale(.4);overflow:hidden}
+.fm-sat i svg{width:30px;height:30px}
+.fm-ly.nonet{opacity:.6}
+/* «Де зник GPS» — ліворуч унизу; напис видно завжди (це не перемикач, значок сам не пояснює) */
+.fm-gps{position:absolute;left:10px;bottom:calc(var(--sb) + 104px)}
+.fm-gps i{opacity:1;filter:none}
+.fm-gps span{display:block!important;text-align:center}
+.fm-ly.fm-gps{width:64px}
+.fm-gps-mk{width:18px;height:18px;pointer-events:none}
+.fm-gps-mk i{position:absolute;inset:0;border-radius:50%;background:#475569;border:3px solid #fff;box-shadow:0 0 0 2px #475569,0 1px 4px rgba(0,0,0,.4)}
+.fm-gps-mk b{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);white-space:nowrap;padding:3px 7px;border-radius:8px;background:#475569;color:#fff;font:700 12px/1.2 var(--f-ui);box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .fm-tip{position:fixed;transform:translate(-50%,-100%);max-width:72vw;padding:8px 12px;border-radius:var(--rad-m);background:var(--ink);color:var(--panel);font:600 var(--fs-m)/1.25 var(--f-ui);text-align:center;box-shadow:var(--shadow)}
 .fm-tip[hidden]{display:none}
 .fm-side{position:absolute;right:10px;bottom:calc(var(--sb) + 104px)}
+.fm-side.left{left:10px;right:auto}
 .fm-me{width:56px;height:56px}
 .fm-me svg{width:28px;height:28px}
 .fm-bot{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);display:flex;gap:10px;padding:10px;border-radius:var(--rad-l);background:var(--panel);box-shadow:var(--shadow)}
 .fm-back{flex:none;min-width:110px;min-height:64px;gap:6px;font:700 var(--fs-l)/1 var(--f-ui)}
 .fm-back svg{width:24px;height:24px}
-.fm-here{flex:1;min-height:64px;flex-direction:column;gap:3px;line-height:1.1}
+.fm-here{flex:1;min-width:0;min-height:64px;flex-direction:column;gap:3px;line-height:1.1}
 .fm-here b{font:800 22px/1 var(--f-ui)}
 .fm-here small{font:600 var(--fs-s)/1.15 var(--f-ui);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .fm-here:disabled{opacity:.55}
 .fm-here.far{background:var(--yellow);color:#1b1b1b}
 /* телефон набік і широкий планшет: верх і низ — по центру, не на всю ширину */
-@media (orientation:landscape){ .fm-top,.fm-bot{left:50%;right:auto;width:min(720px,calc(100% - 180px));transform:translateX(-50%)} .fm-top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px} .fm-note{order:3;flex-basis:100%} .fm-head{display:contents} .fm-head b{flex:0 1 auto;max-width:34%;font-size:var(--fs-l)} .fm-sr{flex:1;min-width:0;order:1} .fm-det{order:2} }
-@media (orientation:landscape) and (max-height:520px){ .fm-top{padding:8px 10px} .fm-lays{gap:6px} .fm-ly{min-height:52px;width:58px} .fm-ly span{display:none} .fm-bot{padding:8px} .fm-here,.fm-back{min-height:56px} .fm-side{bottom:calc(var(--sb) + 84px)} }
+@media (orientation:landscape){ .fm-top,.fm-bot{left:50%;right:auto;width:min(720px,calc(100% - 180px));transform:translateX(-50%)} .fm-top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px} .fm-note{order:3;flex-basis:100%} .fm-done{order:4;flex-basis:100%} .fm-gps{left:8px;bottom:calc(var(--sb) + 8px)} .fm-head{display:contents} .fm-head b{flex:0 1 auto;max-width:34%;font-size:var(--fs-l)} .fm-sr{flex:1;min-width:0;order:1} .fm-det{order:2} }
+@media (orientation:landscape) and (max-height:520px){ .fm-top{padding:8px 10px} .fm-lays{gap:6px} .fm-ly{min-height:52px;width:58px} .fm-ly span{display:none} .fm-bot{padding:8px} .fm-here,.fm-back{min-height:56px} .fm-side{left:8px;right:auto;bottom:calc(var(--sb) + 92px)} }
 /* маленький телефон: перемикачі без підписів, нижче */
 @media (max-height:600px) and (orientation:portrait){ .fm-lays{gap:8px} .fm-ly{width:52px;min-height:52px} .fm-ly span{display:none} .fm-bot .fm-back{min-width:96px} .fm-here,.fm-back{min-height:56px} .fm-head b{font-size:var(--fs-l)} }
 #aim{position:absolute;inset:0;z-index:13;pointer-events:none}

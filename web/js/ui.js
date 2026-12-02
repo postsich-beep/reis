@@ -31,7 +31,7 @@ import { loc, declare as locDeclare } from './locate.js';                       
 import { openWhere } from './ui_where.js';
 import { openFindMe, isOpen as fmIsOpen, initFindMe, pickAt as fmPickAt } from './ui_findme.js';
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
-import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
+import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent, MT_PIC } from './ui_base.js';
 import { t } from './i18n.js';
 import { PT_SVG, ptTag } from './pticons.js';
 import { labOpen, closeLab } from './lab.js';
@@ -187,10 +187,6 @@ const THEME_NEXT = { auto: 'day', day: 'night', night: 'auto' };
    Без інтернету супутника немає: його значок блідий, дотик лише пояснює (карта лишається завантаженою).
    1.1.22 (на прохання власника): два значки одразу — зайве на екрані. Тепер це одна кругла кнопка зі значком того виду,
    який працює ЗАРАЗ: схема — складена карта, супутник — супутник над Землею. Дотик — вид міняється, значок разом із ним. */
-const MT_PIC = {
-  scheme: '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3.5 7.4 10.4 4.6l7.2 2.8 6.9-2.8v16L17.6 23.4l-7.2-2.8-6.9 2.8z" fill="#f7f3e6" stroke="#6b7280" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.4 4.6v16M17.6 7.4v16" stroke="#b9bec7" stroke-width="1.2"/><path d="M5 16.8c2.6-.6 3.9-3.6 6.6-4.2 2.6-.6 3.4 1.9 6 1.2 2-.5 3.2-2.2 5.4-3.2" fill="none" stroke="#f5a300" stroke-width="2.2" stroke-linecap="round"/><circle cx="20.3" cy="17.8" r="1.7" fill="#2f6bff"/></svg>',
-  sat: '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2.5 28a11.5 11.5 0 0 1 23 0z" fill="#2f7fd6"/><path d="M6.3 24.2c1.7-1.5 4-1.3 5 .2.8 1.3-.3 2.3.3 3.6H4.8c.1-1.5.6-2.8 1.5-3.8zM16.4 22.3c1.5-.9 3.6-.5 4.7.9.9 1.2 1.9 2.9 2.2 4.8h-5.4c-.8-1.8-2.9-3.8-1.5-5.7z" fill="#3fa650"/><g transform="rotate(-38 14 10)"><rect x="11.3" y="6.4" width="5.4" height="7.2" rx="1.1" fill="#e5e7eb" stroke="#374151" stroke-width="1.3"/><rect x="3.3" y="7.7" width="6.2" height="4.6" rx=".7" fill="#2f6bff" stroke="#1e3a8a" stroke-width="1.1"/><rect x="18.5" y="7.7" width="6.2" height="4.6" rx=".7" fill="#2f6bff" stroke="#1e3a8a" stroke-width="1.1"/><path d="M9.5 10h1.8M16.7 10h1.8M6.4 7.7v4.6M21.6 7.7v4.6" stroke="#1e3a8a" stroke-width="1"/><path d="M14 13.6v2.2" stroke="#374151" stroke-width="1.3" stroke-linecap="round"/></g></svg>'
-};
 const mtShown = () => mapM.satOn() ? 'sat' : 'scheme';
 function mapTypeTap() {
   if (!$('quick').hidden) quickOpen(false);
@@ -286,9 +282,9 @@ function devMarkTap() {
 // «перевіряю» (є сумнів), червоним і часто — «не знаю, де ви». Блимає, доки місце не підтвердять два джерела або GPS.
 function whereBtn() {
   const b = $('bWhere'); if (!b) return;
-  // (1.1.57) і без рейсу: GPS немає понад 30 с (позначка за розрахунком чи за вишками) — «Знайдіть себе на карті» теж допоможе
-  const on = pos.mode !== 'gps' && !pos.sim && (g.active && !!g.route ? (pos.mode === 'dr' || loc.st !== 'ok')
-    : (pos.mode === 'dr' || pos.mode === 'approx') && pos.lat != null && Date.now() - (pos.lostSince || Date.now()) >= 30000);
+  // (1.1.58, власник: «щойно відкрив програму без GPS — одразу маю бачити кнопку, щоб поставити своє місце на карті») — кнопка є
+  // завжди, коли немає справжнього GPS: із рейсом і без, з позначкою й зовсім без місця, від першої секунди
+  const on = pos.mode !== 'gps' && !pos.sim;
   const cls = !on ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
   if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
