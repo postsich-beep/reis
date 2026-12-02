@@ -5,6 +5,9 @@ name: Орієнтири
 # цього сховища. Застосунок бере їх звідти (raw.githubusercontent.com, запасне дзеркало — jsDelivr) і зберігає в телефоні:
 # орієнтири видно без мережі («Знайдіть себе на карті» → «Орієнтири», список «Орієнтир»). У main і в оновлення застосунку
 # ці файли не потрапляють.
+# (1.1.60) Два набори з одного вивантаження: v1 — як було (для телефонів на 1.1.59), v2 — 18 груп замість 6 видів (зупинки, станції
+# й переїзди, вежі, елеватори, школи, сільради, пам'ятники, кладовища, кілометрові стовпи, хутори…), двійкові пачки з «масштабом
+# показу». Військового, пунктів пропуску, поліції й енергетики серед орієнтирів немає — їх відкидає сам збирач.
 on:
   workflow_dispatch:
   schedule:
@@ -38,14 +41,16 @@ jobs:
         run: |
           # зразок дає ті самі пачки, що лежать у тестах застосунку (порівнюємо розпаковане: gzip у різних версіях стискає по-різному)
           python3 tools/build_lmk.py tests/fixtures/lmk/sample.geojsonseq "$RUNNER_TEMP/selftest" 20261202
-          python3 - "$RUNNER_TEMP/selftest/lmk/v1" tests/fixtures/lmk/v1 <<'PY'
+          python3 - "$RUNNER_TEMP/selftest/lmk" tests/fixtures/lmk <<'PY'
           import gzip, json, sys
           a, b = sys.argv[1:3]
-          i, j = json.load(open(a + '/index.json')), json.load(open(b + '/index.json'))
-          assert i['total'] == j['total'] == 7 and set(i['packs']) == set(j['packs']), (i, j)
-          for k in i['packs']:
-              assert gzip.open(a + '/' + k + '.json.gz').read() == gzip.open(b + '/' + k + '.json.gz').read(), k
-          print('зразок зійшовся:', i['total'], 'місць у', len(i['packs']), 'пачках')
+          for ver, ext, total in (('v1', '.json.gz', 7), ('v2', '.bin.gz', 18)):
+              i, j = json.load(open(f'{a}/{ver}/index.json')), json.load(open(f'{b}/{ver}/index.json'))
+              assert i['total'] == j['total'] == total and set(i['packs']) == set(j['packs']), (ver, i, j)
+              assert i.get('kinds') == j.get('kinds') and i.get('groups') == j.get('groups'), (ver, i, j)
+              for k in i['packs']:
+                  assert gzip.open(f'{a}/{ver}/{k}{ext}').read() == gzip.open(f'{b}/{ver}/{k}{ext}').read(), (ver, k)
+              print(ver, '— зразок зійшовся:', i['total'], 'місць у', len(i['packs']), 'пачках')
           PY
 
       - name: Вивантаження України з Geofabrik
@@ -69,11 +74,21 @@ jobs:
           [ -n "$ok" ] || { echo "вивантаження України недоступне"; exit 1; }
           ls -la ukraine.osm.pbf
 
-      - name: Магазини, кафе, аптеки, пошта, церкви, СТО
+      - name: Усе, до чого можна прив'язатися з дороги
         run: |
+          # ширше, ніж бере збирач: що саме стає орієнтиром (і що ні — військове, енергетика, поліція) вирішує tools/build_lmk.py
           osmium tags-filter ukraine.osm.pbf \
-            nwr/shop=supermarket,convenience,general,mall,department_store,variety_store,doityourself,wholesale,car_repair,tyres \
-            nwr/amenity=restaurant,cafe,fast_food,food_court,pharmacy,post_office,place_of_worship,car_wash \
+            nwr/shop nwr/office nwr/craft \
+            nwr/amenity=restaurant,cafe,fast_food,food_court,bar,pub,pharmacy,post_office,parcel_locker,place_of_worship,monastery,car_wash,vehicle_inspection,bus_station,townhall,fire_station,bank,marketplace,community_centre,theatre,cinema,library,school,kindergarten,college,university,hospital,clinic,doctors,grave_yard \
+            nwr/man_made=cross,tower,mast,communications_tower,water_tower,chimney,silo,storage_tank,windmill,works \
+            nwr/historic=wayside_cross,wayside_shrine,memorial,monument,castle,ruins,tank,aircraft,cannon \
+            nwr/highway=bus_stop,milestone,motorway_junction \
+            nwr/public_transport=platform,station \
+            nwr/railway=station,halt,level_crossing \
+            nwr/tourism=hotel,motel,guest_house,hostel,attraction,museum,viewpoint \
+            nwr/landuse=cemetery nwr/traffic_sign=city_limit \
+            nwr/place=hamlet,suburb,neighbourhood,quarter,isolated_dwelling,locality \
+            nwr/leisure=stadium,sports_centre \
             -o lmk.osm.pbf --overwrite
           rm -f ukraine.osm.pbf
           osmium export lmk.osm.pbf -f geojsonseq -x print_record_separator=false -o lmk.geojsonseq --overwrite
@@ -84,10 +99,10 @@ jobs:
         run: |
           DATE=$(date -u +%Y%m%d)
           python3 tools/build_lmk.py lmk.geojsonseq "$RUNNER_TEMP/out" "$DATE"
-          ls "$RUNNER_TEMP/out/lmk/v1" | wc -l
-          du -sh "$RUNNER_TEMP/out/lmk/v1"
+          du -sh "$RUNNER_TEMP/out/lmk/v1" "$RUNNER_TEMP/out/lmk/v2"
           # запобіжник: якщо орієнтирів підозріло мало — нічого не публікуємо (старі дані кращі за зіпсовані)
-          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('орієнтирів:', d['total'], 'пачок:', len(d['packs']), 'байтів:', d['bytes'], d['kinds']); sys.exit(0 if d['total'] > 30000 and len(d['packs']) > 20 else 1)" "$RUNNER_TEMP/out/lmk/v1/index.json"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('v1 — орієнтирів:', d['total'], 'пачок:', len(d['packs']), 'байтів:', d['bytes'], d['kinds']); sys.exit(0 if d['total'] > 30000 and len(d['packs']) > 20 else 1)" "$RUNNER_TEMP/out/lmk/v1/index.json"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('v2 — орієнтирів:', d['total'], 'пачок:', len(d['packs']), 'байтів:', d['bytes'], d['groups']); sys.exit(0 if d['total'] > 300000 and len(d['packs']) > 20 and len(d['groups']) >= 15 else 1)" "$RUNNER_TEMP/out/lmk/v2/index.json"
 
       - name: Покласти в гілку lmk
         env:

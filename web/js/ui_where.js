@@ -61,7 +61,8 @@ let showAll = false, sure = null, asking = false;
 // (1.1.55) «Орієнтир»: список того, що водій бачить за вікном (landmarks.js), і «сказати, що бачите»
 const lm = { open: false, more: 0, rows: [], heard: null, mic: false, err: '' };
 const LM_TY = { f: 'lmTyFuel', e: 'lmTyFood', m: 'lmTyMotel', s: 'lmTySvc', p: 'lmTyPark', c: 'lmTyCam', vp: 'lmTyVp', town: 'lmTyTown', turn: '',
-  shop: 'lmTyShop', pharm: 'lmTyPharm', post: 'lmTyPost', church: 'lmTyChurch', car: 'lmTyCar' };
+  shop: 'lmTyShop', pharm: 'lmTyPharm', post: 'lmTyPost', church: 'lmTyChurch', car: 'lmTyCar', stop: 'lmTyStop', rail: 'lmTyRail', tall: 'lmTyTall',
+  gov: 'lmTyGov', school: 'lmTySchool', med: 'lmTyMed', lodge: 'lmTyLodge', memo: 'lmTyMemo', cem: 'lmTyCem', road: 'lmTyRoad', place: 'lmTyPlace', other: '' };
 const LM_COLOR = { vp: '#7c3aed', town: '#f2f3f5', turn: '#c8202c', ...Object.fromEntries(Object.values(LMK_KINDS).map(k => [k.ty, k.color])) };      // населений пункт — білий, як знак; з'їзд — червоний, як номер траси
 function lmCtx(ev, extra = {}) { return { rd: ev.mode === 'dr' || ev.mode === 'gps' ? ev.rd : null, unconf: !!ev.unconf, cor: ev.cor || null, net: ev.net || null, ...extra }; }      // landmarkList сам зважить «не вірити позначці»
 function lmAll() { const idx = navRoute(); return idx ? buildLandmarks(idx, (g.route && g.route.mans) || []) : []; }

@@ -8,3 +8,16 @@
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.133631, 50.0021398]}, "properties": {"shop": "convenience"}}
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [20.0, 48.0]}, "properties": {"shop": "supermarket", "name": "Поза межами"}}
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [34.5514, 49.5885]}, "properties": {"shop": "supermarket", "name": "Сільпо"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1181461, 50.0119011]}, "properties": {"highway": "bus_stop", "name": "Лісова"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1158701, 50.0129821]}, "properties": {"highway": "bus_stop"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1130497, 50.0149852]}, "properties": {"railway": "level_crossing"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1088932, 50.0161299]}, "properties": {"man_made": "water_tower"}}
+{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[36.1077056, 50.0194521], [36.1081255, 50.0191823], [36.1077056, 50.0189125], [36.1072857, 50.0191823], [36.1077056, 50.0194521]]]}, "properties": {"amenity": "school", "name": "Ліцей №3", "building": "school"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1037467, 50.0204541]}, "properties": {"historic": "memorial", "name": "Братська могила"}}
+{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[36.102658, 50.0241097], [36.1034979, 50.0235701], [36.102658, 50.0230305], [36.1018182, 50.0235701], [36.102658, 50.0241097]]]}, "properties": {"landuse": "cemetery"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.098204, 50.0245239]}, "properties": {"highway": "milestone", "distance": "123"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.092265, 50.0245239]}, "properties": {"place": "hamlet", "name": "Вишневий"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.0935517, 50.0278943]}, "properties": {"shop": "bakery", "name": "Пекарня"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.0925618, 50.0285302]}, "properties": {"amenity": "police", "name": "Відділок"}}
+{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[36.0932548, 50.0306968], [36.0939548, 50.0302472], [36.0932548, 50.0297975], [36.0925548, 50.0302472], [36.0932548, 50.0306968]]]}, "properties": {"landuse": "military", "name": "Частина"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.090879, 50.0299928]}, "properties": {"man_made": "tower", "power": "tower"}}

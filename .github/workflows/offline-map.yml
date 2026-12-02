@@ -49,7 +49,10 @@ jobs:
           pmtiles extract "https://build.protomaps.com/$BUILD.pmtiles" ukraine.pmtiles --bbox=22.1,44.3,40.25,52.4 --maxzoom=14
           SIZE=$(stat -c %s ukraine.pmtiles)
           echo "розмір: $SIZE"
-          if [ "$SIZE" -gt 1950000000 ]; then
+          # (1.1.60) межа — 2,1 млрд байтів: файл релізу GitHub не може бути більшим за 2 ГіБ (2 147 483 648). Було 1,95 млрд, а карта
+          # вже 1 948 751 389 (02.12.2026) і росте на ~0,2 МБ на добу: наступна збірка мовчки стала б грубшою (масштаб 13) —
+          # без вулиць і будинків у пошуку без мережі. Запасу тепер — приблизно на два роки; далі — різати карту по контуру країни.
+          if [ "$SIZE" -gt 2100000000 ]; then
             echo "завеликий для релізу — беру масштаб до 13"
             rm ukraine.pmtiles
             pmtiles extract "https://build.protomaps.com/$BUILD.pmtiles" ukraine.pmtiles --bbox=22.1,44.3,40.25,52.4 --maxzoom=13

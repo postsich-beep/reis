@@ -8,6 +8,7 @@ import { feed, relevance, zoneRegions } from './feed.js';
 import { OBLAST_CENTER, oblastName, viasOf } from './route.js';
 import { off, offlineActive, offlineStyle, tilesBad, tileBytesAt } from './offline.js';
 import { houseLayer, HOUSE_Z } from './addr.js';
+import { GROUPS as LMK_GROUPS } from './lmk.js';
 export { HOUSE_Z };
 import { sdb, TYPES, SHOWER_COLOR } from './stopsdb.js';
 import * as showers from './showers.js';
@@ -437,7 +438,7 @@ function fuelImage(nm) {
 }
 // (1.1.59) підпис орієнтира — біла плашка з назвою і смужкою кольору виду. Малюємо самі, без шрифтів карти (як плашки АЗС):
 // працює й на офлайн-карті, і на супутнику, вдень і вночі однаково читається.
-const LMK_COL = { S: '#7c3aed', E: '#c2410c', A: '#15803d', P: '#dc2626', C: '#a16207', R: '#475569' };
+const LMK_COL = Object.fromEntries(Object.entries(LMK_GROUPS).map(([k, v]) => [k, v.color]));
 const lmkImgs = new Set();
 function lmkImage(kind, nm) {
   const dpr = 2, fs = 12.5 * dpr, pad = 6 * dpr, bar = 4 * dpr, h = 20 * dpr, r = 5 * dpr;
@@ -525,7 +526,7 @@ function addLayers() {
     'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'sh'], 1], 1.6, 0.8], 12, ['case', ['==', ['get', 'sh'], 1], 3.5, 2]]
   });
   // (1.1.59) орієнтири з офлайн-бази (lmk.js): кружечок кольору виду, назва — зблизька; під нашими АЗС і стоянками
-  { const k = ['get', 'k'], col = ['match', k, 'S', '#7c3aed', 'E', '#c2410c', 'A', '#15803d', 'P', '#dc2626', 'C', '#a16207', '#475569'];
+  { const k = ['get', 'k'], col = ['match', k, ...Object.entries(LMK_COL).flat(), '#475569'];
     map.addLayer({ id: 'lmk-dot', type: 'circle', source: 'lmk', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 14, 6, 17, 9], 'circle-color': col,
       'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 15, 2.2] } });
     // назви — лише в найближчих до прицілу (властивість l), зблизька; плашки одна на одну не налазять
@@ -787,13 +788,15 @@ export function showShops(on) { if (shopsOn === !!on) return; shopsOn = !!on; sh
 export const _shops = () => ({ on: shopsOn, src: map ? shopSrc() : null, layer: !!(map && map.getLayer('fm-shop')) });
 // (1.1.59) орієнтири для карти: [[lat, lon, вид, назва], ...] або null — сховати
 let lmkData = null;
-// at — приціл {lat, lon}: показуємо найближчі до нього LMK_MAX місць, назви — у LMK_LBL найближчих (у місті їх тисячі на екран)
+// rows: [[lat, lon, група, підпис, mz], ...]; at — приціл {lat, lon}: показуємо найближчі до нього LMK_MAX місць, назви — у LMK_LBL
+// найважливіших із них (ближчі й ті, що видно здалеку, — першими; у місті на екран припадають тисячі місць)
 const LMK_MAX = 1500, LMK_LBL = 220;
 export function showLmk(rows, at) {
   if (rows && rows.length) {
     const kx = at ? Math.cos(at.lat * Math.PI / 180) : 1, dist = r => at ? Math.hypot(r[0] - at.lat, (r[1] - at.lon) * kx) : 0;
     const srt = rows.map(r => [r, dist(r)]).sort((a, b) => a[1] - b[1]).slice(0, LMK_MAX);
-    lmkData = { type: 'FeatureCollection', features: srt.map(([r], i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [r[1], r[0]] }, properties: { k: r[2], n: r[3], l: i < LMK_LBL ? 1 : 0, o: i } })) };
+    const ord = srt.map(([r], i) => i + ((r[4] || 14) - 11) * 40), lim = ord.slice().sort((a, b) => a - b)[Math.min(LMK_LBL, ord.length) - 1];
+    lmkData = { type: 'FeatureCollection', features: srt.map(([r], i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [r[1], r[0]] }, properties: { k: r[2], n: r[3], l: r[3] && ord[i] <= lim ? 1 : 0, o: ord[i] } })) };
   } else lmkData = null;
   const src = map && map.getSource && map.getSource('lmk'); if (src) src.setData(lmkData || EMPTY);
   // картинки-підписи, яких уже немає на екрані, не накопичуємо

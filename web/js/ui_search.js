@@ -27,6 +27,7 @@ import * as ctxM from './searchctx.js';
 import * as offaddr from './offaddr.js';
 import { sayToQuery } from './ukspeech.js';
 import { chat } from './chat.js';
+import * as LK from './lmk.js';
 
 const sr = { open: false, q: '', res: [], busy: false, err: '', note: '', hint: '', ctx: null, setFor: null, pick: null, seq: 0, card: null, city: null, cityHand: false, rest: '', pq: null,
   view0: null, typedAt: 0, voice: false, mic: { on: false, err: '', partial: '' }, menu: '', ask: '' };
@@ -165,6 +166,19 @@ function topRows(raw) {
   return out;
 }
 const merge = (top, list) => top.concat(list.filter(r => !top.some(x => hav(x, r) < 60)));
+// (1.1.60) Орієнтири з офлайн-бази за назвою — без мережі: «атб», «нова пошта 12», «зупинка лісова», «аптека» (найближчі).
+// Стрічка: назва, під нею — вид і найближчий населений пункт. Стають одразу за точними збігами назви й історією, не більше п'яти.
+const LMK_TY = { S: 'lmTyShop', E: 'lmTyFood', A: 'lmTyPharm', P: 'lmTyPost', C: 'lmTyChurch', R: 'lmTyCar', B: 'lmTyStop', T: 'lmTyRail', M: 'lmTyTall', G: 'lmTyGov', U: 'lmTySchool', H: 'lmTyMed', L: 'lmTyLodge', N: 'lmTyMemo', K: 'lmTyCem', D: 'lmTyRoad', Q: 'lmTyPlace' };
+async function lmkRows(raw, at) {
+  let rs = []; try { rs = await LK.search(raw, at, { limit: 5 }); } catch (e) { log('warn', 'пошук орієнтирів: ' + e.message); }
+  return rs.map(r => ({ lat: r.lat, lon: r.lon, label: r.label, sub: [LMK_TY[r.g] ? t(LMK_TY[r.g]) : '', places.nearest(r.lat, r.lon)].filter(Boolean).join(' · '), lmk: r.g }));
+}
+function withLmk(list, lm, raw) {
+  const base = list.filter(r => !r.lmk); if (!lm.length) return base;
+  const q = normName(raw), add = lm.filter(r => !base.some(x => hav(x, r) < 60));
+  let at = 0; while (at < base.length && (base[at].hist || base[at].fav || normName(base[at].label) === q)) at++;
+  return base.slice(0, at).concat(add, base.slice(at)).slice(0, 12);
+}
 async function run(now = false) {
   const raw = sr.q.trim(), my = ++sr.seq;
   clearTimeout(flyT); sr.note = ''; sr.hint = '';
@@ -195,7 +209,10 @@ async function run(now = false) {
   sr.res = merge(top, rankPlaces(local, rq, ref, opt)); sr.err = '';
   if (!ref && addrLike) sr.hint = t('srAddCity');
   sr.busy = raw.length >= 3; render();
-  if (!sr.busy) { sr.doneQ = raw; sr.doneSeq = my; return; }
+  // орієнтири з телефона (без мережі) — щойно знайдуться, стають у список; номер будинку («Шевченка 6») серед них не шукаємо
+  let lm = [];
+  const lmP = sr.setFor || (addrLike && !LK.parseQuery(raw).groups.length) ? Promise.resolve() : lmkRows(raw, ref || A).then(r => { lm = r; if (my === sr.seq && lm.length) { sr.res = withLmk(sr.res, lm, raw); render(); } });
+  if (!sr.busy) { await lmP; if (my === sr.seq) { sr.doneQ = raw; sr.doneSeq = my; } return; }
   let remote = [], failed = !P.online(), off = [];
   if (!failed) {
     // пауза перед запитом до сервера: набір по літері більше не дає вісім запитів на одну адресу
@@ -209,8 +226,10 @@ async function run(now = false) {
   if (failed && addrLike && ref) off = await offlineRows(rq, ref);
   if (my !== sr.seq) return;
   const rem = remote.filter(r => !local.some(l => near(l, r)));
-  sr.res = merge(top, rankPlaces(local.concat(rem, off), rq, ref, opt)).slice(0, 12); sr.busy = false;
-  sr.err = failed && !off.length ? t(P.online() ? 'srNetErr' : 'srOffline') : '';
+  await lmP; if (my !== sr.seq) return;
+  sr.res = withLmk(merge(top, rankPlaces(local.concat(rem, off), rq, ref, opt)).slice(0, 12), lm, raw); sr.busy = false;
+  sr.err = failed && !off.length && !lm.length ? t(P.online() ? 'srNetErr' : 'srOffline') : '';
+  if (failed && lm.length && !off.length) sr.note = t('srLmkNote');
   if (off.length) sr.note = t('srOffNote');
   else if (A && !ctx && addrLike && remote.length) {          // поблизу (150 км) нічого схожого — кажемо прямо
     const S1 = scorer(rq, A), hit = sr.res.filter(r => !r.hist && !r.fav && S1.text(r) >= 0);
@@ -242,13 +261,15 @@ function journal(raw, A, pq, res) {
 }
 
 function rowHtml(r, i, ico, firstLocal) {
-  const d = pos.lat != null ? fmtDist(hav(pos, r)) : '';
+  // відстань — від мене; у «Знайдіть себе на карті» — від прицілу (позначці там якраз не вірять)
+  const from = sr.pick && sr.pick.from ? sr.pick.from : pos.lat != null ? pos : null;
+  const d = from ? fmtDist(hav(from, r)) : '';
   const isCity = sr.city && r.local && sameP(r, sr.city) && !sr.rest;
   const show = !sr.city && !sr.setFor && !sr.pick && r.local && i === firstLocal;
   const sub = r.street ? `<button class="sr-house" data-srh="${i}">${ICON.plus}<span>${t('srHouse')}</span></button>`
     : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', esc(r.label))}</span></button>`
     : show ? `<button class="sr-house" data-srm="${i}">${ICON.pin}<span>${t('srShowMap')}</span></button>` : '';
-  const ic = r.hist ? ICON.clock : r.fav ? ICON.heart : ico;
+  const ic = r.hist ? ICON.clock : r.fav ? ICON.heart : r.lmk ? `<i class="sr-lmk" style="background:${(LK.GROUPS[r.lmk] || {}).color || '#6b7280'}"></i>` : ico;
   return `<div class="sr-item${isCity ? ' sr-city' : ''}${r.hist ? ' sr-hist' : ''}${r.fav ? ' sr-fav' : ''}${r.off ? ' sr-off' : ''}"><button class="sr-row" data-sri="${i}"><span class="sr-ico">${ic}</span><span class="sr-tx"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>${d ? `<span class="sr-d">${d}</span>` : ''}</button>
     ${sub}</div>`;
 }
@@ -327,10 +348,10 @@ function backOut() {
   else closeSearch();
 }
 // (п. 9) масштаб картки — за видом знахідки: будинок 17,5 (номери видно з 17), вулиця 16, населений пункт — як місто
-const zoomOf = r => r.house || (!r.street && !r.local && !r.place && /\d/.test(r.label || '')) ? 17.5 : r.street ? 16 : r.local ? (CITY_Z[r.kind] || 13) : r.place ? ({ city: 11.6, town: 13.2, village: 14.4, hamlet: 15, suburb: 14 }[r.place] || 14) : 17;
+const zoomOf = r => r.lmk ? 16 : r.house || (!r.street && !r.local && !r.place && /\d/.test(r.label || '')) ? 17.5 : r.street ? 16 : r.local ? (CITY_Z[r.kind] || 13) : r.place ? ({ city: 11.6, town: 13.2, village: 14.4, hamlet: 15, suburb: 14 }[r.place] || 14) : 17;
 function choose(r) {
   const p = { lat: r.lat, lon: r.lon, label: r.label, sub: r.sub || '' };
-  if (sr.pick) { const pk = sr.pick; closeSearch(false); pk.done(p, !!r.me); return; }      // місце вибирав інший екран
+  if (sr.pick) { const pk = sr.pick; closeSearch(false); pk.done(p, !!r.me, r.me ? null : zoomOf(r)); return; }      // місце вибирав інший екран
   if (sr.setFor) {                                            // шукали адресу дому чи роботи — зберігаємо й лишаємось у пошуку
     const k = sr.setFor; S[k] = p; toast(t(k === 'home' ? 'srHomeSaved' : 'srWorkSaved', p.label), 'green', 4000);
     closeSearch(false); openSearch(); return;
