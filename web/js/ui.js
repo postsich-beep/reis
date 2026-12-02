@@ -2,7 +2,7 @@
 import { bus, log, S, hav, fmtDist, fmtDur, fmtClock, fmtMS, RouteIndex } from './core.js';
 import { openObd, tileState as obdTile } from './ui_obd.js';
 import * as P from './platform.js';
-import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp } from './nav.js';
+import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp, prevCp, backToCp, undoBack } from './nav.js';
 import { chime, initSfx } from './sfx.js';
 import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
 import { poi, stopsAhead, stopLabel, restore as restorePoi, snapshot as poiSnapshot } from './poi.js';
@@ -125,6 +125,7 @@ function staticLabels() {
   $('bBack100').innerHTML = ICON.down + '100'; $('bBack100').setAttribute('aria-label', t('back100'));
   $('bFwd100').innerHTML = ICON.up + '100'; $('bFwd100').setAttribute('aria-label', t('fwd100'));
   $('bTurn').setAttribute('aria-label', t('turnBtnAria'));
+  $('bPrevCp').innerHTML = PREV_IC + '<span></span>';
   $('camLbl').textContent = t('camera');
   $('manThenLbl').textContent = t('then');
   const tabs = document.querySelectorAll('#tabs button[data-panel]');
@@ -344,7 +345,19 @@ const TURN_IC = {
   o: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg>',
 };
 let turnKey = '', waitHintFor = null, waitVoiced = false;
+// (1.1.56) «Назад до повороту» — ліворуч від «Поворот»: позначка одразу за попереднім контрольним поворотом (nav.backToCp).
+// На кнопці — на скільки назад; ще дотик протягом 20 с — ще на поворот назад.
+const PREV_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+let prevKey = '';
+function prevBtnSync(lost) {
+  const b = $('bPrevCp'), r = lost ? prevCp() : null;
+  if (!r) { if (!b.hidden) { b.hidden = true; prevKey = ''; $('nudge').classList.remove('has-prev'); document.body.classList.remove('prev-on'); requestAnimationFrame(layoutVars); } return; }
+  const label = fmtDist(Math.round(r.back / 10) * 10);
+  if (label !== prevKey) { prevKey = label; b.querySelector('span').textContent = label; b.setAttribute('aria-label', t('prevCpAria', cpWhat(r.cp), label)); }
+  if (b.hidden) { b.hidden = false; $('nudge').classList.add('has-prev'); document.body.classList.add('prev-on'); requestAnimationFrame(layoutVars); }
+}
 function turnBtnSync(lost) {
+  prevBtnSync(lost);
   const b = $('bTurn'), c = lost ? pos.cp : null;
   if (!c) { if (!b.hidden) { b.hidden = true; turnKey = ''; $('nudge').classList.remove('has-turn'); document.body.classList.remove('turn-on'); requestAnimationFrame(layoutVars); } if (!lost) { waitHintFor = null; waitVoiced = false; } return; }
   // (1.1.39) ask — телефон відчув поворот, але не цей (чи вишки кажуть «ви далі»): позначка сама далі не йде, кнопка блимає — «був поворот?»
@@ -2185,6 +2198,11 @@ export function initUI() {
     P.vibrate(40); setFollow(true);
     toast(t(r.after ? 'cpJumpAfter' : 'cpJumpBefore', cpWhat(r.cp)), 'green', 8000, () => { if (undoTurn()) toast(t('turnUndone'), '', 4000); });
   });
+  $('bPrevCp').onclick = () => {
+    const r = backToCp(); if (!r) return;
+    P.vibrate(40); setFollow(true);
+    toast(t('prevCpDone', cpWhat(r.cp), fmtDist(Math.round(r.back / 10) * 10)), 'green', 8000, () => { if (undoBack()) toast(t('turnUndone'), '', 4000); });
+  };
   $('bTurn').onclick = () => {
     const c = passTurn(); if (!c) return;
     P.vibrate(40);

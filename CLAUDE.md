@@ -97,6 +97,7 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `shturman.js`, `agent.js` | 68, 67, 66 + `node tools/devlog/shturman-eval.mjs` на журнале |
 | `ui_where.js`, `landmarks.js`, `devlog.js` | 67, 68, 71, 64 |
 | `here.js`, `limits.js` | 70, 13 |
+| кнопки без GPS («Поворот», «Назад до повороту», ±100) | 22, 47, 72, 4, 31, 33, 36, 43 |
 | `calib.js` / `map.js` / `offline.js`, `addr.js` | 32, 31 / 15, 21, 30, 7, 3 / 3, 28, 30 |
 | `journey.js` / `review.js` / `hzwarn.js`, `roads.js` | 34, 47, 59 / 58 / 53, 13 |
 | `reports.js`, `sec.js` / `safe.js` / `backup.js` / `csp.js` | 12, 60 / 63 / 62 / 61, 59 |

@@ -1023,6 +1023,44 @@ export function jumpToCp(d) {
   }
   placeOnRoute(d, 60, 'manual'); return { cp: { d, ang: 0, cls: 'yellow' }, after: false };
 }
+// (1.1.56, власник: «потрібна кнопка не лише на наступну поворотну точку, а й на попередні; зараз доводиться відмотувати ↓100»)
+// Без GPS позначка буває попереду фури (фура стала, їде повільніше за план). Позначка не проскакує контрольний поворот без
+// підтвердження, тож фура — десь між останнім пройденим поворотом і позначкою. Кнопка «Назад до повороту» ставить позначку
+// одразу за попереднім контрольним поворотом — так само, як ↓100, лише одним дотиком і туди, де фура напевно була.
+// Ще дотик протягом BACK.chain — ще на один поворот назад. Скасувати — дотиком до сповіщення (повертає, де була).
+export const BACK = { after: 8, min: 40, chain: 20000, undo: 30000 };
+let backLast = null;
+/** Контрольний поворот, за який стане позначка після дотику «Назад до повороту», і на скільки назад; null — нікуди. */
+export function prevCp(now = Date.now()) {
+  if (pos.mode !== 'dr' || !route || !pos.onRoute || pos.rd == null) return null;
+  const cps = routeCps(), lim = backLast && now - backLast.t < BACK.chain ? backLast.d : Infinity;
+  for (let i = cps.length - 1; i >= 0; i--) {
+    const c = cps[i], to = c.d1 + BACK.after;
+    if (to < pos.rd - BACK.min && c.d < lim) return { cp: c, to, back: pos.rd - to };
+  }
+  return null;
+}
+export function backToCp() {
+  const r = prevCp(); if (!r) return null;
+  const now = Date.now(), from = pos.rd;
+  bus.emit('drAct', { k: 'back', d: Math.round(r.cp.d), from: Math.round(from) });
+  pos.rd = clamp(r.to, 0, route.total);
+  const a = route.at(pos.rd); pos.lat = a.lat; pos.lon = a.lon; pos.hdg = a.brg;
+  if (!kf.on) kfInit(pos.rd, 15); else { kf.d = pos.rd; kf.Pdd = 15 * 15; kf.Pdv = 0; kf.out = []; }
+  if (drTracker()) { trk.shift(pos.rd - trk.est.d, 12); pos.cp = cpView(); }
+  pos.accRef = pos.manRef = pos.drDist; pos.accBase = 15; pos.acc = 15;
+  backLast = { t: now, d: r.cp.d, to: pos.rd, from: backLast && now - backLast.t < BACK.chain ? backLast.from : from };
+  log('info', `водій: «Назад до повороту» — позначку з ${Math.round(from)} м рейсу поставлено одразу за контрольним поворотом ${r.cp.ang}° (${Math.round(pos.rd)} м), на ${Math.round(from - pos.rd)} м назад`);
+  bus.emit('pos', pos);
+  return { cp: r.cp, back: Math.round(from - pos.rd) };
+}
+/** Скасувати «Назад до повороту»: позначка — туди, де була перед першим дотиком (з поправкою на те, скільки відтоді проїхали). */
+export function undoBack() {
+  const b = backLast; if (!b || Date.now() - b.t > BACK.undo || pos.mode !== 'dr' || !route || pos.rd == null) return false;
+  backLast = null;
+  nudge(b.from - b.to);                                              // відтоді фура проїхала стільки ж — зсув той самий
+  return true;
+}
 export function undoTurn() {
   if (!drTracker() || !trk.undoPass(Date.now() / 1000)) return false;
   syncFromTracker(); pos.cp = cpView(); bus.emit('pos', pos);
