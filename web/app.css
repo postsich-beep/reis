@@ -1065,6 +1065,52 @@ button.wh-key{width:100%;text-align:left;font:inherit;color:inherit;border:2px s
 .rpq div{display:flex;gap:8px}
 .rpq button{flex:1;min-height:var(--h-btn);border-radius:var(--rad-m);font:800 var(--fs-l) var(--f-ui);color:#fff}
 .rpq-y{background:#2f9e62}.rpq-n{background:#e5484d}
+/* (1.1.57) «Знайдіть себе на карті» (ui_findme.js): чиста карта на весь екран — решту головного екрана ховаємо */
+body.fm-on :is(#top,#rail,#speed,#zoom,#bottom,#pick,#cam,#spdPop,#tilt,#attr,#jrAsk,#aim){visibility:hidden!important}
+#findme{position:absolute;inset:0;z-index:13;pointer-events:none}
+#findme[hidden]{display:none}
+#findme > *{pointer-events:auto}
+#findme .fm-cross,#findme .fm-tip{pointer-events:none}
+/* у пошуку себе карту не закриваємо: лишаються тільки червоні плашки (небезпека), і ті — над нижньою панеллю */
+body.fm-on #toasts .toast:not(.red){display:none}
+body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px}
+.fm-top{position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:var(--rad-l);background:var(--panel);color:var(--ink);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+.fm-head{display:flex;align-items:center;gap:8px;min-width:0}
+.fm-head b{flex:1;min-width:0;font:700 var(--fs-xl)/1.25 var(--f-ui)}
+.fm-det{flex:none;min-height:44px;padding:0 12px;border-radius:var(--rad-m);border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:600 var(--fs-m)/1 var(--f-ui)}
+.fm-sr{display:flex;align-items:center;gap:8px}
+.fm-sr-in{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 16px;border-radius:26px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink-2);font:500 var(--fs-l)/1 var(--f-ui);text-align:left}
+.fm-sr-in svg{flex:none;width:24px;height:24px;color:var(--ink)}
+.fm-sr-in span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fm-mic{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;border:0;background:var(--amber);color:var(--amber-ink)}
+.fm-mic svg{width:26px;height:26px}
+.fm-note{font:500 var(--fs-s)/1.3 var(--f-ui);color:var(--ink-2)}
+.fm-note[hidden]{display:none}
+.fm-lays{position:absolute;right:10px;top:calc(var(--st) + 150px);display:flex;flex-direction:column;gap:10px}
+.fm-ly{width:64px;min-height:64px;padding:6px 2px;border-radius:var(--rad-m);border:2px solid var(--edge);background:var(--panel);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:700 var(--fs-xxs)/1.1 var(--f-ui);box-shadow:var(--shadow)}
+.fm-ly i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;opacity:.45;filter:grayscale(.6)}
+.fm-ly i svg{width:19px;height:19px}
+.fm-ly.on{border-color:var(--ink);background:var(--ink);color:var(--panel)}
+.fm-ly.on i{opacity:1;filter:none;box-shadow:0 0 0 2px var(--panel)}
+.fm-cross{position:fixed}
+.fm-tip{position:fixed;transform:translate(-50%,-100%);max-width:72vw;padding:8px 12px;border-radius:var(--rad-m);background:var(--ink);color:var(--panel);font:600 var(--fs-m)/1.25 var(--f-ui);text-align:center;box-shadow:var(--shadow)}
+.fm-tip[hidden]{display:none}
+.fm-side{position:absolute;right:10px;bottom:calc(var(--sb) + 104px)}
+.fm-me{width:56px;height:56px}
+.fm-me svg{width:28px;height:28px}
+.fm-bot{position:absolute;left:8px;right:8px;bottom:calc(var(--sb) + 8px);display:flex;gap:10px;padding:10px;border-radius:var(--rad-l);background:var(--panel);box-shadow:var(--shadow)}
+.fm-back{flex:none;min-width:110px;min-height:64px;gap:6px;font:700 var(--fs-l)/1 var(--f-ui)}
+.fm-back svg{width:24px;height:24px}
+.fm-here{flex:1;min-height:64px;flex-direction:column;gap:3px;line-height:1.1}
+.fm-here b{font:800 22px/1 var(--f-ui)}
+.fm-here small{font:600 var(--fs-s)/1.15 var(--f-ui);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.fm-here:disabled{opacity:.55}
+.fm-here.far{background:var(--yellow);color:#1b1b1b}
+/* телефон набік і широкий планшет: верх і низ — по центру, не на всю ширину */
+@media (orientation:landscape){ .fm-top,.fm-bot{left:50%;right:auto;width:min(720px,calc(100% - 180px));transform:translateX(-50%)} .fm-top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px} .fm-note{order:3;flex-basis:100%} .fm-head{display:contents} .fm-head b{flex:0 1 auto;max-width:34%;font-size:var(--fs-l)} .fm-sr{flex:1;min-width:0;order:1} .fm-det{order:2} }
+@media (orientation:landscape) and (max-height:520px){ .fm-top{padding:8px 10px} .fm-lays{gap:6px} .fm-ly{min-height:52px;width:58px} .fm-ly span{display:none} .fm-bot{padding:8px} .fm-here,.fm-back{min-height:56px} .fm-side{bottom:calc(var(--sb) + 84px)} }
+/* маленький телефон: перемикачі без підписів, нижче */
+@media (max-height:600px) and (orientation:portrait){ .fm-lays{gap:8px} .fm-ly{width:52px;min-height:52px} .fm-ly span{display:none} .fm-bot .fm-back{min-width:96px} .fm-here,.fm-back{min-height:56px} .fm-head b{font-size:var(--fs-l)} }
 #aim{position:absolute;inset:0;z-index:13;pointer-events:none}
 #aim[hidden]{display:none}
 .aim-bar{pointer-events:auto;position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:var(--rad-l);color:var(--ink);
@@ -1177,29 +1223,37 @@ button.wh-key{width:100%;text-align:left;font:inherit;color:inherit;border:2px s
 .nudge.has-turn{display:grid;grid-template-columns:auto 88px;grid-template-rows:56px 56px;gap:10px;align-items:center}
 .nudge.has-turn .turn-btn{grid-column:1;grid-row:1/span 2}
 .nudge.has-turn #bFwd100{grid-column:2;grid-row:1}.nudge.has-turn #bBack100{grid-column:2;grid-row:2}
-.nudge .turn-btn{width:68px;height:86px;border-radius:var(--rad-l);flex-direction:column;border-width:3px;gap:4px;font:800 var(--fs-base)/1 var(--f-num);padding:0 2px}
-.nudge .turn-btn svg{width:30px;height:30px;flex:none}
-.nudge .turn-btn span{white-space:nowrap}
-/* (1.1.56) «Назад до повороту» — того самого розміру, що «Поворот», ліворуч від нього; сіра рамка, як у ±100: це переміщення позначки */
-.nudge .prev-btn{width:68px;height:86px;border-radius:var(--rad-l);flex-direction:column;border-width:3px;gap:4px;font:800 var(--fs-base)/1 var(--f-num);padding:0 2px}
-.nudge .prev-btn svg{width:28px;height:28px;flex:none}
-.nudge .prev-btn span{white-space:nowrap}
+/* (1.1.57, власник: «не зрозуміло, яка кнопка вперед, яка назад — зробіть самі кнопки обрисом „вперед" і „назад", усередині поворот»)
+   Обидві кнопки — плитки-стрілки: «Поворот» (вперед) — вістрям угору, «Назад до повороту» — вістрям униз. Як ↑100/↓100 і стрілка
+   машини: угору — вперед по рейсу. Силует — SVG усередині кнопки (.sh), стани міняють лише його заливку й обвідку (--sh-f, --sh-e). */
+.nudge .turn-btn,.nudge .prev-btn{--sh-f:color-mix(in srgb,var(--panel) 85%,transparent);--sh-e:var(--ink-2);position:relative;width:68px;height:96px;border:0;border-radius:0;background:none;flex-direction:column;justify-content:center;gap:4px;font:800 18px/1 var(--f-num);padding:20px 2px 0;color:var(--ink);text-shadow:none}
+.nudge .prev-btn{padding:0 2px 20px}
+.nudge :is(.turn-btn,.prev-btn) > svg:not(.sh){position:relative;width:30px;height:30px;flex:none;filter:none}
+.nudge :is(.turn-btn,.prev-btn) span{position:relative;white-space:nowrap}
+.nudge :is(.turn-btn,.prev-btn) .sh{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 1px rgba(19,23,28,.55))}
+.nudge :is(.turn-btn,.prev-btn) .sh path{fill:var(--sh-f);stroke:var(--sh-e);stroke-width:3;stroke-linejoin:round}
+.nudge .prev-btn .sh-pill{display:none}
+body[data-theme="night"] .nudge :is(.turn-btn,.prev-btn) .sh{filter:none}
+.nudge :is(.turn-btn,.prev-btn):active{background:none;transform:scale(.96)}
+.nudge :is(.turn-btn,.prev-btn):active .sh path{fill:var(--ink)} .nudge :is(.turn-btn,.prev-btn):active{color:var(--panel)}
 .nudge.has-turn.has-prev{grid-template-columns:auto auto 88px}
 .nudge.has-turn.has-prev .prev-btn{grid-column:1;grid-row:1/span 2}.nudge.has-turn.has-prev .turn-btn{grid-column:2}
 .nudge.has-turn.has-prev #bFwd100,.nudge.has-turn.has-prev #bBack100{grid-column:3}
-/* (1.1.39) різкий поворот — бордовий (було червоне #e5484d), затяжний — жовтий */
-.nudge .turn-btn.red{border-color:#a3162a}.nudge .turn-btn.yellow{border-color:var(--yellow)}
-.nudge .turn-btn.st-wait{background:var(--yellow);color:#1b1b1b;border-color:#b98a00;text-shadow:none;animation:turnwait 1.6s ease-in-out infinite}
-.nudge .turn-btn.st-wait svg{filter:none}
+/* (1.1.39) різкий поворот — бордовий (уночі світліший — інакше тоне), затяжний — жовтий */
+.nudge .turn-btn.red{--sh-e:#a3162a} .nudge .turn-btn.yellow{--sh-e:var(--yellow)}
+body[data-theme="night"] .nudge .turn-btn.red{--sh-e:#d23a52}
+body[data-theme="night"] .nudge .turn-btn.red.st-wait{--sh-e:#d23a52}
+.nudge .turn-btn.st-wait{--sh-f:var(--yellow);--sh-e:#8a6500;color:#1b1b1b;animation:turnwait 1.6s ease-in-out infinite}
 /* (1.1.39) чекаю на різкому повороті (перехрестя, 90°) — бордова; на затяжному — жовта, як і була */
-.nudge .turn-btn.red.st-wait{background:#a3162a;color:#fff;border-color:#6d0f1c}
-.nudge .turn-btn.st-turn{background:#2f9e62;color:#fff;border-color:#1f7a49;text-shadow:none}
-.nudge .turn-btn.st-turn svg{filter:none}
-.nudge .turn-btn.hand{border-style:dashed}
+.nudge .turn-btn.red.st-wait{--sh-f:#a3162a;--sh-e:#6d0f1c;color:#fff}
+.nudge .turn-btn.st-turn{--sh-f:#1f7a49;--sh-e:#165c37;color:#fff}      /* білий на #1f7a49 — 5,3:1 (на #2f9e62 було 3,4) */
+body[data-theme="night"] .nudge .turn-btn.st-turn{--sh-e:#2f9e62}
+.nudge .turn-btn.hand .sh path{stroke-dasharray:7 5}
 /* (1.1.39) «був поворот?» — телефон відчув поворот, але не цей: позначка сама не перестрибує, кнопка блимає помаранчевим і чекає на водія */
-.nudge .turn-btn.ask.st-go,.nudge .turn-btn.ask.st-wait{background:#f08c00;color:#1b1b1b;border-color:#a85d00;text-shadow:none;animation:turnask .9s ease-in-out infinite}
-.nudge .turn-btn.ask svg{filter:none}
-@keyframes turnask{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(240,140,0,.55)}50%{transform:scale(1.07);box-shadow:0 0 0 9px rgba(240,140,0,0)}}
+.nudge .turn-btn.ask.st-go,.nudge .turn-btn.ask.st-wait{--sh-f:#f08c00;--sh-e:#a85d00;color:#1b1b1b;animation:turnask .9s ease-in-out infinite}
+.nudge .turn-btn.ask .sh{animation:turnglow .9s ease-in-out infinite}
+@keyframes turnask{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@keyframes turnglow{0%,100%{filter:drop-shadow(0 0 0 rgba(240,140,0,.6))}50%{filter:drop-shadow(0 0 8px rgba(240,140,0,.9))}}
 @keyframes turnwait{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
 
 /* ---- 1.1.14: клавіатура й нижня плашка ----
@@ -1624,13 +1678,14 @@ body.jv-on #nudge,body:has(#repSheet:not([hidden])) #nudge{visibility:hidden}
 /* (1.1.56) вузький (до 350 px) чи низький і не надто широкий (до 600 × 399 px) телефон: ліворуч від «Поворот» місця немає (там круг
    швидкості) — «Назад до повороту» стає пігулкою, як ±100, над ними: усі кнопки, що пересувають позначку, — одним стовпчиком */
 @media (orientation:portrait) and (max-height:600px) and (max-width:399px), (orientation:portrait) and (max-width:350px){
-  .nudge .prev-btn{position:static;width:88px;height:56px;flex-direction:row;border-radius:999px;gap:4px;border-width:2px;font:800 18px/1 var(--f-num)}
-  .nudge .prev-btn svg{width:20px;height:20px}
+  .nudge .prev-btn{position:relative;right:auto;bottom:auto;width:88px;height:56px;flex-direction:row;gap:4px;padding:0 4px 12px}
+  .nudge .prev-btn > svg:not(.sh){width:22px;height:22px}
+  .nudge .prev-btn .sh path{stroke-width:2} .nudge .prev-btn .sh-tile{display:none} .nudge .prev-btn .sh-pill{display:block}
   /* карту зсунули — над повзунком з'являється «Моє місце», ±100 піднімаються, і пігулці над ними місця немає (там кнопки справа вгорі):
      поки карта не стежить за машиною, «Назад до повороту» ховаємо — спершу «Моє місце» */
   #zoom:has(> #bCenter:not([hidden])) .nudge .prev-btn{display:none}
 }
-@media (orientation:portrait) and (max-height:600px) and (max-width:399px){ .nudge .prev-btn{height:var(--h-tap)} }
+@media (orientation:portrait) and (max-height:600px) and (max-width:399px){ .nudge .prev-btn{height:var(--h-tap);padding-bottom:10px} }
 /* вузький телефон (до 340 px): без GPS кнопки ±100 доходять до місця камери праворуч від круга — камера стає над кругом */
 @media (max-width:340px) and (orientation:portrait){ body.dr-on #cam{left:7px;bottom:calc(var(--bl,var(--bh,150px)) + 170px)} }
 /* меню точки на карті стає на місце кнопок «без GPS» — на цей час вони не потрібні */

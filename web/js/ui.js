@@ -29,6 +29,7 @@ import { suggest as waySuggest, asked as wayAsked } from './myways.js';         
 import { devlogMark, devlogMarkWhy, hhmm } from './devlog.js';                                      // (1.1.51) «Позначка» для розробника
 import { loc, declare as locDeclare } from './locate.js';                                           // (1.1.53) протокол «Де я?»
 import { openWhere } from './ui_where.js';
+import { openFindMe, isOpen as fmIsOpen, initFindMe, pickAt as fmPickAt } from './ui_findme.js';
 import { vp, byId as byIdVp, listed as vpListed, whereIs as vpWhere, txt as vpTxt, onMap as vpOnMap, setLocation as vpSetLocation, level as vpLevel, starsOf as vpStars, adOn as vpAdOn, adCount as vpAdCount, complain as vpComplain } from './vplaces.js';
 import { $, ICON, RL, manIcon, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc, applyGlass, panelDodge, panelDodgeSoon, panelParent } from './ui_base.js';
 import { t } from './i18n.js';
@@ -125,7 +126,6 @@ function staticLabels() {
   $('bBack100').innerHTML = ICON.down + '100'; $('bBack100').setAttribute('aria-label', t('back100'));
   $('bFwd100').innerHTML = ICON.up + '100'; $('bFwd100').setAttribute('aria-label', t('fwd100'));
   $('bTurn').setAttribute('aria-label', t('turnBtnAria'));
-  $('bPrevCp').innerHTML = PREV_IC + '<span></span>';
   $('camLbl').textContent = t('camera');
   $('manThenLbl').textContent = t('then');
   const tabs = document.querySelectorAll('#tabs button[data-panel]');
@@ -286,7 +286,9 @@ function devMarkTap() {
 // «перевіряю» (є сумнів), червоним і часто — «не знаю, де ви». Блимає, доки місце не підтвердять два джерела або GPS.
 function whereBtn() {
   const b = $('bWhere'); if (!b) return;
-  const on = g.active && !!g.route && pos.mode !== 'gps' && !pos.sim && (pos.mode === 'dr' || loc.st !== 'ok');
+  // (1.1.57) і без рейсу: GPS немає понад 30 с (позначка за розрахунком чи за вишками) — «Знайдіть себе на карті» теж допоможе
+  const on = pos.mode !== 'gps' && !pos.sim && (g.active && !!g.route ? (pos.mode === 'dr' || loc.st !== 'ok')
+    : (pos.mode === 'dr' || pos.mode === 'approx') && pos.lat != null && Date.now() - (pos.lostSince || Date.now()) >= 30000);
   const cls = !on ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
   if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
@@ -309,7 +311,7 @@ function locEvents() {
       // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
-      toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openWhere(true), { reply: false, head: true });
+      toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openFindMe(), { reply: false, head: true });
       if (Date.now() - locVoiceT > 180000) { locVoiceT = Date.now(); say(t('voiceLocLost'), { urgent: true }); }
     }
   });
@@ -323,7 +325,8 @@ function locEvents() {
   });
   bus.on('locAsk', () => {
     if (!g.active || currentPanel() === 'where') return;
-    toast(t('locAskToast'), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
+    if (fmIsOpen()) return;                                  // (1.1.57) водій уже шукає себе на карті — не питаємо поверх
+    toast(t('locAskToast'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
     if (Date.now() - locAskVoiceT > 170000) { locAskVoiceT = Date.now(); say(t('voiceLocAsk'), { urgent: true }); }
   });
   bus.on('locClaim', d => {
@@ -347,13 +350,18 @@ const TURN_IC = {
 let turnKey = '', waitHintFor = null, waitVoiced = false;
 // (1.1.56) «Назад до повороту» — ліворуч від «Поворот»: позначка одразу за попереднім контрольним поворотом (nav.backToCp).
 // На кнопці — на скільки назад; ще дотик протягом 20 с — ще на поворот назад.
-const PREV_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+// (1.1.57) Обидві кнопки — плитки-стрілки: «Поворот» вістрям угору (вперед по рейсу), «Назад до повороту» — униз; усередині — значок
+// повороту (у «Назад» — того, за яким стане позначка). На низьких телефонах «Назад» — пігулка з пологим вістрям униз.
+const SH_UP = 'M8 18.8L29.1 3.5Q34 0 38.9 3.5L60 18.8Q66.5 23.5 66.5 31.5V80.5A14 14 0 0 1 52.5 94.5H15.5A14 14 0 0 1 1.5 80.5V31.5Q1.5 23.5 8 18.8Z';
+const SH_FWD = `<svg class="sh" viewBox="0 0 68 96" aria-hidden="true"><path d="${SH_UP}"/></svg>`;
+const SH_BACK = `<svg class="sh sh-tile" viewBox="0 0 68 96" aria-hidden="true"><g transform="matrix(1 0 0 -1 0 96)"><path d="${SH_UP}"/></g></svg>`
+  + '<svg class="sh sh-pill" viewBox="0 0 88 56" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M1 21A20 20 0 0 1 21 1H67A20 20 0 0 1 87 21V37Q87 41 83.2 42.2L47.8 53.8Q44 55 40.2 53.8L4.8 42.2Q1 41 1 37Z"/></svg>';
 let prevKey = '';
 function prevBtnSync(lost) {
   const b = $('bPrevCp'), r = lost ? prevCp() : null;
   if (!r) { if (!b.hidden) { b.hidden = true; prevKey = ''; $('nudge').classList.remove('has-prev'); document.body.classList.remove('prev-on'); requestAnimationFrame(layoutVars); } return; }
-  const label = fmtDist(Math.round(r.back / 10) * 10);
-  if (label !== prevKey) { prevKey = label; b.querySelector('span').textContent = label; b.setAttribute('aria-label', t('prevCpAria', cpWhat(r.cp), label)); }
+  const label = fmtDist(Math.round(r.back / 10) * 10), sg = r.cp.sgn > 0 ? 'r' : r.cp.sgn < 0 ? 'l' : 'o', key = label + '|' + sg;
+  if (key !== prevKey) { prevKey = key; b.innerHTML = SH_BACK + TURN_IC[sg] + `<span>${esc(label)}</span>`; b.setAttribute('aria-label', t('prevCpAria', cpWhat(r.cp), label)); }
   if (b.hidden) { b.hidden = false; $('nudge').classList.add('has-prev'); document.body.classList.add('prev-on'); requestAnimationFrame(layoutVars); }
 }
 function turnBtnSync(lost) {
@@ -366,7 +374,9 @@ function turnBtnSync(lost) {
   if (key !== turnKey) {
     turnKey = key;
     b.className = 'turn-btn ' + c.cls + ' st-' + c.state + (c.handled ? ' hand' : '') + (c.ask && c.state !== 'turn' ? ' ask' : '');
-    b.innerHTML = TURN_IC[c.sgn > 0 ? 'r' : c.sgn < 0 ? 'l' : 'o'] + `<span>${esc(label)}</span>`;
+    b.innerHTML = SH_FWD + TURN_IC[c.sgn > 0 ? 'r' : c.sgn < 0 ? 'l' : 'o'] + `<span>${esc(label)}</span>`;
+    // (1.1.57) назва для озвучення — з тим, що видно на кнопці (WCAG 2.5.3): «Вперед до повороту: різкий поворот праворуч, 20 км»
+    b.setAttribute('aria-label', t('turnBtnAria2', cpWhat(c), label));
   }
   if (b.hidden) { b.hidden = false; $('nudge').classList.add('has-turn'); document.body.classList.add('turn-on'); requestAnimationFrame(layoutVars); }
   // позначка стоїть на повороті понад 25 с, а машина (за трясінням) їде — підкажемо про кнопку: раз на поворот, голосом — раз за втрату GPS
@@ -2129,7 +2139,7 @@ export function initUI() {
     // …якщо плашку справді видно (верхній блок буває схований: клавіатура, огляд рейсу, вікно «Маршрут» на низькому екрані)
     const shown = same && s.offsetParent !== null && getComputedStyle($('top')).visibility !== 'hidden';
     if (S.popups && !shown) toast(x.text.replace(/\s+/g, ' ').slice(0, 180), x.level, 9000, () => feedItemOpen(feed.items.find(i => i.id === x.id)), { reply: false }); });   // (п. 16) з дороги — не відповідь на дотик
-  bus.on('mapPick', p => { if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
+  bus.on('mapPick', p => { if (fmPickAt(p)) return; if (pm && pm.arm) { ptsPlace(p); return; } if (!aim) onMapPick(p); });
   $('routePick').onclick = pickClick;
   // (1.1.36) меню точки відкрилось під пальцем довгого натискання — відпущений палець не натискає кнопку, що опинилась під ним
   $('pick').addEventListener('click', e => { if (mapM.pressGuard()) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -2155,8 +2165,8 @@ export function initUI() {
   // (1.1.52) місце не підтверджене: остання справжня точка давня — позначку без GPS не ведемо; дотик — «Де ви зараз?»
   bus.on('posUnconf', d => {
     const ago = d.age == null ? t('unconfLong') : d.age >= 5400 ? t('unconfH', Math.round(d.age / 3600)) : t('unconfM', Math.max(1, Math.round(d.age / 60)));
-    if (d.src === 'none') toast(t('posNowhere'), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
-    else toast(t('posUnconf', ago), 'yellow', 20000, () => openWhere(true), { reply: false, head: true });
+    if (d.src === 'none') toast(t('posNowhere'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
+    else toast(t('posUnconf', ago), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
     say(t('voicePosUnconf'), { urgent: true });
   });
   // (1.1.52) вишки/Wi-Fi двічі поспіль показали, що позначка далеко, — переставили
@@ -2269,6 +2279,7 @@ export function initUI() {
     if (currentPanel()) { closePanel(); return true; }
     return false;
   };
+  initFindMe();                                              // (1.1.57) «Знайдіть себе на карті»: її «Назад» — поверх цього обробника
 
   $('strip').onclick = () => { const s = strip();
     if ($('strip').classList.contains('mini')) { stripShow(s.top ? s.top.id : null, STRIP_TAP_MS); stripUpdate(); return; }                          // (1.1.54) згорнута — розкрити
@@ -2290,7 +2301,9 @@ export function initUI() {
   bus.on('reports', repTabSync); bus.on('trip', repTabSync);
   $('bMap').onclick = e => { e.stopPropagation(); mapTypeTap(); };
   $('bDevMark').onclick = e => { e.stopPropagation(); devMarkTap(); };
-  $('bWhere').onclick = e => { e.stopPropagation(); openWhere(loc.st !== 'ok'); };
+  // (1.1.57, власник) «Де я?» відкриває «Знайдіть себе на карті»; екран «Перевірка місця» — звідти, кнопкою «Деталі»
+  $('bWhere').onclick = e => { e.stopPropagation(); openFindMe(); };
+  bus.on('fmOpen', () => { quickOpen(false); if (aim) aimEnd(); if (pm) ptsEnd(true); if (!$('pick').hidden) { $('pick').hidden = true; showPick(null); } });
   locEvents();
   $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); P.vibrate(15); };
   // мережа зникла / повернулась: мініатюра на кнопці і — якщо вибрано супутник — коротко водієві

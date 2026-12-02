@@ -450,6 +450,7 @@ function addLayers() {
   map.addSource('stops', { type: 'geojson', data: EMPTY });
   map.addSource('acc', { type: 'geojson', data: EMPTY });
   map.addSource('route-bad', { type: 'geojson', data: EMPTY });
+  map.addSource('fm-zone', { type: 'geojson', data: EMPTY });       // (1.1.57) «Знайдіть себе»: ділянка рейсу, куди фура могла доїхати
   map.addSource('rough', { type: 'geojson', data: EMPTY });
   map.addSource('marks', { type: 'geojson', data: EMPTY });
   map.addSource('cps', { type: 'geojson', data: EMPTY });
@@ -473,6 +474,7 @@ function addLayers() {
   const casePaint = { 'line-color': '#0c2a6e', 'line-width': w(5, 9, 17) }, linePaint = { 'line-color': ['match', ['get', 'c'], 'b', ROUTE_COLORS.b, 'c', ROUTE_COLORS.c, ROUTE_COLORS.a], 'line-width': w(3, 6, 12) };
   map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: casePaint }, under);
   map.addLayer({ id: 'route-near-case', type: 'line', source: 'route-near', layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: casePaint }, under);
+  map.addLayer({ id: 'fm-zone', type: 'line', source: 'fm-zone', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#f5a300', 'line-opacity': 0.38, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 10, 12, 22, 17, 46] } }, under);
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: linePaint }, under);
   map.addLayer({ id: 'route-near-line', type: 'line', source: 'route-near', layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: linePaint }, under);
   // ґрунт і погане покриття на маршруті — червоний пунктир поверх
@@ -721,6 +723,11 @@ export const ANCHOR = { frac: 0.79 };          // частка висоти ві
 const cam = { cur: null, from: null, to: null, t0: 0, dur: 0, lastPosT: 0, brg: null, tBrg: 0, z: null, raf: 0, lastT: 0, drawT: 0, blendUntil: 0, pad: null, anc: null, ancT: 0,
   dd: null, rdT: 0, rdAt: 0, v: 0, idx: null, onR: false };
 export const camState = cam;
+/** (1.1.57) Підсвітити ділянку рейсу (широка напівпрозора смуга під лінією): coords — [[lon, lat], …] або null — сховати. */
+export function showZone(coords) {
+  const src = map && map.getSource && map.getSource('fm-zone'); if (!src) return;
+  src.setData(coords && coords.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } : EMPTY);
+}
 export function setFollow(on) { view.follow = on; if (on) { view.zoomBias = 0; follow(true); } bus.emit('view', view); }
 export function zoomBy(d) {
   if (view.follow) { view.zoomBias = clamp(view.zoomBias + d, -5, 3); follow(true); }

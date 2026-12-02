@@ -28,8 +28,12 @@ function trackApprox() {
   if (pos.approxSrc === 'saved') { const g = rd('reis.lastGood', null); if (g && g.t) at = g.t; }
   apx = { lat: pos.lat, lon: pos.lon, at };
 }
+// (1.1.57) «Знайдіть себе на карті»: водій дивиться на місце під хрестиком — пошук рахує від нього, а не від позначки, якій зараз не вірять
+let fmAt = null;
+export function setFindAnchor(p) { fmAt = p && p.lat != null ? { lat: p.lat, lon: p.lon, t: now() } : null; }
 export function anchor() {
   trackApprox();
+  if (fmAt && now() - fmAt.t < 30 * 60000) return { lat: fmAt.lat, lon: fmAt.lon, c: 0.9, src: 'map', age: 0 };
   if (pos.lat != null && pos.mode === 'gps') return { lat: pos.lat, lon: pos.lon, c: 1, src: 'gps', age: 0 };
   if (pos.lat != null && pos.mode === 'dr') {
     const age = (now() - (pos.lostSince || now())) / 1000;

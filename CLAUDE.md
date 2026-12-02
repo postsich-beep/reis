@@ -48,6 +48,9 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
   заявление «Маршрут втрачено»; `ui_where` 110 — экран «Перевірка місця» и вопрос «Де ви зараз?»; кнопка `#bWhere` над кругом
   скорости. Основа в `nav.js`: `locEvidence`, `setLost`, `seekPlace`, `reachCorridor`, `handNat`, `arcStep`. Как устроено —
   `docs/how-it-works.md`.
+- **«Знайдіть себе на карті»** (1.1.57): `ui_findme` 198 — что открывает кнопка `#bWhere`: чистая карта, хрестик, «Я тут»
+  (`placeAtD` на рейс / `setManual`), поиск (якорь — `searchctx.setFindAnchor`), временные слои АЗС / Кафе / Стоянки
+  (`reis.fmSave`), досягаемый участок рейса (`map.showZone`); «Деталі» → `ui_where`.
 - **«Штурман»** (1.1.54): `shturman` 320 — версии «где мы» на сетке рейса (гироскоп двумя окнами, вышки, подсказка человека;
   без DOM и событий); `agent` 190 — обвязка: события `yawStep` / `netFix` из `nav.js`, тренировки вслепую и аттестат
   (`reis.shturman`), доверие (советник → аттестованный), `view()` для `locate.js` и карточки в `ui_where.js`. Проверка на
@@ -96,6 +99,7 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `nav.js`, `drpf.js`, `accel.js`, `sensors.js`, `locate.js` | 2б, 2г, 2д, 2ґ, 5, 10, 18, 22, 44, 46, 47, 65, 66, 67, 68 + `drbench` |
 | `shturman.js`, `agent.js` | 68, 67, 66 + `node tools/devlog/shturman-eval.mjs` на журнале |
 | `ui_where.js`, `landmarks.js`, `devlog.js` | 67, 68, 71, 64 |
+| `ui_findme.js`, кнопки без GPS (`#bTurn`, `#bPrevCp`) | 73, 72, 67, 4, 33 |
 | `here.js`, `limits.js` | 70, 13 |
 | кнопки без GPS («Поворот», «Назад до повороту», ±100) | 22, 47, 72, 4, 31, 33, 36, 43 |
 | `calib.js` / `map.js` / `offline.js`, `addr.js` | 32, 31 / 15, 21, 30, 7, 3 / 3, 28, 30 |
