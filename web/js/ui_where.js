@@ -11,6 +11,7 @@ import { S } from './core.js';
 import { routeCps } from './nav.js';
 import { g, rerouteFromNet, say } from './guide.js';
 import { $, ICON, toast, definePanel, openPanel, closePanel, refresh, currentPanel, esc } from './ui_base.js';
+import { KINDS as LMK_KINDS } from './lmk.js';
 import * as P from './platform.js';
 import { TYPES } from './stopsdb.js';
 import { buildLandmarks, landmarkList, matchLandmark } from './landmarks.js';
@@ -59,8 +60,9 @@ const WHY = { start: 'whyStart', nowhere: 'whyNowhere', grow: 'whyGrow', wait: '
 let showAll = false, sure = null, asking = false;
 // (1.1.55) «Орієнтир»: список того, що водій бачить за вікном (landmarks.js), і «сказати, що бачите»
 const lm = { open: false, more: 0, rows: [], heard: null, mic: false, err: '' };
-const LM_TY = { f: 'lmTyFuel', e: 'lmTyFood', m: 'lmTyMotel', s: 'lmTySvc', p: 'lmTyPark', c: 'lmTyCam', vp: 'lmTyVp', town: 'lmTyTown', turn: '' };
-const LM_COLOR = { vp: '#7c3aed', town: '#f2f3f5', turn: '#c8202c' };      // населений пункт — білий, як знак; з'їзд — червоний, як номер траси
+const LM_TY = { f: 'lmTyFuel', e: 'lmTyFood', m: 'lmTyMotel', s: 'lmTySvc', p: 'lmTyPark', c: 'lmTyCam', vp: 'lmTyVp', town: 'lmTyTown', turn: '',
+  shop: 'lmTyShop', pharm: 'lmTyPharm', post: 'lmTyPost', church: 'lmTyChurch', car: 'lmTyCar' };
+const LM_COLOR = { vp: '#7c3aed', town: '#f2f3f5', turn: '#c8202c', ...Object.fromEntries(Object.values(LMK_KINDS).map(k => [k.ty, k.color])) };      // населений пункт — білий, як знак; з'їзд — червоний, як номер траси
 function lmCtx(ev, extra = {}) { return { rd: ev.mode === 'dr' || ev.mode === 'gps' ? ev.rd : null, unconf: !!ev.unconf, cor: ev.cor || null, net: ev.net || null, ...extra }; }      // landmarkList сам зважить «не вірити позначці»
 function lmAll() { const idx = navRoute(); return idx ? buildLandmarks(idx, (g.route && g.route.mans) || []) : []; }
 const lmTitle = x => x.ty === 'f' ? (x.name === 'АЗС' ? x.name : t('lmFuel', x.name)) : x.ty === 'turn' ? t('lmTurn', x.name) : x.ty === 'c' ? t('lmCam') : x.name || t(x.ty === 'p' ? 'lmPark' : 'lmSvc');
@@ -234,3 +236,5 @@ bus.on('locState', () => refresh('where'));
 /** Відкрити екран; ask — одразу з питанням «Де ви зараз?» (людина сама сказала, що позначка не там). */
 export function openWhere(ask = false) { if (currentPanel() === 'where') { if (ask) { asking = true; refresh('where'); } return; } openPanel('where', { ask }); }
 export const whereIcon = () => ICON.where;
+// (1.1.59) орієнтири з офлайн-бази вздовж рейсу пораховані (чи довантажились) — список «Орієнтир» оновлюється сам
+bus.on('lmk', () => { if (currentPanel() === 'where') refresh('where'); });

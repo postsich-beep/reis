@@ -48,10 +48,12 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
   заявление «Маршрут втрачено»; `ui_where` 110 — экран «Перевірка місця» и вопрос «Де ви зараз?»; кнопка `#bWhere` над кругом
   скорости. Основа в `nav.js`: `locEvidence`, `setLost`, `seekPlace`, `reachCorridor`, `handNat`, `arcStep`. Как устроено —
   `docs/how-it-works.md`.
-- **«Знайдіть себе на карті»** (1.1.57–1.1.58): `ui_findme` 261 — что открывает кнопка `#bWhere` (она — всегда без GPS): чистая
+- **«Знайдіть себе на карті»** (1.1.57–1.1.59): `ui_findme` 285 — что открывает кнопка `#bWhere` (она — всегда без GPS): чистая
   карта, прицел посередине, «Я тут» без выхода (`placeAtD` на рейс / `setManual`, строка «что сделано» + «Скасувати»), поиск
-  (якорь — `searchctx.setFindAnchor`), временные слои АЗС / Магазини й кафе (+ `map.showShops`) / Стоянки и «Супутник»
+  (якорь — `searchctx.setFindAnchor`), временные переключатели АЗС / Орієнтири (`lmk.inBox` → `map.showLmk`) / Супутник / Ніч
   (`reis.fmSave`), «Де зник GPS» (`nav.lastGps`, `map.showFmGps`), досягаемый участок рейса (`map.showZone`); «Деталі» → `ui_where`.
+- **Офлайн-ориентиры** (1.1.59): `lmk` 194 — магазины, кафе, аптеки, почта, церкви, СТО всей Украины пачками из ветки `lmk`
+  (сборщик `tools/build_lmk.py`, задача `lmk-data.yml`); телефон кладёт всё сам; карта — `map.showLmk`, список — `landmarks.js`.
 - **«Штурман»** (1.1.54): `shturman` 320 — версии «где мы» на сетке рейса (гироскоп двумя окнами, вышки, подсказка человека;
   без DOM и событий); `agent` 190 — обвязка: события `yawStep` / `netFix` из `nav.js`, тренировки вслепую и аттестат
   (`reis.shturman`), доверие (советник → аттестованный), `view()` для `locate.js` и карточки в `ui_where.js`. Проверка на
@@ -99,7 +101,8 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `guide.js`, `ui_offer.js`, `myways.js` | 2в, 6, 11, 18, 45, 59 |
 | `nav.js`, `drpf.js`, `accel.js`, `sensors.js`, `locate.js` | 2б, 2г, 2д, 2ґ, 5, 10, 18, 22, 44, 46, 47, 65, 66, 67, 68 + `drbench` |
 | `shturman.js`, `agent.js` | 68, 67, 66 + `node tools/devlog/shturman-eval.mjs` на журнале |
-| `ui_where.js`, `landmarks.js`, `devlog.js` | 67, 68, 71, 64 |
+| `ui_where.js`, `landmarks.js`, `devlog.js` | 67, 68, 71, 64, 74 |
+| `lmk.js`, `tools/build_lmk.py`, `tests/fixtures/lmk` | 74, 73, 71 |
 | `ui_findme.js`, кнопки без GPS (`#bTurn`, `#bPrevCp`) | 73, 72, 67, 4, 33 |
 | `here.js`, `limits.js` | 70, 13 |
 | кнопки без GPS («Поворот», «Назад до повороту», ±100) | 22, 47, 72, 4, 31, 33, 36, 43 |

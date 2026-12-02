@@ -1,0 +1,10 @@
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1381819, 49.9993418]}, "properties": {"shop": "supermarket", "name": "АТБ"}}
+{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[36.138231348752, 49.99955343336085], [36.13851116392965, 49.999373568951654], [36.138231348752, 49.999193705215355], [36.13795153357435, 49.999373568951654], [36.138231348752, 49.99955343336085]]]}, "properties": {"shop": "supermarket", "name": "АТБ", "building": "retail"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.134472, 50.0007726]}, "properties": {"amenity": "cafe", "name": "Кафе Затишок"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.132147, 50.0030937]}, "properties": {"amenity": "pharmacy"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1285852, 50.0046199]}, "properties": {"amenity": "post_office", "name": "Нова Пошта №12", "brand": "Нова Пошта"}}
+{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[36.12789264888933, 50.00817004754852], [36.12817251422812, 50.00799018313922], [36.12789264888933, 50.00781031940302], [36.127612783550546, 50.00799018313922], [36.12789264888933, 50.00817004754852]]]}, "properties": {"amenity": "place_of_worship", "religion": "christian", "building": "church"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.1233411, 50.0088805]}, "properties": {"shop": "tyres", "name": "Шиномонтаж"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [36.133631, 50.0021398]}, "properties": {"shop": "convenience"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [20.0, 48.0]}, "properties": {"shop": "supermarket", "name": "Поза межами"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [34.5514, 49.5885]}, "properties": {"shop": "supermarket", "name": "Сільпо"}}
