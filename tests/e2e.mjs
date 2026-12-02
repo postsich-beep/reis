@@ -147,6 +147,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ntfy.sh для тестів: одне сховище на всі «телефони» в тесті (канали — за іменем у адресі)
 const NTFY = { msgs: [], posts: 0, fail: false, gets: 0 };
+const LMK = { on: false, req: [] };                 // (1.1.59) офлайн-орієнтири: чи «лежать» пачки на сервері
 // (1.1.40) закритий канал позначок: та сама схема, що в web/js/sec.js, але написана окремо — перевіряє формат «збоку»
 const { webcrypto: WC, createHash: sha } = await import('node:crypto');
 const enc8 = new TextEncoder(), dec8 = new TextDecoder();
@@ -207,6 +208,14 @@ async function newPage(native, opts = {}) {
     if (PACKS.failOn && name === PACKS.failOn) return r.fulfill({ status: 503, headers: cors, body: '' });                 // мережа урвалась саме на цій пачці
     if (PACKS.date && name === 'index.json') { const j = JSON.parse(await readFile(join(ROOT, '..', 'tests', 'fixtures', 'addr', 'v1', name), 'utf8')); j.date = PACKS.date; return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(j) }); }   // на сервері свіжіші дані
     try { const b = await readFile(join(process.env.ADDR_DIR || join(ROOT, '..', 'tests', 'fixtures', 'addr'), 'v1', name)); r.fulfill({ status: 200, contentType: name.endsWith('.json') ? 'application/json' : 'application/octet-stream', headers: cors, body: b }); }
+    catch (_) { r.fulfill({ status: 404, headers: cors, body: '' }); }
+  });
+  // (1.1.59) офлайн-орієнтири (гілка lmk сховища): за замовчуванням «ще не зібрані» (404); LMK.on — пачки з tests/fixtures/lmk
+  await page.route(/^https:\/\/(raw\.githubusercontent\.com\/test-owner\/test-repo\/lmk|cdn\.jsdelivr\.net\/gh\/test-owner\/test-repo@lmk)\/v1\//, async r => {
+    const u = r.request().url(), name = u.slice(u.lastIndexOf('/') + 1), cors = { 'access-control-allow-origin': '*' };
+    LMK.req.push(name);
+    if (!LMK.on) return r.fulfill({ status: 404, headers: cors, body: '' });
+    try { const b = await readFile(join(ROOT, '..', 'tests', 'fixtures', 'lmk', 'v1', name)); r.fulfill({ status: 200, contentType: name.endsWith('.json') ? 'application/json' : 'application/octet-stream', headers: cors, body: b }); }
     catch (_) { r.fulfill({ status: 404, headers: cors, body: '' }); }
   });
   await page.route('https://ntfy.sh/**', r => {
@@ -8724,22 +8733,23 @@ if (run('73')) try {
   await sleep(500);
   const a = await fmState(), la = await laysOf();
   const ctr = await app(page, async () => { const F = await import('/js/ui_findme.js'), r = document.getElementById('map').getBoundingClientRect(); return { dx: Math.round(F._test.fm.x - (r.left + r.width / 2)), gps: !!document.querySelector('#findme .fm-gps'), mk: !!document.querySelector('.fm-gps-mk') }; });
-  ok('73: «Де я?» — «Знайдіть себе на карті»: круга швидкості, плашок, кнопок справа й ±100 не видно; заголовок; АЗС, Магазини й кафе, Стоянки, Супутник — вимкнені; «Я тут» неактивна «посуньте карту»; карта не стежить за позначкою',
-    a.open && a.body && !a.speed && !a.bottom && !a.top && !a.rail && !a.nudge && a.title === 'Знайдіть себе на карті' && la.join('|') === 'АЗС:false|Магазини й кафе:false|Стоянки:false|Супутник:false' && a.here.dis && /посуньте карту/.test(a.here.sub) && !a.follow && /"fuel":false/.test(a.types) && /"food":false/.test(a.types),
+  const nt0 = await app(page, () => String(!!window.__app.map.view.night));
+  ok('73: «Де я?» — «Знайдіть себе на карті»: круга швидкості, плашок, кнопок справа й ±100 не видно; заголовок; АЗС, Орієнтири, Супутник — вимкнені, «Ніч» — як зараз карта (стоянок тут немає); «Я тут» неактивна «посуньте карту»; карта не стежить за позначкою',
+    a.open && a.body && !a.speed && !a.bottom && !a.top && !a.rail && !a.nudge && a.title === 'Знайдіть себе на карті' && la.join('|') === 'АЗС:false|Орієнтири:false|Супутник:false|Ніч:' + nt0 && a.here.dis && /посуньте карту/.test(a.here.sub) && !a.follow && /"fuel":false/.test(a.types) && /"food":false/.test(a.types),
     JSON.stringify({ a, la }));
   ok('73: приціл — посередині екрана по ширині (±1 px); є «Де зник GPS» і кружечок на місці, де востаннє був GPS', Math.abs(ctr.dx) <= 1 && ctr.gps && ctr.mk, JSON.stringify(ctr));
   await shot(page, '73-findme');
   const zone = await app(page, () => { const s = window.__app.map.map.getSource('fm-zone'); const d = s && s._data; return d && d.geometry ? d.geometry.coordinates.length : 0; });
   ok('73: на карті підсвічено ділянку рейсу, куди фура могла доїхати', zone > 5, String(zone));
-  // б) перемикач «АЗС» — АЗС на карті; «Магазини й кафе» — кафе й мотелі з бази + магазини з карти; ще раз — сховано
+  // б) перемикач «АЗС» — АЗС на карті; «Орієнтири» — кафе й мотелі з бази + (поки офлайн-бази немає) магазини й кафе з карти; ще раз — сховано
   await page.click('#findme [data-fm="ly:fuel"]'); await sleep(300);
   const b1 = await fmState(), lb = await laysOf();
   ok('73: «АЗС» — увімкнено (АЗС на карті), решта лишаються вимкненими', lb[0] === 'АЗС:true' && /"fuel":true/.test(b1.types) && /"food":false/.test(b1.types), JSON.stringify(lb) + b1.types);
-  await page.click('#findme [data-fm="ly:food"]'); await sleep(300);
+  await page.click('#findme [data-fm="ly:lmk"]'); await sleep(400);
   const b2 = await fmState(), sh2 = await app(page, () => window.__app.map._shops());
-  await page.click('#findme [data-fm="ly:food"]'); await sleep(300);
+  await page.click('#findme [data-fm="ly:lmk"]'); await sleep(300);
   const sh3 = await app(page, () => window.__app.map._shops());
-  ok('73: «Магазини й кафе» — кафе й мотелі з бази на карті й магазини з самої карти увімкнено; ще дотик — вимкнено', /"food":true/.test(b2.types) && /"motel":true/.test(b2.types) && sh2.on && !sh3.on, JSON.stringify({ t: b2.types, sh2, sh3 }));
+  ok('73: «Орієнтири» — кафе й мотелі з бази на карті; офлайн-бази орієнтирів ще немає — магазини й кафе з самої карти; ще дотик — вимкнено', /"food":true/.test(b2.types) && /"motel":true/.test(b2.types) && sh2.on && !sh3.on, JSON.stringify({ t: b2.types, sh2, sh3 }));
   await shot(page, '73-findme-fuel');
   // в) дотик до місця на карті — воно стає під приціл; «Я тут» оживає й каже, що буде («на рейсі»)
   const target = await app(page, async () => { const P = window.__app.nav.pos, idx = new window.__app.core.RouteIndex(window.__app.guide.g.route.coords), a = idx.at(P.rd + 900); return { lat: a.lat, lon: a.lon, d: P.rd + 900 }; });
@@ -8803,7 +8813,7 @@ if (run('73')) try {
   for (let k = 0; k < 7; k++) { await emitN('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }
   await app(page, () => { window.__app.S.theme = 'day'; window.__app.map.applyTheme(); }); await sleep(1200);
   await page.click('#bWhere'); await page.waitForSelector('#findme:not([hidden]) .fm-here'); await sleep(600);
-  await page.click('#findme [data-fm="ly:food"]'); await sleep(400);
+  await page.click('#findme [data-fm="ly:lmk"]'); await sleep(400);
   await shot(page, '73-findme-day');
   await app(page, () => window.__reisBack()); await sleep(300);
   ok('прохід 73 без помилок JS', errors.length === 0, errors.join(' | '));
@@ -8852,6 +8862,61 @@ if (run('73')) try {
     await pg.ctx.close();
   }
 } catch (e) { ok('прохід 73 дійшов до кінця', false, e.stack); }
+
+/* ============ прохід 74 (1.1.59): офлайн-орієнтири — магазини, кафе, аптеки, пошта, церкви, СТО всієї України пачками ============ */
+if (run('74')) try {
+  LMK.on = true; LMK.req = [];
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  // а) щойно є мережа — застосунок сам кладе в телефон усі пачки (тут — дві з tests/fixtures/lmk, зібрані tools/build_lmk.py)
+  const r0 = await app(page, async () => { const L = window.__app.lmk, res = await L.auto(true), inf = await L.info(); return { res, inf }; });
+  ok('74: орієнтири сам кладе в телефон: каталог (7 місць, 2 пачки), обидві пачки в телефоні', r0.res === 'done' && r0.inf.index && r0.inf.index.total === 7 && r0.inf.have === 2 && r0.inf.n === 7, JSON.stringify({ r0, req: LMK.req }));
+  // б) «Знайдіть себе на карті» → «Орієнтири»: на карті магазин, кафе, аптека, пошта, церква, шиномонтаж; магазинів із самої карти вже не треба
+  const n = coords.length, idx0 = turnIdx[3] + 8;
+  const trip = { id: 't-lmk', a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 5600 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 5600, aD: null, viaD: null } };
+  await emitN('loc', { prov: 'gps', lat: coords[idx0][0], lon: coords[idx0][1], acc: 5, spd: 0, t: Date.now() });
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  for (let k = 0; k < 7; k++) { await emitN('sens', { var: 0.05, yaw: 0 }); await sleep(1000); }
+  await page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 8000 });
+  await page.click('#bWhere'); await page.waitForSelector('#findme:not([hidden]) .fm-here'); await sleep(400);
+  await page.click('#findme [data-fm="ly:lmk"]'); await sleep(300);
+  const at = coords[turnIdx[3] + 75];                                        // усі орієнтири зразка — на 1,5 км траси навколо
+  await app(page, async p => { const F = await import('/js/ui_findme.js'); F.lookAt({ lat: p[0], lon: p[1] }, 13.5); }, at); await sleep(900);
+  const m1 = await app(page, () => { const M = window.__app.map, f = M.map.getSource('lmk')._data; return { n: M.lmkShown(), names: (f.features || []).map(x => x.properties.k + ':' + x.properties.n).sort(), shops: M._shops().on, dot: !!M.map.getLayer('lmk-dot'), lbl: !!M.map.getLayer('lmk-lbl'), img: M.map.hasImage('lmk:S:АТБ') && M.map.hasImage('lmk:P:Нова Пошта №12') }; });
+  ok('74: «Орієнтири» — на карті з офлайн-бази: АТБ, «Кафе Затишок», Аптека, «Нова Пошта №12», Церква, Шиномонтаж — кружечки кольору виду й плашки з назвами (мальовані самі, без шрифтів карти); магазинів із самої карти не вмикаємо',
+    m1.dot && m1.lbl && m1.img && m1.names.join('|') === 'A:Аптека|C:Церква|E:Кафе Затишок|P:Нова Пошта №12|R:Шиномонтаж|S:АТБ' && !m1.shops, JSON.stringify(m1));
+  await shot(page, '74-lmk-map');
+  // в) «Ніч» — нічна / денна карта просто тут; після виходу — як було
+  const th0 = await app(page, () => ({ th: window.__app.S.theme, night: !!window.__app.map.view.night }));
+  await page.click('#findme [data-fm="night"]'); await sleep(1500);
+  const th1 = await app(page, () => ({ th: window.__app.S.theme, night: !!window.__app.map.view.night, ar: document.querySelector('#findme [data-fm="night"]').getAttribute('aria-checked'), n: window.__app.map.lmkShown() }));
+  ok('74: «Ніч» — карта перемикається на протилежну (день ↔ ніч), перемикач показує стан; орієнтири лишаються на карті', th1.night === !th0.night && th1.ar === String(th1.night) && th1.n === 6, JSON.stringify({ th0, th1 }));
+  await shot(page, '74-lmk-night');
+  await app(page, () => window.__reisBack()); await sleep(1200);
+  const th2 = await app(page, () => ({ th: window.__app.S.theme, n: window.__app.map.lmkShown(), lay: !!window.__app.map.map.getLayer('lmk-dot') }));
+  ok('74: «Назад» — тема карти та сама, що до режиму, орієнтирів на карті немає', th2.th === th0.th && th2.n === 0, JSON.stringify({ th0, th2 }));
+  // г) «Орієнтир» на «Перевірці місця»: магазини, аптеки, пошта тощо вздовж рейсу — у списку; голосом — «аптека», «нова пошта»
+  await app(page, async () => { const L = await import('/js/landmarks.js'), G = window.__app.guide.g; L.buildLandmarks(G.idx, G.route.mans || []); });     // як відкриття «Орієнтир»: рахувати у фоні
+  await page.waitForFunction(() => { const r = window.__app.lmk._test.route; return r.idx && r.idx === window.__app.guide.g.idx; }, null, { timeout: 8000 }).catch(() => {});
+  const lm = await app(page, async () => { const L = await import('/js/landmarks.js'), G = window.__app.guide.g, all = L.buildLandmarks(G.idx, G.route.mans || []);
+    const mine = all.filter(x => ['shop', 'pharm', 'post', 'church', 'car'].includes(x.ty) || (x.ty === 'e' && x.k[0] === 'o'));
+    const m1 = L.matchLandmark('бачу аптеку', all), m2 = L.matchLandmark('нова пошта', all), m3 = L.matchLandmark('атб', all);
+    return { mine: mine.map(x => x.ty + ':' + x.name + ':' + (x.side || '-') + ':' + Math.round(x.d)), p1: m1.pick ? 'pick' : m1.cands.map(x => x.ty).join(), p2: m2.pick && m2.pick.name, p3: m3.pick && m3.pick.name }; });
+  ok('74: «Орієнтир» уздовж рейсу — з офлайн-бази: магазин АТБ (праворуч), кафе (ліворуч), аптека, пошта, шиномонтаж; церква за 200 м — теж (бані видно здалеку); Полтавського «Сільпо» немає (не на рейсі)',
+    lm.mine.length === 6 && /^shop:АТБ:r:/.test(lm.mine[0]) && lm.mine.some(x => /^e:Кафе Затишок:l:/.test(x)) && lm.mine.some(x => /^pharm:Аптека:/.test(x)) && lm.mine.some(x => /^post:Нова Пошта №12:l:/.test(x)) && lm.mine.some(x => /^church:Церква:r:/.test(x)) && lm.mine.some(x => /^car:Шиномонтаж:r:/.test(x)) && !lm.mine.some(x => /Сільпо/.test(x)),
+    JSON.stringify(lm.mine));
+  // слово лише про вид («бачу аптеку») позначку не ставить (правило 1.1.55) — дає список на вибір: тут у ньому одна аптека
+  ok('74: сказане — орієнтир: «нова пошта» → «Нова Пошта №12», «атб» → АТБ (позначка); «бачу аптеку» — список на вибір з однієї аптеки (сам вид місця не називає)', lm.p1 === 'pharm' && lm.p2 === 'Нова Пошта №12' && lm.p3 === 'АТБ', JSON.stringify(lm));
+  // ґ) мережі немає взагалі — орієнтири з телефона (пам'ять програми очищено, як після перезапуску)
+  LMK.on = false;
+  const off = await app(page, async () => { const L = window.__app.lmk; L._test.reset(); const p = window.__app.P; const was = navigator.onLine;
+    const rows = await L.inBox(35.9, 49.9, 36.3, 50.2, ['S', 'E', 'A', 'P', 'C', 'R']); return { n: rows.length, names: rows.map(r => r[3]).sort() }; });
+  ok('74: без мережі (сервер не відповідає) — орієнтири з пам\'яті телефона: ті самі 6 місць', off.n === 6, JSON.stringify(off));
+  ok('прохід 74 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  LMK.on = false;
+} catch (e) { LMK.on = false; ok('прохід 74 дійшов до кінця', false, e.stack); }
 
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
 if (run('mic')) try {

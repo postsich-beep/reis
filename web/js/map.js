@@ -220,7 +220,7 @@ export function initMap() {
   });
   map.on('styleimagemissing', e => {
     if (map.hasImage(e.id)) return;
-    try { const f = e.id === 'cam-ico' ? camImage() : e.id.startsWith('fuel:') ? fuelImage(e.id.slice(5)) : null; if (f) map.addImage(e.id, f.img, { pixelRatio: f.dpr }); } catch (_) {}
+    try { const f = e.id === 'cam-ico' ? camImage() : e.id.startsWith('fuel:') ? fuelImage(e.id.slice(5)) : e.id.startsWith('lmk:') ? lmkImage(e.id.slice(4, 5), e.id.slice(6)) : null; if (f) { map.addImage(e.id, f.img, { pixelRatio: f.dpr }); if (e.id.startsWith('lmk:')) lmkImgs.add(e.id); } } catch (_) {}
   });
   // запасна страховка: якщо стиль змінився, а наших шарів немає — повертаємо їх
   map.on('styledata', () => { if (map.isStyleLoaded() && !map.getSource('route')) addLayers(); });
@@ -435,8 +435,26 @@ function fuelImage(nm) {
   x.fillStyle = '#ffffff'; x.textBaseline = 'middle'; x.fillText(nm, pad + ico + 4 * dpr, h / 2 + dpr);
   return { img: x.getImageData(0, 0, c.width, c.height), dpr };
 }
+// (1.1.59) підпис орієнтира — біла плашка з назвою і смужкою кольору виду. Малюємо самі, без шрифтів карти (як плашки АЗС):
+// працює й на офлайн-карті, і на супутнику, вдень і вночі однаково читається.
+const LMK_COL = { S: '#7c3aed', E: '#c2410c', A: '#15803d', P: '#dc2626', C: '#a16207', R: '#475569' };
+const lmkImgs = new Set();
+function lmkImage(kind, nm) {
+  const dpr = 2, fs = 12.5 * dpr, pad = 6 * dpr, bar = 4 * dpr, h = 20 * dpr, r = 5 * dpr;
+  const text = nm.length > 22 ? nm.slice(0, 21) + '…' : nm;
+  const c = document.createElement('canvas'), x = c.getContext('2d'), font = `700 ${fs}px Roboto, "Segoe UI", system-ui, sans-serif`;
+  x.font = font;
+  const w = Math.ceil(bar + pad + x.measureText(text).width + pad);
+  c.width = w; c.height = h; x.font = font;
+  x.beginPath(); x.moveTo(r, 1); x.lineTo(w - r, 1); x.quadraticCurveTo(w - 1, 1, w - 1, r); x.lineTo(w - 1, h - r); x.quadraticCurveTo(w - 1, h - 1, w - r, h - 1);
+  x.lineTo(r, h - 1); x.quadraticCurveTo(1, h - 1, 1, h - r); x.lineTo(1, r); x.quadraticCurveTo(1, 1, r, 1); x.closePath();
+  x.fillStyle = '#ffffff'; x.fill(); x.save(); x.clip(); x.fillStyle = LMK_COL[kind] || '#475569'; x.fillRect(0, 0, bar + 1, h); x.restore();
+  x.strokeStyle = 'rgba(19,23,28,.55)'; x.lineWidth = 1 * dpr; x.stroke();
+  x.fillStyle = '#13171c'; x.textBaseline = 'middle'; x.fillText(text, bar + pad, h / 2 + dpr * 0.5);
+  return { img: x.getImageData(0, 0, c.width, c.height), dpr };
+}
 function addLayers() {
-  clearTimeout(styleTimer);
+  clearTimeout(styleTimer); lmkImgs.clear();
   if (map.getSource('route')) return;
   try { if (!map.hasImage('cam-ico')) { const ci = camImage(); map.addImage('cam-ico', ci.img, { pixelRatio: ci.dpr }); } } catch (_) {}
   const w = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 6, a, 12, b, 17, c];
@@ -451,7 +469,8 @@ function addLayers() {
   map.addSource('stops', { type: 'geojson', data: EMPTY });
   map.addSource('acc', { type: 'geojson', data: EMPTY });
   map.addSource('route-bad', { type: 'geojson', data: EMPTY });
-  map.addSource('fm-zone', { type: 'geojson', data: EMPTY });       // (1.1.57) «Знайдіть себе»: ділянка рейсу, куди фура могла доїхати
+  map.addSource('fm-zone', { type: 'geojson', data: EMPTY });
+  map.addSource('lmk', { type: 'geojson', data: lmkData || EMPTY });      // (1.1.59) офлайн-орієнтири в «Знайдіть себе на карті»       // (1.1.57) «Знайдіть себе»: ділянка рейсу, куди фура могла доїхати
   map.addSource('rough', { type: 'geojson', data: EMPTY });
   map.addSource('marks', { type: 'geojson', data: EMPTY });
   map.addSource('cps', { type: 'geojson', data: EMPTY });
@@ -505,6 +524,14 @@ function addLayers() {
     'circle-stroke-color': ['case', ['==', ['get', 'sh'], 1], SHOWER_COLOR, ['match', ['get', 't'], 'c', '#e5484d', '#ffffff']],
     'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'sh'], 1], 1.6, 0.8], 12, ['case', ['==', ['get', 'sh'], 1], 3.5, 2]]
   });
+  // (1.1.59) орієнтири з офлайн-бази (lmk.js): кружечок кольору виду, назва — зблизька; під нашими АЗС і стоянками
+  { const k = ['get', 'k'], col = ['match', k, 'S', '#7c3aed', 'E', '#c2410c', 'A', '#15803d', 'P', '#dc2626', 'C', '#a16207', '#475569'];
+    map.addLayer({ id: 'lmk-dot', type: 'circle', source: 'lmk', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 14, 6, 17, 9], 'circle-color': col,
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 15, 2.2] } });
+    // назви — лише в найближчих до прицілу (властивість l), зблизька; плашки одна на одну не налазять
+    map.addLayer({ id: 'lmk-lbl', type: 'symbol', source: 'lmk', minzoom: 13, filter: ['==', ['get', 'l'], 1],
+      layout: { 'icon-image': ['concat', 'lmk:', k, ':', ['get', 'n']], 'icon-anchor': 'top', 'icon-offset': [0, 7], 'icon-allow-overlap': false, 'icon-padding': 2,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.85, 16, 1.05], 'symbol-sort-key': ['get', 'o'] } }); }
   map.addLayer({ id: 'stops-major', type: 'circle', source: 'stops', minzoom: 5, maxzoom: 9.5, filter: ['all', ['>=', ['get', 'r'], 2], ['!=', ['get', 't'], 'c']], paint: stopPaint(2.2) });
   map.addLayer({ id: 'stops-all', type: 'circle', source: 'stops', minzoom: 9.5, filter: ['!=', ['get', 't'], 'c'], paint: stopPaint(2.6) });
   // камери — значком камери (пропозиція водія): здалеку дрібніше, зблизька — як справжній знак
@@ -743,8 +770,7 @@ function shopsApply() {
   try { for (const id of ['fm-shop-lbl', 'fm-shop']) if (map.getLayer(id)) map.removeLayer(id); } catch (_) {}
   if (!shopsOn) return;
   const s = shopSrc(); if (!s) return;
-  let font = null;
-  try { for (const l of map.getStyle().layers || []) { const f = l.layout && l.layout['text-font']; if (Array.isArray(f) && f.every(x => typeof x === 'string')) { font = f; break; } } } catch (_) {}
+  const font = styleFont();
   const k = ['get', s.key], shop = ['in', k, ['literal', FM_SHOP]], flt = ['any', shop, ['in', k, ['literal', FM_EAT]]];
   const night = view.night || satOn(), before = map.getLayer('stops-major') ? 'stops-major' : undefined;
   try {
@@ -759,6 +785,26 @@ function shopsApply() {
 }
 export function showShops(on) { if (shopsOn === !!on) return; shopsOn = !!on; shopsApply(); }
 export const _shops = () => ({ on: shopsOn, src: map ? shopSrc() : null, layer: !!(map && map.getLayer('fm-shop')) });
+// (1.1.59) орієнтири для карти: [[lat, lon, вид, назва], ...] або null — сховати
+let lmkData = null;
+// at — приціл {lat, lon}: показуємо найближчі до нього LMK_MAX місць, назви — у LMK_LBL найближчих (у місті їх тисячі на екран)
+const LMK_MAX = 1500, LMK_LBL = 220;
+export function showLmk(rows, at) {
+  if (rows && rows.length) {
+    const kx = at ? Math.cos(at.lat * Math.PI / 180) : 1, dist = r => at ? Math.hypot(r[0] - at.lat, (r[1] - at.lon) * kx) : 0;
+    const srt = rows.map(r => [r, dist(r)]).sort((a, b) => a[1] - b[1]).slice(0, LMK_MAX);
+    lmkData = { type: 'FeatureCollection', features: srt.map(([r], i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [r[1], r[0]] }, properties: { k: r[2], n: r[3], l: i < LMK_LBL ? 1 : 0, o: i } })) };
+  } else lmkData = null;
+  const src = map && map.getSource && map.getSource('lmk'); if (src) src.setData(lmkData || EMPTY);
+  // картинки-підписи, яких уже немає на екрані, не накопичуємо
+  if (map && lmkImgs.size > 700) { const keep = new Set((lmkData ? lmkData.features : []).map(f => 'lmk:' + f.properties.k + ':' + f.properties.n)); for (const id of [...lmkImgs]) if (!keep.has(id)) { try { map.removeImage(id); } catch (_) {} lmkImgs.delete(id); } }
+}
+export const lmkShown = () => lmkData ? lmkData.features.length : 0;
+// шрифт підписів, який є в поточному стилі (онлайн — свої, офлайн — з web/vendor/glyphs); немає — підписів не робимо
+function styleFont() {
+  try { for (const l of map.getStyle().layers || []) { const f = l.layout && l.layout['text-font']; if (Array.isArray(f) && f.every(x => typeof x === 'string')) return f; } } catch (_) {}
+  return null;
+}
 // (1.1.58) «Де зник GPS»: кружечок і час на місці, де востаннє був справжній GPS (лише в «Знайдіть себе на карті»)
 let fmGpsM = null;
 export function showFmGps(p, label) {

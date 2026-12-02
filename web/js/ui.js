@@ -2124,6 +2124,7 @@ export function initUI() {
   bus.on('addrMiss', () => { const z = mapM.map ? mapM.map.getZoom() : 0, now = Date.now(); if (!offlineActive() || z < mapM.HOUSE_Z || now - addrMissT < 600000) return; addrMissT = now; toast(t(!addrAutoOn() ? 'addrMissOff' : addrWaitsWifi() ? 'addrMissWifi' : 'addrMissToast'), 'yellow', 9000); });
   // уся Україна вперше лягла в телефон сама — кажемо один раз (щомісячні оновлення — мовчки)
   bus.on('addrAuto', o => { if (o && o.first) toast(t('addrAutoDone'), 'green', 7000); });
+  bus.on('lmk', o => { if (o && o.auto === 'done' && o.first) toast(t('lmkAutoDone', o.total), 'green', 8000); });      // (1.1.59) офлайн-орієнтири вперше в телефоні
   bus.on('hazards', () => refresh('trip'));
   bus.on('view', railState);
   bus.on('settings', k => { railState(); if (k === 'glass') applyGlass(); if (k === 'lang') { staticLabels(); hud(); stripUpdate(); } if (k === 'lookahead') stripUpdate(); });

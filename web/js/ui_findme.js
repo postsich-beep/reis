@@ -1,6 +1,6 @@
 // «Знайдіть себе на карті» (1.1.57, прохання власника 02.12) — що відкриває кнопка «Де я?» без GPS.
 // Не інформаційний екран, а чиста карта на весь екран: зверху — заголовок, «Деталі» (екран «Перевірка місця», як і був) і пошук
-// адреси; праворуч — перемикачі того, що видно з дороги (АЗС, магазини й кафе, стоянки; спершу вимкнено) і «Супутник»; посередині —
+// адреси; праворуч — перемикачі того, що видно з дороги (АЗС, «Орієнтири»; спершу вимкнено), «Супутник» і «Ніч»; посередині —
 // приціл; ліворуч унизу — «Де зник GPS»; унизу — «Назад» і «Я тут». Водій посуває карту (або торкається місця — воно стає під
 // приціл) і тисне «Я тут». (1.1.58, власник) «Я тут» режим не закриває: позначка стає туди, рейс перебудовується, на екрані
 // написано, що зроблено; уточнити — посунути ще раз, вийти — «Назад».
@@ -17,32 +17,53 @@ import { $, ICON, toast, closePanel, currentPanel, esc, MT_PIC } from './ui_base
 import { openSearch } from './ui_search.js';
 import { setFindAnchor, homeArea } from './searchctx.js';
 import { openWhere } from './ui_where.js';
+import * as LK from './lmk.js';
 import { loc } from './locate.js';
 import * as P from './platform.js';
 import { t } from './i18n.js';
 
 // шари-перемикачі (як у «Місцях»): що з дороги впізнається за вивіскою. Камер, душу, подій тут немає — з дороги їх не впізнати.
-// (1.1.58, власник) «Магазини й кафе» — одна кнопка: кафе й мотелі з нашої бази + магазини, супермаркети й кафе з самої карти (map.showShops)
-export const FM_LAYERS = [['fuel', ['fuel'], 'fmFuel', '#0e6f8a'], ['food', ['food', 'motel'], 'fmFood', '#c2410c'], ['park', ['park'], 'fmPark', '#1d4ed8']];
+// (1.1.59, власник) «Орієнтири» — одна кнопка на все, до чого можна прив'язатися: магазини, кафе, аптеки, пошта, церкви, СТО з офлайн-бази
+// (lmk.js) + кафе й мотелі з бази піт-стопів; поки офлайн-бази в телефоні немає — магазини й кафе з самої карти (map.showShops).
+// «Стоянки» прибрано (власник: у пошуку себе не потрібні). [ключ, види бази піт-стопів, надпис, колір, види офлайн-орієнтирів]
+export const FM_LAYERS = [['fuel', ['fuel'], 'fmFuel', '#0e6f8a', []], ['lmk', ['food', 'motel'], 'fmLmk', '#7c3aed', ['S', 'E', 'A', 'P', 'C', 'R']]];
 // zoom — з яким масштабом відкриваємо; here — куди наблизити знайдене пошуком; snapPx/snapMin — «біля лінії рейсу» (пікселів / метрів);
 // zoneFit — коридор до стількох метрів показуємо цілком; undoMs — скільки можна скасувати «Я тут»
 export const FM = { zoom: 13.5, here: 15.5, snapPx: 70, snapMin: 150, zoneFit: 15000, undoMs: 10000, corPad: 3000 };
 const SAVE_KEY = 'reis.fmSave';
 const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null, done: null, doneT: 0 };
-const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) }, mapType: S.mapType });
-function restore(v) { if (!v) return; S.mapStopTypes = v.mapStopTypes; S.mapStops = v.mapStops; if (v.mapType && S.mapType !== v.mapType) S.mapType = v.mapType; mapM.showShops(false); }
+const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) }, mapType: S.mapType, theme: S.theme });
+function restore(v) { if (!v) return; S.mapStopTypes = v.mapStopTypes; S.mapStops = v.mapStops; if (v.mapType && S.mapType !== v.mapType) S.mapType = v.mapType; if (v.theme && S.theme !== v.theme) S.theme = v.theme; mapM.showShops(false); mapM.showLmk(null); }
 function applyLayers() {
   const m = { ...(S.mapStopTypes || {}) };
   for (const k of ['fuel', 'food', 'park', 'motel', 'shower', 'cam']) m[k] = false;
   for (const [k, keys] of FM_LAYERS) if (fm.on[k]) for (const kk of keys) m[kk] = true;
   S.mapStopTypes = m; if (S.mapStops === false) S.mapStops = true;
-  mapM.showShops(!!fm.on.food);
+  lmkSync();
+}
+// офлайн-орієнтири в межах екрана (після кожного зсуву карти); без бази в телефоні — магазини й кафе з самої карти
+const lmkKinds = () => FM_LAYERS.filter(l => fm.on[l[0]]).flatMap(l => l[4]);
+let lmkTm = null, lmkSeq = 0;
+function lmkSync() {
+  clearTimeout(lmkTm);
+  const kinds = lmkKinds();
+  mapM.showShops(kinds.length > 0 && !LK.lmk.index);
+  if (!kinds.length) { mapM.showLmk(null); return; }
+  lmkTm = setTimeout(async () => {
+    const map = mapM.map; if (!fm.open || !map) return;
+    if (map.getZoom() < LK.LMK.minZoom) { mapM.showLmk(null); return; }
+    const b = map.getBounds(), my = ++lmkSeq;
+    const rows = await LK.inBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), kinds);
+    if (my === lmkSeq && fm.open) { mapM.showLmk(rows, crossGeo()); mapM.showShops(!LK.lmk.index); }
+  }, 200);
 }
 export const isOpen = () => fm.open;
 
 const PIC = {
   fuel: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 20V5.6A1.6 1.6 0 0 1 7.1 4h4.8a1.6 1.6 0 0 1 1.6 1.6V20"/><path d="M4 20h11"/><path d="M7.6 7.4h3.8v3.2H7.6z" fill="#fff" stroke="none"/><path d="M13.5 11.2h1.3a1.5 1.5 0 0 1 1.5 1.5v3.8a1.5 1.5 0 0 0 3 0V8.6L17 6.2"/></svg>',
   food: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2.2l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h8.4a1.6 1.6 0 0 0 1.6-1.2L20.5 8H6.2"/><circle cx="9.5" cy="19.6" r="1.4" fill="#fff" stroke="none"/><circle cx="17" cy="19.6" r="1.4" fill="#fff" stroke="none"/></svg>',
+  lmk: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h14v8.2H5z"/><path d="M12 12.7V20"/><path d="M8.5 20h7"/><path d="M8.3 8.6h7.4"/></svg>',
+  night: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="#fff" stroke="none"/></svg>',
   gps: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.6a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><path d="M12 7.6v3l1.9 1.3"/></svg>',
   park: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.2 20.2V4h4.9a4.6 4.6 0 0 1 0 9.2H8.2"/></svg>'
 };
@@ -53,8 +74,10 @@ function satHtml() {
 }
 const clock = ts => fmtClock(new Date(ts));
 const ago = ts => fmtDur(Math.max(60, (Date.now() - ts) / 1000));
+// (1.1.59, власник) «Ніч» — день / ніч карти просто тут; тимчасово, як і решта перемикачів
+const nightHtml = () => { const on = !!mapM.view.night; return `<button class="fm-ly fm-night${on ? ' on' : ''}" data-fm="night" role="switch" aria-checked="${on}" aria-label="${esc(t('fmNightAria'))}"><i style="background:#334155">${PIC.night}</i><span>${t('fmNight')}</span></button>`; };
 function html() {
-  const lay = FM_LAYERS.map(([k, , lbl, col]) => `<button class="fm-ly${fm.on[k] ? ' on' : ''}" data-fm="ly:${k}" role="switch" aria-checked="${!!fm.on[k]}" aria-label="${esc(t('fmLyAria', t(lbl)))}"><i style="background:${col}">${PIC[k]}</i><span>${t(lbl)}</span></button>`).join('') + satHtml();
+  const lay = FM_LAYERS.map(([k, , lbl, col]) => `<button class="fm-ly${fm.on[k] ? ' on' : ''}" data-fm="ly:${k}" role="switch" aria-checked="${!!fm.on[k]}" aria-label="${esc(k === 'lmk' ? t('fmLmkAria') : t('fmLyAria', t(lbl)))}"><i style="background:${col}">${PIC[k]}</i><span>${t(lbl)}</span></button>`).join('') + satHtml() + nightHtml();
   const lg = lastGps();
   return `<div class="fm-top"><div class="fm-head"><b>${t('fmTitle')}</b><button class="fm-det" data-fm="info">${t('fmInfo')}</button></div>
     <div class="fm-sr"><button class="fm-sr-in" data-fm="search">${ICON.search}<span>${t('fmSearch')}</span></button>${P.canListen() ? `<button class="fm-mic" data-fm="mic" aria-label="${esc(t('srMicAria'))}">${ICON.mic}</button>` : ''}</div>
@@ -152,7 +175,7 @@ function hookMap() {
   const map = mapM.map; if (!map || mapHooked) return; mapHooked = true;
   const ret = on => { const c = fm.open && $('findme').querySelector('.fm-ret'); if (c) c.classList.toggle('mv', on); };
   map.on('movestart', e => { if (fm.open && e && e.originalEvent) { moved(); ret(true); } });
-  map.on('moveend', () => { if (fm.open) { ret(false); status(); } });
+  map.on('moveend', () => { if (fm.open) { ret(false); status(); if (lmkKinds().length) lmkSync(); } });
 }
 /** Довге натискання карти в цьому режимі — те саме, що дотик: місце стає під приціл (меню точки тут не відкриваємо). */
 export function pickAt(p) { if (!fm.open) return false; lookAt(p); moved(); return true; }
@@ -240,6 +263,7 @@ function onClick(e) {
   if (k === 'lastgps') { const lg = lastGps(); if (lg) { lookAt(lg, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); const el = $('findme').querySelector('.fm-done'); if (el && !fm.done) { el.querySelector('span').textContent = t('fmGpsWas', clock(lg.t), ago(lg.t)); el.querySelector('.fm-undo').hidden = true; el.hidden = false; placeLays(); placeTip(); } } return; }
   if (k === 'undo') { undoDone(); return; }
   if (k === 'sat') { satTap(b); return; }
+  if (k === 'night') { S.theme = mapM.view.night ? 'day' : 'night'; setTimeout(() => { if (!fm.open) return; const on = !!mapM.view.night; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }, 80); return; }
   if (k === 'info') { closeFindMe('info'); openWhere(loc.st !== 'ok'); return; }          // як раніше відкривала сама кнопка «Де я?»
   if (k === 'search') { search(false); return; }
   if (k === 'mic') { search(true); return; }

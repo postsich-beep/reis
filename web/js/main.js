@@ -16,6 +16,7 @@ import * as rough from './rough.js';
 import * as showers from './showers.js';
 import * as offline from './offline.js';
 import * as addr from './addr.js';
+import * as lmk from './lmk.js';
 import * as stopsdb from './stopsdb.js';
 import * as mapM from './map.js';
 import * as route from './route.js';
@@ -53,7 +54,7 @@ async function boot() {
   sensors.gyroAxes(!!S.gyroAlt);            // (1.1.23) порядок осей гіроскопа, якщо калібрування побачило, що на цьому телефоні він інший
   if (S.lang !== 'uk') S.lang = 'uk';        // (1.1.22) мова одна — українська; розділ «Мова» з налаштувань прибрано, колишній вибір «русский» скидаємо
   document.documentElement.lang = S.lang;
-  offline.init(); addr.init();
+  offline.init(); addr.init(); lmk.init();
   await offline.whenChecked(1500);        // файл офлайн-карти перевірено — карта одразу стартує з правильним джерелом
   try { mapM.initMap(); } catch (e) { log('err', 'карта не запустилась: ' + (e && e.message)); }
   bus.on('offlineReady', () => { if (mapM.map) mapM.applyMapSource(); });
@@ -70,5 +71,5 @@ async function boot() {
   setTimeout(() => b.classList.add('gone'), 500); setTimeout(() => b.remove(), 1200);
   if ('serviceWorker' in navigator && !P.isNative && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, safe, backup, sec, review, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
+window.__app = { bus, S, P, core, favs, obd, roads, hzwarn, rough, showers, nav, guide, poi, feed, track, sim, map: mapM, route, weather, offline, addr, lmk, stopsdb, vplaces, reports, limits, sfx, sensors, calib, uiCalib, journey, uiJourney, pipWin, lab, safe, backup, sec, review, ui: { ptsState, gmapsDirUrl } };   // для діагностики й автотестів
 boot().catch(e => log('err', 'запуск: ' + (e && e.stack || e)));
