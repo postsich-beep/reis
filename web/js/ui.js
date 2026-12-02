@@ -2,7 +2,7 @@
 import { bus, log, S, hav, fmtDist, fmtDur, fmtClock, fmtMS, RouteIndex } from './core.js';
 import { openObd, tileState as obdTile } from './ui_obd.js';
 import * as P from './platform.js';
-import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp, prevCp, backToCp, undoBack } from './nav.js';
+import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp, prevCp, backToCp, undoBack, startTrust } from './nav.js';
 import { chime, initSfx } from './sfx.js';
 import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
 import { poi, stopsAhead, stopLabel, restore as restorePoi, snapshot as poiSnapshot } from './poi.js';
@@ -748,7 +748,7 @@ function saveTripTap() {
   if (plan.busy) return;
   if (plan.trip) { saveCurrentTrip(); return; }
   if (!canSaveTrip()) { toast(t('tripSaveNeed'), 'yellow', 5000); const i = $('in_b'); if (i) i.focus(); return; }
-  plan.saveAfter = true; toast(t('tripSaving'), '', 4000); doBuild();        // рейс іще не прокладено: прокладаємо й одразу зберігаємо
+  plan.saveAfter = true; toast(t('tripSaving'), '', 4000); doBuild({ ask: true });        // рейс іще не прокладено: прокладаємо й одразу зберігаємо
 }
 const archDate = x => { try { return x.created ? new Date(x.created).toLocaleDateString(S.lang === 'ru' ? 'ru-RU' : 'uk-UA', { day: 'numeric', month: 'short' }) : ''; } catch (_) { return ''; } };
 function archiveHtml() {
@@ -1322,7 +1322,8 @@ function ptsPlace(p) {
  *  плашка точок на карті чекає, доки вкажуть решту. */
 function ptsSet(k, p) {
   if (!ptsPut(k, p)) return;
-  if (plan.b && ptsHasStart()) { mapBuild(); return; }
+  // (1.1.60) фініш є, старт — «моє місце», а місця немає чи воно давнє: mapBuild сам відкриє «Звідки їдемо?» (раніше — «торкніться карти»)
+  if (plan.b && (ptsHasStart() || startIsMe())) { mapBuild(); return; }
   ptsOpen(ptsNextArm(k));
 }
 const ptsHasStart = () => startIsMe() ? pos.lat != null : !!plan.a;
@@ -1330,6 +1331,8 @@ const ptsHasStart = () => startIsMe() ? pos.lat != null : !!plan.a;
 async function mapBuild() {
   if (plan.busy) return;
   if (!plan.b) { ptsOpen('b'); return; }
+  // (1.1.60) «від мого місця» без справжнього GPS: зі старої чи непідтвердженої точки мовчки не прокладаємо — «Звідки їдемо?»
+  if (startIsMe() && !startTrust()) { openFindMe({ ret: 'build' }); return; }
   if (!ptsHasStart()) { ptsOpen('a'); toast(t('ptNeedStart'), 'yellow', 6000); return; }
   plan.onMap = true; ptsOpen(null);
   await doBuild();
@@ -1520,7 +1523,7 @@ export function routeTo(p) {
 // Дім і Робота — першими серед недавніх у полях «Рейсу»
 const homeWork = () => ['home', 'work'].map(k => S[k] && S[k].lat != null ? { ...S[k], label: S[k].label, sub: t(k === 'home' ? 'srHome' : 'srWork') + (S[k].sub ? ' · ' + S[k].sub : '') } : null).filter(Boolean);
 const recentList = () => { const hw = homeWork(); return hw.concat(places.recent().filter(r => !hw.some(h => Math.abs(h.lat - r.lat) < 1e-4 && Math.abs(h.lon - r.lon) < 1e-4))).slice(0, 9); };
-async function doBuild() {
+async function doBuild(o = {}) {
   plan.err = '';
   // текст у полі без вибраної підказки — беремо перший результат пошуку
   for (const k of ['a', 'v', 'b']) {
@@ -1530,6 +1533,8 @@ async function doBuild() {
       if (r[0]) plan[k] = r[0]; else { plan.err = P.online() ? t('notFound', txt) : t('netErr'); plan.saveAfter = false; refresh('trip'); mapErr(); return; }
     } else if (!txt) plan[k] = null;
   }
+  // (1.1.60) з форми «Рейс»: старт — «моє місце», а справжнього GPS немає і місце давнє чи не підтверджене — спершу «Звідки їдемо?»
+  if (o.ask && plan.b && startIsMe() && !startTrust()) { openFindMe({ ret: 'build' }); return; }
   if (startIsMe()) plan.a = pos.lat != null ? { lat: pos.lat, lon: pos.lon, label: t('myPlace'), me: true } : null;   // «моє місце» — щоразу свіже
   if (!plan.a || !plan.b) { plan.err = t('needAB'); plan.saveAfter = false; refresh('trip'); mapErr(); return; }
   plan.busy = true; plan.trip = null; plan.off = null; refresh('trip'); if (pm) ptsRender();
@@ -1582,7 +1587,7 @@ function tripClicks(e) {
   if (sh) { closePanel(); flyTo({ lat: +sh.dataset.shlat, lon: +sh.dataset.shlon }, 15); return; }
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.act === 'build') doBuild();
+  if (d.act === 'build') doBuild({ ask: true });
   else if (d.veh) {
     S.vehicle = d.veh; if (d.mode) S.routeMode = d.mode;
     const k = vehKind(); e.currentTarget.querySelectorAll('[data-veh]').forEach(x => { x.classList.toggle('on', x.dataset.kind === k); x.setAttribute('aria-pressed', String(x.dataset.kind === k)); });
@@ -2300,7 +2305,16 @@ export function initUI() {
   $('bDevMark').onclick = e => { e.stopPropagation(); devMarkTap(); };
   // (1.1.57, власник) «Де я?» відкриває «Знайдіть себе на карті»; екран «Перевірка місця» — звідти, кнопкою «Деталі»
   $('bWhere').onclick = e => { e.stopPropagation(); openFindMe(); };
-  bus.on('fmOpen', () => { quickOpen(false); if (aim) aimEnd(); if (pm) ptsEnd(true); if (!$('pick').hidden) { $('pick').hidden = true; showPick(null); } });
+  bus.on('fmOpen', d => { quickOpen(false); if (aim) aimEnd(); if (pm) ptsEnd(!(d && d.ret)); if (!$('pick').hidden) { $('pick').hidden = true; showPick(null); } });
+  // (1.1.60) з «кімнати» повернулись: «Прокласти маршрут» — прокладаємо від поставленого місця; «Назад» без місця — як і раніше, старт на карті
+  bus.on('fmState', d => {
+    if (!d || d.open || d.ret !== 'build' || g.active) return;
+    if (d.why === 'go' || d.why === 'gps') { if (plan.b) mapBuild(); }           // місце поставили (чи повернувся GPS) — прокладаємо звідси
+    else if (d.why === 'back') {                                                  // вийшли «Назад»: фініш не губимо — плашка точок із «Маршрут»
+      plan.saveAfter = false; if (!plan.b) return;
+      if (startTrust()) ptsOpen(null); else { ptsOpen('a'); toast(t('ptNeedStart'), 'yellow', 6000); }
+    }
+  });
   locEvents();
   $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); P.vibrate(15); };
   // мережа зникла / повернулась: мініатюра на кнопці і — якщо вибрано супутник — коротко водієві

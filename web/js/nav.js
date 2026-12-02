@@ -1259,6 +1259,23 @@ export function benchRestart(opts = {}) {
 /* ---------- (1.1.53) протокол «Де я?» (locate.js): що nav.js знає про місце й чим може допомогти ---------- */
 // Коридор досяжності вздовж рейсу від останнього точного місця (reis.lastGood): назад фура не їхала, вперед — не далі, ніж
 // 1,25 × найбільша швидкість × час + 3 км. null — рейсу чи якоря немає, або якір не біля цього рейсу (тоді шукаємо по всьому рейсу).
+/** (1.1.60) Чи можна прокладати рейс «від мого місця», не питаючи людину: справжній GPS; свіжа точка вишок / Wi-Fi; щойно втрачений
+ *  GPS (розрахунок ще не розійшовся); місце, яке людина сама поставила чи поправила кілька хвилин тому. Давня чи непідтверджена
+ *  точка — ні: тоді програма спершу просить знайти себе на карті («Звідки їдемо?»), а не мовчки прокладає рейс зі старого місця. */
+export const START_TRUST = { net: 300000, dr: 120000, manual: 600000 };
+export function startTrust(now = Date.now()) {
+  if (pos.sim || pos.mode === 'gps') return true;
+  if (pos.lat == null || pos.unconf) return false;
+  if (now - manualAt < START_TRUST.manual) return true;
+  if (pos.mode === 'approx') return (pos.approxAge || 0) * 1000 + (now - approxT) < START_TRUST.net;
+  if (pos.mode === 'dr') return pos.reason !== 'manual' && now - pos.lostSince < START_TRUST.dr;
+  return false;
+}
+/** (1.1.60) Коло досяжності без рейсу: від місця, де востаннє був справжній GPS, фура не могла від'їхати далі — метри; null — GPS не було. */
+export function reachFromGps(now = Date.now()) {
+  const g = lastGps(); if (!g) return null;
+  return { lat: g.lat, lon: g.lon, t: g.t, r: 1.25 * VMAX() * Math.max(0, now - g.t) / 1000 + 3000 };
+}
 export function reachCorridor(now = Date.now()) {
   if (!route) return null;
   const a = lastGoodGet(); if (!a) return null;
