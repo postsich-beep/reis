@@ -2448,7 +2448,8 @@ if (run('20')) try {
   await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 15000 });
   const r1 = routeReqs.slice(n0).map(q => q.costing + ':' + cls(q));
   const w1 = await app(page, () => (document.querySelector('#routePick .rp-warn') || { textContent: '' }).textContent);
-  ok('сервер «шляху для фури немає» — програма сама пробує від основних доріг і знаходить рейс для фури', r1.join() === 'truck:,truck:,truck:unclassified,truck:tertiary' && /перенесено на найближчу основну дорогу/.test(w1) && await app(page, () => window.__app.ui ? true : true), JSON.stringify({ r1, w1 }));
+  // (1.1.66) було 'truck:,truck:,truck:unclassified,truck:tertiary': другий запит був повтором першого без заборони ґрунту; тепер перший і так без неї
+  ok('сервер «шляху для фури немає» — програма сама пробує від основних доріг і знаходить рейс для фури', r1.join() === 'truck:,truck:unclassified,truck:tertiary' && /перенесено на найближчу основну дорогу/.test(w1) && await app(page, () => window.__app.ui ? true : true), JSON.stringify({ r1, w1 }));
   await page.click('#routePick [data-rp="x"]'); await sleep(1600);
   // 2) для фури проїзду немає зовсім — звичайний маршрут із червоним попередженням, водій вирішує
   n0 = routeReqs.length;
@@ -2457,7 +2458,7 @@ if (run('20')) try {
   await page.waitForSelector('#routePick [data-rp="go"]', { timeout: 15000 });
   const r2 = routeReqs.slice(n0).map(q => q.costing + ':' + cls(q));
   const w2 = await app(page, () => { const w = document.querySelector('#routePick .rp-warn.red'); return w ? w.textContent : ''; });
-  ok('для фури зовсім немає (і дорогою зі знаком «фурам заборонено» теж) — звичайний маршрут з червоним «Для фури проїзду не знайшлося… їдьте за знаками»', r2.join() === 'truck:,truck:,truck:unclassified,truck:tertiary,truck:,auto:' && routeReqs[n0].costing_options.truck.exclude_unpaved === true && routeReqs[n0 + 1].costing_options.truck.exclude_unpaved === undefined && routeReqs[n0 + 4].costing_options.truck.hgv_no_access_penalty === 600 && /Для фури проїзду не знайшлося/.test(w2) && /їдьте за знаками/.test(w2), JSON.stringify({ r2, w2 }));
+  ok('для фури зовсім немає (і дорогою зі знаком «фурам заборонено» теж) — звичайний маршрут з червоним «Для фури проїзду не знайшлося… їдьте за знаками»', r2.join() === 'truck:,truck:unclassified,truck:tertiary,truck:,auto:' && routeReqs[n0].costing_options.truck.exclude_unpaved === undefined && routeReqs[n0 + 3].costing_options.truck.hgv_no_access_penalty === 600 && /Для фури проїзду не знайшлося/.test(w2) && /їдьте за знаками/.test(w2), JSON.stringify({ r2, w2 }));
   await shot(page, '22-truck-nopath');
   await page.click('#routePick [data-rp="x"]'); await sleep(300);
   // 3) і звичайного немає — помилка людською мовою, без англійської
@@ -3000,9 +3001,10 @@ if (run('26')) try {
   await build(); await sleep(400);
   rq = routeReqs.slice(n0);
   const w3 = await app(page, () => ({ soft: (document.querySelector('#routePick .rp-warn.soft') || { textContent: '' }).textContent, red: !!document.querySelector('#routePick .rp-warn.red'), costing: window.__app.guide.g.active }));
-  ok('іншого шляху для фури немає — показано дорогу під знак із жовтим попередженням (а не червоний «легковий» маршрут)', rq.map(q => q.costing + ':' + (pen(q) || '')).join() === 'truck:,truck:,truck:,truck:,truck:600' && /шлях є лише дорогою зі знаком «фурам заборонено»/.test(w3.soft) && /Іншої дороги немає/.test(w3.soft) && !w3.red, JSON.stringify({ rq: rq.map(q => q.costing + ':' + (pen(q) || '')), w3 }));
+  // (1.1.66) запитів стало 4 (було 5): перший запит уже без заборони ґрунту, тож на «шляху немає» його більше не повторюємо
+  ok('іншого шляху для фури немає — показано дорогу під знак із жовтим попередженням (а не червоний «легковий» маршрут)', rq.map(q => q.costing + ':' + (pen(q) || '')).join() === 'truck:,truck:,truck:,truck:600' && /шлях є лише дорогою зі знаком «фурам заборонено»/.test(w3.soft) && /Іншої дороги немає/.test(w3.soft) && !w3.red, JSON.stringify({ rq: rq.map(q => q.costing + ':' + (pen(q) || '')), w3 }));
   await sleep(2400);
-  ok('…і зайвого запиту «варіанта» після цього немає', routeReqs.length === n0 + 5, String(routeReqs.length - n0));
+  ok('…і зайвого запиту «варіанта» після цього немає', routeReqs.length === n0 + 4, String(routeReqs.length - n0));
   await closePick();
   // 4) «Оминати» — варіант через заборону не шукаємо й не пропонуємо
   ROUTE.fn = q => q.costing === 'truck' && pen(q) ? { status: 200, body: softJson } : null;
@@ -4748,7 +4750,7 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
   const mkTrip = (cs, parts) => {
     const n = cs.length - 1, tot = parts.reduce((a, p) => a + p[2], 0), km = parts.reduce((a, p) => a + p[1], 0);
     let i0 = 0;
-    const mans = parts.map(([st, len, time], k) => { const i1 = k === parts.length - 1 ? n : Math.round(n * (k + 1) / parts.length); const m = { type: k ? 10 : 1, instruction: 'Рухайтеся: ' + st + '.', street_names: [st], length: len, time, begin_shape_index: i0, end_shape_index: i1 }; i0 = i1; return m; });
+    const mans = parts.map(([st, len, time], k) => { const i1 = k === parts.length - 1 ? n : Math.round(n * (k + 1) / parts.length); const m = { type: k ? 10 : 1, instruction: 'Рухайтеся: ' + st + '.', street_names: [st], length: len, time, begin_shape_index: i0, end_shape_index: i1 }; if (parts[k][3]) m.rough = true; i0 = i1; return m; });   // (1.1.66) четвертий елемент — позначка сервера «rough»: ґрунт або погане покриття
     mans.push({ type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n, end_shape_index: n });
     return { legs: [{ shape: enc6(cs), maneuvers: mans, summary: { length: km, time: tot } }], summary: { length: km, time: tot }, status: 0 };
   };
@@ -4778,8 +4780,8 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
     let n0 = routeReqs.length; ROUTE.fn = THREE;
     await build(page);
     const q0 = routeReqs[n0] || {}, tk = (q0.costing_options || {}).truck || {};
-    ok(`запит для фури: траси в пріоритеті (use_highways ${tk.use_highways}), без польових доріг (use_tracks ${tk.use_tracks}), житлових зон (${tk.use_living_streets}), з «ціною» проїздів дворами (${tk.service_penalty} с), без ґрунту посередині шляху (exclude_unpaved ${tk.exclude_unpaved}); і до двох запасних варіантів (alternates ${q0.alternates})`,
-      q0.costing === 'truck' && tk.use_highways === 1 && tk.use_tracks === 0 && tk.use_living_streets === 0 && tk.service_penalty === 30 && tk.exclude_unpaved === true && q0.alternates === 2 && tk.height > 0 && tk.top_speed === undefined, JSON.stringify(q0.costing_options));
+    ok(`запит для фури: траси в пріоритеті (use_highways ${tk.use_highways}), без польових доріг (use_tracks ${tk.use_tracks}), житлових зон (${tk.use_living_streets}), з «ціною» проїздів дворами (${tk.service_penalty} с), ґрунт посередині шляху програма перевіряє сама — заборони в першому запиті немає (exclude_unpaved ${tk.exclude_unpaved}); і до двох запасних варіантів (alternates ${q0.alternates})`,
+      q0.costing === 'truck' && tk.use_highways === 1 && tk.use_tracks === 0 && tk.use_living_streets === 0 && tk.service_penalty === 30 && tk.exclude_unpaved === undefined && q0.alternates === 2 && tk.height > 0 && tk.top_speed === undefined, JSON.stringify(q0.costing_options));
     // б) три картки, першою — траса Н-09, а не путівець, хоч сервер і назвав путівець першим
     const c0 = await cardsOf(page);
     ok(`три варіанти, як у Google: ${c0.cards.map(c => '«' + c.txt + '»').join(' | ')}`, c0.cards.length === 3, JSON.stringify(c0.cards.map(c => c.txt)));
@@ -4806,22 +4808,64 @@ if (run('37')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny', 'l
         real: Math.round(R.realTime(v)), realA: Math.round(R.realTime(a1)) }; });
     ok(`порядок: путівець 1000 с (≈ ${rk.real} с насправді) проти траси 1300 с — першою траса (${rk.near}); траса 1400 с (більш як на чверть довше) — уже ні (${rk.far}); однакові дороги — за часом (${rk.same})`,
       rk.near === '1300,1000' && rk.far === '1000,1400' && rk.same === '900,1000' && rk.real === 1350 && rk.realA === 1300, JSON.stringify(rk));
-    // ґ) проїзду без ґрунту немає — той самий запит ще раз, уже з ґрунтом; рейс є
-    n0 = routeReqs.length; ROUTE.fn = q => { const o = (q.costing_options || {}).truck || (q.costing_options || {}).auto || {}; return o.exclude_unpaved ? NP : THREE(q); };
-    await build(page);
-    const rq = routeReqs.slice(n0, n0 + 2).map(q => ((q.costing_options || {}).truck || {}).exclude_unpaved);
-    const c2 = await cardsOf(page);
-    ok(`без ґрунту посередині проїзду немає — ще один запит, уже з ґрунтом (${rq.join(' → ')}), і рейс прокладено (${c2.cards.length} варіанти)`, rq[0] === true && rq[1] === undefined && c2.cards.length === 3, JSON.stringify(rq));
-    await app(page, () => document.querySelector('#routePick [data-rp="x"]').click()); await sleep(1500);
+    // ґ) (1.1.66) ґрунт посередині шляху програма перевіряє сама. Було: заборона ґрунту (exclude_unpaved) у кожному запиті, і сервер
+    //    забороняв наскрізь і державну дорогу, про яку в OSM записано лише «погане покриття» (він читає це як ґрунт). Тепер перший запит —
+    //    без заборони; сервер позначає маневри з ґрунтом чи поганим покриттям (rough), а другий запит, із забороною, — лише коли треба.
+    {
+      const eu = q => ((q.costing_options || {}).truck || {}).exclude_unpaved, T1 = t => ({ status: 200, body: { trip: t } });
+      // 18 км: посередині 7 км із позначкою «rough» — на державній дорозі (Т), на місцевій (С), на державній поверх справжнього ґрунту з довідника
+      const tState = mkTrip(coords, [['вулиця Зелена', 3, 300], ['Т-99-01', 7, 600, true], ['М-06', 5, 400], ['вулиця Стрийська', 3, 350]]);
+      const tDirt = mkTrip(coords, [['вулиця Зелена', 3, 300], ['С990101', 7, 600, true], ['М-06', 5, 400], ['вулиця Стрийська', 3, 350]]);
+      const tStateU = mkTrip(coords, [['вулиця Зелена', 3, 300], ['М-06', 5, 400], ['Т-99-01', 7, 600, true], ['вулиця Стрийська', 3, 350]]);   // третя чверть шляху — там у довіднику ґрунт 1,2 км (HAZ_JSON)
+      const tEdge = mkTrip(coords, [['польова дорога', 2, 300, true], ['М-06', 13, 900], ['під’їзд до складу', 3, 350, true]]);                     // ґрунт лише на початку й у кінці
+      const tLong = mkTrip(coords, [['С990102', 11, 900, true], ['М-06', 7, 500]]);                                                               // «початок» ґрунтом на 11 км — це вже не під'їзд
+      const tPaved = mkTrip(arc(0.012), [['вулиця Польова', 3, 300], ['Н-09', 30, 2400], ['вулиця Сихівська', 4, 440]]);                           // об'їзд без ґрунту: 37 км
+      const ask = (alts = 0) => app(page, async ([a, b, n]) => { const R = window.__app.route;
+        try { const r = await R.requestRoute([{ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] }], null, 'truck', n);
+          return { km: Math.round(r.dist / 1000), roads: r.mans.map(m => m.street).filter(Boolean).join('+'), alts: r.alts.map(x => x.mans.map(m => m.street).filter(Boolean).join('+')), dirt: r.dirt || 0 }; }
+        catch (e) { return { err: String(e.message), code: e.code }; } }, [A, B, alts]);
+      const go = async (fn, alts) => { const n = routeReqs.length; ROUTE.fn = fn; const r = await ask(alts); return { r, eu: routeReqs.slice(n).map(eu) }; };
+      const show = l => l.map(x => x ? 'із забороною ґрунту' : 'без заборони').join(' → ') || '—';
+      const g1 = await go(q => T1(eu(q) ? tPaved : tState));
+      ok(`державна дорога (Т) з позначкою «погане покриття» посередині шляху — не ґрунт: один запит, без заборони (${show(g1.eu)}), рейс прямою дорогою ${g1.r.km} км (${g1.r.roads}), а не в об'їзд 37 км`,
+        g1.eu.length === 1 && g1.eu[0] === undefined && g1.r.km === 18 && /Т-99-01/.test(g1.r.roads) && !g1.r.dirt, JSON.stringify(g1));
+      const g2 = await go(q => T1(eu(q) ? tPaved : tDirt));
+      ok(`місцева дорога з ґрунтом посередині шляху — другий запит, уже із забороною (${show(g2.eu)}), і рейс в об'їзд без ґрунту: ${g2.r.km} км (${g2.r.roads})`,
+        g2.eu.length === 2 && g2.eu[0] === undefined && g2.eu[1] === true && g2.r.km === 37 && /Н-09/.test(g2.r.roads), JSON.stringify(g2));
+      const g3 = await go(q => eu(q) ? NP : T1(tDirt));
+      ok(`без ґрунту посередині проїзду немає (сервер: 442) — лишається шлях із ґрунтом: ${g3.r.km} км (${g3.r.roads}), ґрунту ${g3.r.dirt / 1000} км`,
+        g3.eu.length === 2 && g3.eu[1] === true && g3.r.km === 18 && /С990101/.test(g3.r.roads) && g3.r.dirt === 7000, JSON.stringify(g3));
+      const g4 = await go(q => T1(eu(q) ? tPaved : tEdge));
+      ok(`ґрунт лише на початку й у кінці шляху (під'їзди 2 і 3 км) — можна, як і раніше: один запит (${show(g4.eu)}), ${g4.r.km} км`, g4.eu.length === 1 && g4.r.km === 18 && /польова дорога/.test(g4.r.roads), JSON.stringify(g4));
+      const g5 = await go(q => T1(eu(q) ? tPaved : tStateU));
+      ok(`державна дорога, де в довіднику записано справжній ґрунт (вид «u»), — ґрунт: другий запит із забороною (${show(g5.eu)}), рейс в об'їзд ${g5.r.km} км`,
+        g5.eu.length === 2 && g5.eu[1] === true && g5.r.km === 37, JSON.stringify(g5));
+      const g6 = await go(q => T1(eu(q) ? tPaved : tLong));
+      ok(`«початок» ґрунтом на 11 км місцевою дорогою — уже не під'їзд (межа 10 км): другий запит із забороною (${show(g6.eu)})`, g6.eu.length === 2 && g6.eu[1] === true && g6.r.km === 37, JSON.stringify(g6));
+      const g7 = await go(q => ({ status: 200, body: { trip: tMain, alternates: [{ trip: tDirt }, { trip: tE }] } }), 2);
+      ok(`основний шлях без ґрунту, а один із запасних — із ґрунтом посередині: запит один, запасний із ґрунтом відкинуто (лишився: ${g7.r.alts.join(' | ')})`,
+        g7.eu.length === 1 && g7.r.alts.length === 1 && /E 471/.test(g7.r.alts[0]) && /Н-09/.test(g7.r.roads), JSON.stringify(g7));
+      const g8 = await go(() => NP);
+      ok(`сервер «шляху немає» (442) на перший запит — помилка одразу, без повтору (запитів: ${g8.eu.length}; було 2 — другий без заборони ґрунту)`, g8.eu.length === 1 && g8.r.code === 442, JSON.stringify(g8));
+      // на екрані: той самий випадок, що в журналі водія, — сервер без заборони веде прямою державною дорогою, із забороною — в об'їзд
+      n0 = routeReqs.length; ROUTE.fn = q => T1(eu(q) ? tPaved : tState);
+      await build(page);
+      const c2 = await cardsOf(page), txt = await app(page, () => document.getElementById('routePick').textContent.replace(/\s+/g, ' '));
+      const rq = routeReqs.slice(n0).filter(q => ((q.costing_options || {}).truck || {}).hgv_no_access_penalty !== 600).map(eu);
+      ok(`на шторці — рейс прямою дорогою з поганим покриттям: 18 км (на екрані: «${(txt.match(/\d+[,.]?\d* км/) || [''])[0]}»), об'їзду 37 км сервер не питали (запити: ${show(rq)})`,
+        rq.length === 1 && rq[0] === undefined && /18 км/.test(txt) && !/37 км/.test(txt), JSON.stringify({ rq, txt: txt.slice(0, 200), cards: c2.cards.length }));
+      await shot(page, '38-rough-state-road');
+      await app(page, () => document.querySelector('#routePick [data-rp="x"]').click()); await sleep(1500);
+    }
     // д) «на свій розсуд» і легкова — ті самі вподобання доріг
     ROUTE.fn = THREE; n0 = routeReqs.length;
     await build(page);
     await page.click('#routePick .vehm [data-kind="free"]').catch(() => {}); await page.waitForFunction(n => window.__app && true, null).catch(() => {}); await sleep(1500);
     const qf = routeReqs.slice(n0).filter(q => q.costing === 'auto').pop() || {}, fa = (qf.costing_options || {}).auto || {};
-    ok(`«як Google» (costing auto): ті самі вподобання доріг; (1.1.39) обмежувач фури серверу не передаємо (top_speed ${fa.top_speed}) — дороги вибираються, як для легковика`, fa.use_highways === 1 && fa.exclude_unpaved === true && fa.use_tracks === 0 && fa.top_speed === undefined, JSON.stringify(qf.costing_options));
+    ok(`«як Google» (costing auto): ті самі вподобання доріг; (1.1.39) обмежувач фури серверу не передаємо (top_speed ${fa.top_speed}) — дороги вибираються, як для легковика`, fa.use_highways === 1 && fa.exclude_unpaved === undefined && fa.use_tracks === 0 && fa.top_speed === undefined, JSON.stringify(qf.costing_options));
     await page.click('#routePick .vehm [data-kind="car"]').catch(() => {}); await sleep(1500);
     const qc = routeReqs[routeReqs.length - 1] || {}, ca = (qc.costing_options || {}).auto || {};
-    ok('легкова: ті самі вподобання доріг, без обмежувача фури', qc.costing === 'auto' && ca.use_highways === 1 && ca.exclude_unpaved === true && ca.top_speed === undefined, JSON.stringify(qc.costing_options));
+    ok('легкова: ті самі вподобання доріг, без обмежувача фури', qc.costing === 'auto' && ca.use_highways === 1 && ca.exclude_unpaved === undefined && ca.top_speed === undefined, JSON.stringify(qc.costing_options));
     await page.click('#routePick .vehm [data-kind="strict"]').catch(() => {}); await sleep(1200);
     ROUTE.fn = null;
     ok('прохід 38 без помилок JS', errors.length === 0, errors.join(' | '));
@@ -5870,7 +5914,7 @@ if (run('48')) try {
       const r = await R.buildRoute(tr, { alternates: 2 }); return { time: r.time, srv: r.timeSrv, costing: r.costing, alts: r.alts.length, altSrv: r.alts.map(a => a.timeSrv != null && a.time >= a.timeSrv), mans: r.mans.filter(x => x.timeSrv != null).length, sum: Math.round(r.mans.reduce((a, x) => a + x.time, 0)) }; }, coords);
     const q = routeReqs[routeReqs.length - 1], qa = (q.costing_options || {}).auto || {};
     ok(`рейс «як Google»: запит до сервера — як для легковика (costing ${q.costing}), обмежувача фури в ньому немає (top_speed ${qa.top_speed}), траси в пріоритеті (use_highways ${qa.use_highways}), до ${q.alternates + 1} варіантів, як у Google`,
-      q.costing === 'auto' && qa.top_speed === undefined && qa.use_highways === 1 && qa.exclude_unpaved === true && q.alternates === 2 && r.costing === 'auto', JSON.stringify({ q: q.costing_options, alt: q.alternates }));
+      q.costing === 'auto' && qa.top_speed === undefined && qa.use_highways === 1 && qa.exclude_unpaved === undefined && q.alternates === 2 && r.costing === 'auto', JSON.stringify({ q: q.costing_options, alt: q.alternates }));
     ok(`час у дорозі — для фури з обмежувачем 90: сервер (легковик) ${Math.round(r.srv / 60)} хв → фура ${Math.round(r.time / 60)} хв; і в основному шляху, і в запасних; сума відрізків сходиться з підсумком`,
       r.srv > 0 && r.time >= r.srv && r.mans > 0 && r.altSrv.every(Boolean) && Math.abs(r.sum - r.time) <= Math.max(60, r.time * 0.02), JSON.stringify(r));
     // легковик: час сервера без змін
