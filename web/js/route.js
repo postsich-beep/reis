@@ -3,7 +3,7 @@ import { bus, log, S, db, hav, decodePolyline6, RouteIndex, uid, sleep, TRUCK_MA
 import { getJson, http } from './platform.js';
 import { t } from './i18n.js';
 import { withGates, warmGates, scoreRoutes, applyEstimate } from './gates.js';
-import { hz, hazardsAlong, load as loadHazards } from './roads.js';
+import { hz, hazardsAlong, load as loadHazards, indexOf as routeIdx } from './roads.js';
 
 const PHOTON = 'https://photon.komoot.io';
 const UA_BBOX = '22.0,44.0,40.5,52.7';
@@ -210,7 +210,8 @@ export const oblastName = id => { const o = OBLASTS.find(o => o.id === id); retu
 export const HGV_SOFT = { ask: 600, go: 120 };            // «ціна» в'їзду під знак, секунд: варіант на вибір / «їхати завжди»
 // (1.1.31) Дороги «як у Google»: траси М і Е — у пріоритеті (use_highways 1; за замовчуванням сервер їм переваги не дає),
 // польові дороги (track), житлові зони (living street) і проїзди дворами/до заправок (service) — лише коли інакше ніяк,
-// ґрунт і щебінь — лише на початку чи в кінці шляху (exclude_unpaved), коли без них не під'їхати.
+// ґрунт і щебінь — лише на початку чи в кінці шляху, коли без них не під'їхати. (1.1.66) Заборону exclude_unpaved шлемо вже не
+// завжди, а лише другим запитом, коли в першій відповіді справді є ґрунт посередині шляху, — див. «ґрунт посередині шляху» нижче.
 export const ROAD_PREF = { use_highways: 1, use_tracks: 0, use_living_streets: 0, service_penalty: 30, exclude_unpaved: true };
 // (1.1.39) ЧОМУ ШЛЯХ БУВ НЕ ТАКИЙ, ЯК У GOOGLE. Обмежувач швидкості фури (90) ми передавали серверу як top_speed — щоб час у дорозі
 // був для фури. Але сервер (Valhalla) цим параметром ще й ВИБИРАЄ дороги: кожній дорозі, де їздять швидше за top_speed, він
@@ -254,10 +255,40 @@ export function truckTime(r, kmh = limiterKmh()) {
   r.timeSrv = r.time; r.time = Math.round(r.time + add);
   return r;
 }
+/* ---------- (1.1.66) ґрунт посередині шляху: вирішуємо самі, а не забороною на сервері ----------
+   Було (1.1.31): серверу завжди йшло exclude_unpaved — «жодного ґрунту посередині шляху». Але «ґрунтом» сервер (Valhalla) вважає й
+   асфальт, про який в OpenStreetMap записано лише «погане покриття»: smoothness=bad без surface він читає як Surface::kCompacted
+   (pbfgraphparser.cc), а це вже unpaved. Таку ділянку державної дороги він забороняв НАСКРІЗЬ: рейс обминав пряму трасу селами й
+   місцевими дорогами (у журналі водія 03.12 — 41 км замість 20), а точку на ній «підвозив» з іншого боку, з розворотом на межі ділянки.
+   Позначок якості покриття на дорогах М, Н, Р, Т — тисячі кілометрів (web/data/hazards.json, вид «s»).
+   Тепер: питаємо БЕЗ заборони. Сервер сам позначає маневри, де є ґрунт чи погане покриття (rough). Якщо посередині шляху таких
+   немає або вони на державній дорозі (М, Н, Е, Р, Т) і про справжній ґрунт там у довіднику нічого (вид «u») — беремо цей шлях.
+   Інакше — другий запит, уже із забороною (як було). Початок і кінець шляху ґрунтом — можна, як і раніше. */
+export const DIRT = { edge: 10000 };       // «початок» і «кінець» шляху, де ґрунт дозволено: не довше стількох метрів кожен
+/** Скільки метрів справжнього ґрунту посередині шляху (0 — немає). Державна дорога з позначкою лише про якість покриття — не ґрунт. */
+export function dirtMid(r) {
+  const ms = ((r && r.mans) || []).filter(m => m.len > 0);
+  if (!ms.some(m => m.rough)) return 0;
+  let a = 0, b = ms.length - 1, la = 0, lb = 0;
+  while (a <= b && ms[a].rough && la + ms[a].len <= DIRT.edge) la += ms[a++].len;
+  while (b >= a && ms[b].rough && lb + ms[b].len <= DIRT.edge) lb += ms[b--].len;
+  let dirt = 0, cum = null, hzs = null;
+  for (let i = a; i <= b; i++) {
+    const m = ms[i]; if (!m.rough) continue;
+    if (roadCat(m.streets) === 'c') { dirt += m.len; continue; }             // місцева дорога чи вулиця без номера траси
+    if (!hz.ready) continue;                                                // довідника ще немає — державній дорозі віримо
+    if (!cum) { const ix = routeIdx(r); cum = ix && ix.cum; hzs = hazardsAlong(r); }
+    if (!cum) continue;
+    const d0 = cum[m.i0] || 0, d1 = cum[Math.min(m.i1, cum.length - 1)] || d0;
+    if (hzs.some(h => h.kind === 'u' && h.d1 > d0 && h.d0 < d1)) dirt += m.len;   // у OSM прямо записано: ґрунт, щебінь
+  }
+  return dirt;
+}
+const hasRough = r => (r.mans || []).some(m => m.rough);
 // pts: [{lat,lon,type}], перший і останній — зупинки, проміжні — «through» (маршрут проходить крізь точку)
 // snap — «чіпляти» точки лише за дороги не нижче цього класу ('unclassified' — без дворів, заправок, житлових вуличок;
 // 'tertiary' — лише траси й проспекти) і лише за добре з'єднані ділянки
-// paved — спершу без ґрунтових доріг посередині шляху; якщо так проїзду немає (442) — ще раз, уже з ними (у глушині буває лише ґрунт)
+// paved — стежити, щоб посередині шляху не було ґрунту (див. вище); false — брати шлях, який дав сервер (у глушині буває лише ґрунт)
 // dims — рейс «як Google» для фури: габарити в запиті auto (див. autoOptions)
 export async function requestRoute(pts, heading, costing = 'truck', alternates = 0, snap = null, soft = 0, paved = true, dims = false) {
   const locations = pts.map((p, i) => {
@@ -271,24 +302,35 @@ export async function requestRoute(pts, heading, costing = 'truck', alternates =
     if (p.cls) { l.search_filter = { ...(l.search_filter || {}), min_road_class: p.cls }; }
     return l;
   });
-  const body = {
-    locations, costing, costing_options: costing === 'truck' ? { truck: truckOptions(soft) } : costing === 'auto' ? autoOptions(dims) : {},
-    units: 'kilometers', language: S.lang === 'ru' ? 'ru-RU' : 'uk-UA', directions_type: 'instructions'
+  const opts = costing === 'truck' ? { truck: truckOptions(soft) } : costing === 'auto' ? autoOptions(dims) : {};
+  const ask = async noDirt => {
+    const body = { locations, costing, costing_options: {}, units: 'kilometers', language: S.lang === 'ru' ? 'ru-RU' : 'uk-UA', directions_type: 'instructions' };
+    for (const k in opts) { body.costing_options[k] = { ...opts[k] }; if (!noDirt) delete body.costing_options[k].exclude_unpaved; }
+    if (alternates > 0 && pts.length === 2) body.alternates = alternates;      // запасні варіанти — лише для А → Б без проміжних
+    // GET із параметром json — «простий» запит, сервер відповідає сторінкам без попередньої перевірки CORS.
+    const r = await http(S.routeUrl.replace(/\/+$/, '') + '/route?json=' + encodeURIComponent(JSON.stringify(body)), { timeout: 45000 });
+    let j; try { j = JSON.parse(r.text); } catch (_) { throw new Error('HTTP ' + r.status); }
+    if (r.status !== 200 || !j.trip) { const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.error_code; throw e; }
+    const main = truckTime(parseTrip(j.trip));
+    main.alts = [];
+    for (const a of j.alternates || []) { try { if (a && a.trip) main.alts.push(truckTime(parseTrip(a.trip))); } catch (_) {} }
+    return main;
   };
-  if (!paved) for (const k in body.costing_options) delete body.costing_options[k].exclude_unpaved;
-  if (alternates > 0 && pts.length === 2) body.alternates = alternates;      // запасні варіанти — лише для А → Б без проміжних
-  // GET із параметром json — «простий» запит, сервер відповідає сторінкам без попередньої перевірки CORS.
-  const r = await http(S.routeUrl.replace(/\/+$/, '') + '/route?json=' + encodeURIComponent(JSON.stringify(body)), { timeout: 45000 });
-  let j; try { j = JSON.parse(r.text); } catch (_) { throw new Error('HTTP ' + r.status); }
-  if (r.status !== 200 || !j.trip) {
-    const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.error_code;
-    if (paved && e.code === 442 && (costing === 'truck' || costing === 'auto')) { await sleep(1100); return requestRoute(pts, heading, costing, alternates, snap, soft, false, dims); }
-    throw e;
+  const free = await ask(false);
+  if (!paved || !(costing === 'truck' || costing === 'auto')) return free;
+  // (1.1.66) ґрунт посередині шляху — дивимось самі. Довідник проблемних місць потрібен, лише коли сервер позначив щось як «rough».
+  if (!hz.ready && (hasRough(free) || free.alts.some(hasRough))) { try { await Promise.race([loadHazards(), sleep(1500)]); } catch (_) {} }
+  const bad = dirtMid(free);
+  if (!bad) {
+    const n = free.alts.length; free.alts = free.alts.filter(a => !dirtMid(a));
+    if (hasRough(free)) log('info', 'рейс: сервер позначив погане покриття чи ґрунт, але посередині шляху це лише державна дорога (або початок і кінець) — їдемо нею');
+    if (free.alts.length < n) log('info', `рейс: запасних варіантів із ґрунтом посередині шляху відкинуто — ${n - free.alts.length}`);
+    return free;
   }
-  const main = truckTime(parseTrip(j.trip));
-  main.alts = [];
-  for (const a of j.alternates || []) { try { if (a && a.trip) main.alts.push(truckTime(parseTrip(a.trip))); } catch (_) {} }
-  return main;
+  log('info', `рейс: посередині шляху ґрунт (${Math.round(bad / 100) / 10} км) — питаю сервер ще раз, без ґрунту`);
+  await sleep(1100);                                         // публічний сервер — не частіше запиту на секунду
+  try { return await ask(true); }
+  catch (e) { log('warn', `рейс: без ґрунту посередині проїзду немає (${e.code || e.message}) — лишаю шлях із ґрунтом`); free.dirt = bad; return free; }
 }
 // Головні дороги маршруту для картки варіанта: «М-06, Н-01» — за довжиною
 export function mainRoads(r, n = 3) {
@@ -386,7 +428,8 @@ export function parseTrip(trip) {
         type: m.type, ins: m.instruction || '', alert: m.verbal_transition_alert_instruction || '',
         pre: m.verbal_pre_transition_instruction || m.instruction || '', post: m.verbal_post_transition_instruction || '',
         street: (m.street_names || [])[0] || '', streets: m.street_names || [], len: (m.length || 0) * 1000, time: m.time || 0,
-        i0: base + m.begin_shape_index, i1: base + m.end_shape_index, exits: m.roundabout_exit_count || 0
+        i0: base + m.begin_shape_index, i1: base + m.end_shape_index, exits: m.roundabout_exit_count || 0,
+        ...(m.rough ? { rough: true } : {})                 // (1.1.66) на маневрі є ґрунт або погане покриття (за даними сервера)
       });
     }
     dist += (leg.summary && leg.summary.length || 0) * 1000; time += (leg.summary && leg.summary.time || 0);
