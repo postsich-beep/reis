@@ -21,7 +21,7 @@ import * as P from './platform.js';
 import { shownPts, recording as jrLive, segments as jrSegments, geojson as jrGeo, SPEED_COLORS } from './journey.js';
 
 export let map = null;
-export const view = { follow: true, north: false, night: false, zoomBias: 0, blank: false, lastTouch: 0 };
+export const view = { follow: true, north: false, night: false, zoomBias: 0, blank: false, lastTouch: 0, hold: false };   // hold — «Знайдіть себе на карті»: карта сама до позначки не повертається
 const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8e4da' } }] };
 
 /* ---------- кеш: усе, що карта бере з мережі, осідає в IndexedDB ---------- */
@@ -273,7 +273,8 @@ export function initMap() {
   window.addEventListener('resize', () => { cam.anc = null; if (view.follow) follow(true); });
   setInterval(() => {
     applyTheme();
-    if (!view.follow && S.autoCenter && !jv && Date.now() - view.lastTouch > 12000 && (g.active || pos.spd > 3)) setFollow(true);   // поїздку з архіву роздивляються скільки треба
+    // поїздку з архіву роздивляються скільки треба; (1.1.63) і себе на карті шукають скільки треба — приціл з-під очей не тікає
+    if (!view.follow && S.autoCenter && !jv && !view.hold && Date.now() - view.lastTouch > 12000 && (g.active || pos.spd > 3)) setFollow(true);
   }, 3000);
   applyTheme();
   return map;

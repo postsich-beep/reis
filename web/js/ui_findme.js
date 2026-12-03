@@ -37,9 +37,13 @@ import { t } from './i18n.js';
 export const FM_LAYERS = [['fuel', ['fuel'], 'fmFuel', '#0e6f8a', false], ['lmk', ['food', 'motel'], 'fmLmk', '#7c3aed', true]];
 // zoom — з яким масштабом відкриваємо; here — куди наблизити знайдене пошуком; snapPx/snapMin — «біля лінії рейсу» (пікселів / метрів);
 // zoneFit — коридор до стількох метрів показуємо цілком; undoMs — скільки можна скасувати «Я тут»
-export const FM = { zoom: 13.5, here: 15.5, snapPx: 70, snapMin: 150, zoneFit: 15000, undoMs: 30000, corPad: 3000 };
+// (1.1.63) дотик до карти — крок масштабу довкола прицілу: zMin…zMax — межі, tapStep — крок (1 = удвічі), tapMs — плавність,
+// tapPause — перепочили стільки — дотик знову наближає; tapSlop — на скільки точок палець може здригнутись і лишитись «дотиком»;
+// tapWait — скільки чекаємо «клік» після відпущеного пальця, перш ніж рушити самим
+export const FM = { zoom: 13.5, here: 15.5, snapPx: 70, snapMin: 150, zoneFit: 15000, undoMs: 30000, corPad: 3000,
+  zMin: 5, zMax: 18, tapStep: 1, tapMs: 300, tapPause: 2500, tapSlop: 12, tapWait: 140, tipMs: 2600 };
 const SAVE_KEY = 'reis.fmSave';
-const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null, done: null, doneT: 0, ret: '', laysTop: 0 };
+const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null, done: null, doneT: 0, ret: '', laysTop: 0, tapDir: 1, tapT: 0, zT: null, zTt: 0, touchT: 0, pend: 0, tipTm: 0 };
 const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) }, mapType: S.mapType, theme: S.theme });
 function restore(v) { if (!v) return; S.mapStopTypes = v.mapStopTypes; S.mapStops = v.mapStops; if (v.mapType && S.mapType !== v.mapType) S.mapType = v.mapType; if (v.theme && S.theme !== v.theme) S.theme = v.theme; mapM.showShops(false); mapM.showLmk(null); }
 function applyLayers() {
@@ -95,7 +99,7 @@ function html() {
     <div class="fm-sr"><button class="fm-sr-in" data-fm="search">${ICON.search}<span>${t('fmSearch')}</span></button>${P.canListen() ? `<button class="fm-mic" data-fm="mic" aria-label="${esc(t('srMicAria'))}">${ICON.mic}</button>` : ''}</div>
     <div class="fm-note" hidden>${t('fmMoving')}</div><div class="fm-done" hidden><span aria-live="polite"></span><button class="fm-undo" data-fm="undo">${t('fmUndo')}</button></div></div>
     <div class="fm-lays" role="group" aria-label="${esc(t('fmLays'))}">${lay}</div>
-    <div class="fm-ret" aria-hidden="true"><i class="d"></i><i class="n"></i><i class="s"></i><i class="w"></i><i class="e"></i></div><div class="fm-tip">${t('fmTip')}</div>
+    <div class="fm-ret" aria-hidden="true"><i class="d"></i><i class="n"></i><i class="s"></i><i class="w"></i><i class="e"></i></div><div class="fm-tip">${t('fmTip')}<small>${t('fmTipTap')}</small></div>
     ${lg ? `<button class="fm-ly fm-gps" data-fm="lastgps" aria-label="${esc(t('fmGpsLastAria'))}"><i style="background:#475569">${PIC.gps}</i><span>${t('fmGpsLast')}</span></button>` : ''}
     <div class="fm-side"><button class="rb fm-zm" data-fm="zin" aria-label="${esc(t('fmZoomIn'))}">${ICON.plus}</button><button class="rb fm-zm" data-fm="zout" aria-label="${esc(t('fmZoomOut'))}">${ZOUT}</button><button class="rb fm-me" data-fm="me" aria-label="${esc(t('fmMe'))}">${ICON.center}</button></div>
     <div class="fm-bot"><button class="btn fm-back" data-fm="back">${ICON.arrowL}<span>${t('fmBack')}</span></button>
@@ -128,7 +132,14 @@ function placeCross() {
   const y0 = Math.max(mc.top, top.bottom), y1 = Math.min(mc.bottom, bot.top);
   fm.x = Math.round(mc.left + mc.width / 2); fm.y = Math.round((y0 + y1) / 2);
   c.style.left = fm.x + 'px'; c.style.top = fm.y + 'px';
+  if (fm.open) try { mapM.map.setPadding(crossPad()); } catch (_) {}        // екран повернули — місце під прицілом лишається під прицілом
   placeTip();
+}
+// (1.1.63) поля карти, з якими її «середина» — саме під прицілом: довкола «середини» карта масштабується двома пальцями
+// (touchZoomRotate around: 'center'), тож місце під прицілом лишається під ним, а не тікає за пальцями
+function crossPad() {
+  const mc = $('map').getBoundingClientRect(), ox = fm.x - (mc.left + mc.width / 2), oy = fm.y - (mc.top + mc.height / 2);
+  return { left: Math.max(0, 2 * ox), right: Math.max(0, -2 * ox), top: Math.max(0, 2 * oy), bottom: Math.max(0, -2 * oy) };
 }
 // підказка — над прицілом, а де не вміщається (низький екран набік) — під ним чи збоку; ширина — щоб не налізти на перемикачі
 function placeTip() {
@@ -150,11 +161,45 @@ const crossGeo = () => { const mc = $('map').getBoundingClientRect(); return map
 // зсунути карту так, щоб точка p стала під приціл
 export function lookAt(p, zoom) {
   const map = mapM.map; if (!map || !p) return;
-  const mc = $('map').getBoundingClientRect(), z = zoom || Math.max(map.getZoom(), FM.zoom);
-  const off = [fm.x - (mc.left + mc.width / 2), fm.y - (mc.top + mc.height / 2)];
+  const z = zoom || Math.max(map.getZoom(), FM.zoom);
   mapM.flyTo(p, z);
-  try { map.stop(); map.jumpTo({ center: [p.lon, p.lat], zoom: z }); map.panBy([-off[0], -off[1]], { duration: 0 }); } catch (_) {}
+  try { map.stop(); map.jumpTo({ center: [p.lon, p.lat], zoom: z, padding: crossPad() }); } catch (_) {}
+  fm.zT = null;
   status();
+}
+// масштаб, до якого карта зараз їде нашим кроком (на повільному телефоні крок може тривати довше за FM.tapMs), інакше — той, що є
+const zGoal = map => { const dt = Date.now() - fm.zTt; return fm.zT != null && (dt < FM.tapMs + 80 || (dt < 2000 && map.isZooming())) ? fm.zT : map.getZoom(); };
+// (1.1.63) масштаб на dz довкола прицілу, плавно: місце під прицілом лишається під прицілом. Повертає, чи було куди
+function zoomBy(dz) {
+  const map = mapM.map, c = map && crossGeo(); if (!c) return false;
+  if (mapM.view.follow) mapM.setFollow(false);
+  const now = Date.now(), from = zGoal(map);                                                                       // тиснуть швидше, ніж карта доїжджає, — рахуємо від мети
+  const z = Math.max(FM.zMin, Math.min(FM.zMax, from + dz)); if (Math.abs(z - from) < 0.01) return false;
+  fm.zT = z; fm.zTt = now;
+  try { map.easeTo({ zoom: z, around: [c.lon, c.lat], duration: FM.tapMs }); } catch (_) {}
+  const b = $('findme').querySelector(`[data-fm="${dz > 0 ? 'zin' : 'zout'}"]`);                                   // видно, куди пішов крок
+  if (b) { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), FM.tapMs + 60); }
+  return true;
+}
+// (1.1.63, власник: «натискаєш — різко збільшує, і вже не розумієш, де приціл… навів на місто — раз трохи наблизив, ще раз — ще трохи;
+// наближає до максимуму, потім віддаляє, а як трохи почекати — знову наближає») дотик до карти нікуди її не переносить —
+// це крок масштабу довкола прицілу. Тиснуть раз у раз — ближче й ближче; на межі дотики віддаляють, теж кроками; перепочили — знову ближче
+function tapZoom() {
+  const map = mapM.map; if (!fm.open || !map) return;
+  const now = Date.now(), z = zGoal(map);
+  if (now - fm.tapT > FM.tapPause) fm.tapDir = 1;
+  let turn = '';
+  if (fm.tapDir > 0 && z > FM.zMax - 0.05) { fm.tapDir = -1; turn = 'fmTapOut'; } else if (fm.tapDir < 0 && z < FM.zMin + 0.05) { fm.tapDir = 1; turn = 'fmTapIn'; }
+  fm.tapT = now;
+  zoomBy(fm.tapDir * FM.tapStep);
+  if (!fm.moved && !fm.placed) moved();                                                                             // карту роздивились зблизька — «Я тут» оживає; уже поставлене місце дотик не скидає
+  if (turn) { P.vibrate(25); tipSay(t(turn)); }
+}
+// коротке пояснення біля прицілу (там, де підказка «посуньте карту»)
+function tipSay(txt) {
+  const tip = $('findme').querySelector('.fm-tip'); if (!tip) return;
+  tip.textContent = txt; tip.hidden = false; tip.style.visibility = ''; tip.style.maxWidth = ''; placeTip();
+  clearTimeout(fm.tipTm); fm.tipTm = setTimeout(() => { fm.tipTm = 0; if (fm.open) tip.hidden = true; }, FM.tipMs);
 }
 function cor() { return g.active && g.idx ? reachCorridor() : null; }
 function zone() {
@@ -203,11 +248,55 @@ let mapHooked = false;
 function hookMap() {
   const map = mapM.map; if (!map || mapHooked) return; mapHooked = true;
   const ret = on => { const c = fm.open && $('findme').querySelector('.fm-ret'); if (c) c.classList.toggle('mv', on); };
-  map.on('movestart', e => { if (fm.open && e && e.originalEvent) { moved(); ret(true); } });
+  map.on('movestart', e => { if (fm.open && e && e.originalEvent) { fm.zT = null; if (fm.tipTm) { clearTimeout(fm.tipTm); fm.tipTm = 0; const tip = $('findme').querySelector('.fm-tip'); if (tip) tip.hidden = true; } moved(); ret(true); } });
   map.on('moveend', () => { if (fm.open) { ret(false); status(); if (lmkOn()) lmkSync(); } });
 }
-/** Довге натискання карти в цьому режимі — те саме, що дотик: місце стає під приціл (меню точки тут не відкриваємо). */
-export function pickAt(p) { if (!fm.open) return false; lookAt(p); moved(); return true; }
+/** Довге натискання карти в цьому режимі меню точки не відкриває й карту не переносить: палець відпустять — буде крок масштабу (hookTouch). */
+export function pickAt() { return fm.open; }
+// Палець на карті в цьому режимі: постояв на місці й відпустив (хоч коротко, хоч довго) — один крок масштабу; потягнув карту чи
+// поставив другий палець — кроку немає. Крок — коли палець відпущено: поки він на екрані, карту не чіпаємо, інакше «притиснув,
+// потримав і потягнув» перестає тягти карту.
+// Коли саме рушати: після короткого дотику браузер шле ще «мишачі» події (mousedown → mouseup → click), а карта на mousedown
+// зупиняє будь-який плавний рух — крок, початий одразу, вона б обірвала. Тому чекаємо: прийшов «клік» карти (mapClick) — рушаємо
+// з нього; не прийшов (палець тримали довго — «кліку» не буває) — рушаємо самі через FM.tapWait. Крок, який mousedown усе ж
+// обірвав (повільний телефон), «клік» доводить до мети (resume).
+let touchHooked = false;
+const stepNow = () => { clearTimeout(fm.pend); fm.pend = 0; if (fm.open) tapZoom(); };
+function hookTouch() {
+  const map = mapM.map; if (!map || touchHooked) return; touchHooked = true;
+  const cont = map.getCanvasContainer(); let tc = null;
+  cont.addEventListener('touchstart', ev => {
+    if (!fm.open) { tc = null; return; }
+    if (fm.pend) stepNow();                                               // новий дотик, а попередній крок іще чекав — рахуємо його (масштаб доженуть наступні кроки: вони йдуть від мети)
+    fm.touchT = Date.now();
+    if (ev.touches.length === 1) tc = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, bad: false }; else if (tc) tc.bad = true;
+  }, { capture: true, passive: true });
+  cont.addEventListener('touchmove', ev => { const a = ev.touches[0]; if (tc && (ev.touches.length !== 1 || !a || Math.hypot(a.clientX - tc.x, a.clientY - tc.y) > FM.tapSlop)) tc.bad = true; }, { capture: true, passive: true });
+  const end = ev => {
+    if (!tc) return; fm.touchT = Date.now();
+    if (ev.touches && ev.touches.length) return;                          // ще є пальці на екрані
+    const tap = !tc.bad && ev.type === 'touchend'; tc = null;
+    if (tap && fm.open) { clearTimeout(fm.pend); fm.pend = setTimeout(stepNow, FM.tapWait); }
+  };
+  window.addEventListener('touchend', end, true); window.addEventListener('touchcancel', end, true);
+  cont.addEventListener('mousedown', () => { if (fm.pend) { clearTimeout(fm.pend); fm.pend = setTimeout(stepNow, FM.tapWait * 2); } }, true);   // «мишачі» події дотику пішли — чекаємо «клік»
+}
+// «клік» карти: мишею — крок; після пальця — час рушати кроком, що чекав, або доїхати крок, який карта обірвала
+function mapClick() {
+  if (!fm.open) return;
+  if (Date.now() - fm.touchT > 800) { tapZoom(); return; }
+  if (fm.pend) { stepNow(); return; }
+  const map = mapM.map, c = map && crossGeo();
+  if (c && fm.zT != null && Date.now() - fm.zTt < 1500 && !map.isZooming() && Math.abs(map.getZoom() - fm.zT) > 0.02) try { map.easeTo({ zoom: fm.zT, around: [c.lon, c.lat], duration: FM.tapMs }); } catch (_) {}
+}
+// жести карти в режимі: двома пальцями й коліщатком — довкола прицілу; подвійний дотик карта сама не обробляє (це два наші кроки)
+function gestures(on) {
+  const map = mapM.map; if (!map) return;
+  try {
+    if (on) { map.doubleClickZoom.disable(); map.touchZoomRotate.enable({ around: 'center' }); map.scrollZoom.enable({ around: 'center' }); }
+    else { map.doubleClickZoom.enable(); map.touchZoomRotate.enable(); map.scrollZoom.enable(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); }
+  } catch (_) {}
+}
 export function openFindMe(o = {}) {
   if (fm.open) return;
   if (currentPanel()) closePanel();
@@ -219,8 +308,9 @@ export function openFindMe(o = {}) {
   const box = $('findme'); box.innerHTML = html(); box.hidden = false; document.body.classList.add('fm-on');
   box.setAttribute('aria-label', t(fm.ret === 'build' ? 'fmTitleFrom' : 'fmTitle'));
   box.onclick = onClick;
-  hookMap(); status(); placeCross();
-  mapM.setFollow(false); mapM.setTapHook(p => { lookAt(p); moved(); });
+  fm.tapDir = 1; fm.tapT = 0; fm.zT = null; fm.touchT = 0;
+  hookMap(); hookTouch(); gestures(true); status(); placeCross();
+  mapM.view.hold = true; mapM.setFollow(false); mapM.setTapHook(mapClick);
   const c = zone(), lg = lastGps();
   if (lg) mapM.showFmGps(lg, t('fmGpsMk', clock(lg.t)));
   // (1.1.58) і без рейсу, і зовсім без місця: позначка → де зник GPS → домашній район → карта, як є
@@ -244,6 +334,7 @@ export function closeFindMe(why = 'back') {
   restore(fm.saved); fm.saved = null; try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
   const box = $('findme'); box.hidden = true; box.innerHTML = ''; document.body.classList.remove('fm-on');
   mapM.setTapHook(null); mapM.showZone(null); mapM.showFmGps(null); setFindAnchor(null); clearTimeout(fm.doneTm); fm.done = null;
+  clearTimeout(fm.tipTm); fm.tipTm = 0; clearTimeout(fm.pend); fm.pend = 0; gestures(false); mapM.view.hold = false;
   if (why !== 'info') mapM.setFollow(true);
   const ret = fm.ret; fm.ret = '';
   bus.emit('fmState', { open: false, why, ret });
@@ -311,7 +402,7 @@ function onClick(e) {
   const k = b.dataset.fm;
   if (k === 'back') { closeFindMe('back'); return; }
   if (k === 'here') { P.vibrate(40); if (goMode()) goOn(); else hereAtCross(); return; }
-  if (k === 'zin' || k === 'zout') { const m = mapM.map; if (m) { const z = m.getZoom() + (k === 'zin' ? 1 : -1), c = crossGeo(); if (c) lookAt(c, Math.max(5, Math.min(18, z))); } return; }
+  if (k === 'zin' || k === 'zout') { zoomBy(k === 'zin' ? FM.tapStep : -FM.tapStep); return; }
   if (k === 'me') { if (pos.lat != null) { lookAt(pos, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); moved(); } return; }
   if (k === 'lastgps') { const lg = lastGps(); if (lg) { lookAt(lg, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); gpsWas(lg); moved(); } return; }
   if (k === 'undo') { undoDone(); return; }
@@ -335,4 +426,4 @@ export function initFindMe() {
   const prev = window.__reisBack;
   window.__reisBack = () => { if (fm.open && !document.body.classList.contains('sr-on')) { closeFindMe('back'); return true; } return prev ? prev() : false; };
 }
-export const _test = { fm, placeCross, judge, crossGeo };
+export const _test = { fm, placeCross, judge, crossGeo, goTo: p => { lookAt(p); moved(); } };
