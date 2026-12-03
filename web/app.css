@@ -1887,6 +1887,8 @@ body.sr-map #search .sr-chips{pointer-events:auto;align-self:flex-start;margin-t
 body.sr-map #search .sr-chip{background:var(--panel);box-shadow:var(--shadow)}
 body.sr-map #search .sr-chip.on{background:var(--amber)}
 body.sr-map #search .sr-chips small{display:none}
+/* місто вже на карті («острів» зі списком), а екран низький: позначка забрала б місце в списку й у повзунка масштабу — ховаємо */
+@media (max-height:640px){ body.sr-map #search .sr-chips{display:none} }
 /* телефон набік: по висоті місця немає — позначка стає праворуч від поля, без пояснення */
 @media (max-height:480px) and (min-width:560px){
   #search .sr-head{margin-right:132px}
