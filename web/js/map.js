@@ -818,6 +818,15 @@ export function showFmGps(p, label) {
   const b = document.createElement('b'); b.textContent = label || 'GPS'; el.append(document.createElement('i'), b);
   fmGpsM = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lon, p.lat]).addTo(map);
 }
+// (1.1.65) старт рейсу, поставлений у «Знайдіть себе на карті» зі справжнім GPS
+let fmStartM = null;
+export function showFmStart(p, label) {
+  if (fmStartM) { try { fmStartM.remove(); } catch (_) {} fmStartM = null; }
+  if (!map || !p) return;
+  const el = document.createElement('div'); el.className = 'fm-gps-mk fm-start-mk';
+  const b = document.createElement('b'); b.textContent = label || ''; el.append(document.createElement('i'), b);
+  fmStartM = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lon, p.lat]).addTo(map);
+}
 export function showZone(coords) {
   const src = map && map.getSource && map.getSource('fm-zone'); if (!src) return;
   src.setData(coords && coords.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } : EMPTY);
