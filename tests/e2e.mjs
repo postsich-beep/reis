@@ -8217,7 +8217,7 @@ if (run('67')) try {
   const chip0 = await app(page, () => [...document.querySelectorAll('#toasts .toast-chips button')].map(b => b.textContent));
   await page.click('#toasts .toast-chips button:first-child'); await sleep(400);
   const a1 = await st(), ta = await toasts();
-  ok('67: режим розробника — перша кнопка після жучка «Маршрут втрачено»; з робочим GPS програма перевіряє й відповідає «місце підтверджене — GPS», кнопки ліворуч немає', chip0[0] === 'Маршрут втрачено' && a1.loc === 'ok' && a1.mode === 'gps' && !a1.btn && /Перевірив: місце підтверджене — GPS/.test(ta) && /Показати, де я/.test(ta), JSON.stringify({ chip0, a1, ta: ta.slice(-200) }));
+  ok('67: режим розробника — перша кнопка після жучка «Маршрут втрачено»; з робочим GPS програма перевіряє й відповідає «місце підтверджене — GPS», кнопка ліворуч спокійна (з 1.1.65 вона є й з GPS; було — «кнопки немає»)', chip0[0] === 'Маршрут втрачено' && a1.loc === 'ok' && a1.mode === 'gps' && a1.btn && a1.cls === '' && /Перевірив: місце підтверджене — GPS/.test(ta) && /Показати, де я/.test(ta), JSON.stringify({ chip0, a1, ta: ta.slice(-200) }));
   const lg = await app(page, async () => { const m = await import('/js/devlog.js'); const j = JSON.parse(m.devlogFile().text); return { mark: j.rows.filter(r => r[0] === 'k').map(r => r[2].why), claim: j.rows.filter(r => r[0] === 'e' && r[2] === 'locClaim').map(r => r[3].res) }; });
   ok('67: у журналі — позначка «lost» і заява з результатом перевірки («confirmed»)', lg.mark.includes('lost') && lg.claim.includes('confirmed'), JSON.stringify(lg));
   // те саме — кнопкою у вікні «Допомога в розробці»
@@ -8292,7 +8292,7 @@ if (run('67')) try {
   ok('67: GPS справний, а водій поставив позначку за 10 км від нього — GPS не перебиває водія сам: чекає «Прийняти GPS», стан «перевіряю» (жовта кнопка)', e0.mode === 'gps' && e0.loc === 'ok' && e1.mode === 'dr' && Math.abs(e1.rd - 15000) < 1500 && pend.pend && pend.btn && e1.loc === 'check' && e1.cls === 'check', JSON.stringify({ e0, e1, pend }));
   await page.click('#bAcceptGps'); await sleep(1500);
   const e2 = await st();
-  ok('67: «Прийняти GPS» — місце підтверджене, кнопки ліворуч немає', e2.mode === 'gps' && e2.loc === 'ok' && !e2.btn, JSON.stringify(e2));
+  ok('67: «Прийняти GPS» — місце підтверджене, кнопка ліворуч спокійна, не блимає (з 1.1.65 вона є й з GPS; було — «кнопки немає»)', e2.mode === 'gps' && e2.loc === 'ok' && e2.btn && e2.cls === '', JSON.stringify(e2));
   // е) телефон у руках: нахил змінився на 40° — подія «у руках», за кілька спокійних секунд — нове звичне положення
   const hd = await app(page, async () => { const ev = []; const h = e => ev.push(e.on); window.__app.bus.on('hand', h);
     const S = (a) => window.__reis('sens', { var: 0.1, yaw: 0, a, w: [0, 0, 0], dt: 1, wp: 0.02, n: 50 });
