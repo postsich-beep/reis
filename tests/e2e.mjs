@@ -9116,6 +9116,11 @@ if (run('74')) try {
   await page.fill('#srIn', 'атб'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.doneQ === 'атб' && q.doneSeq === q.seq; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
   const gen = await app(page, () => ({ rows: [...document.querySelectorAll('#srBody .sr-row[data-sri]')].map(b => b.querySelector('b').textContent), lmk: document.querySelectorAll('#srBody .sr-lmk').length, done: window.__app.search.sr.doneQ }));
   ok(`74: у звичайному пошуку «атб» орієнтирів із телефона немає (стрічок-орієнтирів ${gen.lmk}) — вони лише в «Знайдіть себе на карті»`, gen.done === 'атб' && gen.lmk === 0 && !gen.rows.some(x => /^АТБ$/.test(x)), JSON.stringify(gen));
+  // е3) (1.1.62) той самий запит із позначкою «Поруч» — орієнтири з телефона з'являються й у звичайному пошуку
+  await page.click('#search .sr-chip'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.near && q.doneSeq === q.seq && !q.busy; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
+  const genN = await app(page, () => ({ rows: [...document.querySelectorAll('#srBody .sr-row[data-sri]')].map(b => b.querySelector('b').textContent), lmk: document.querySelectorAll('#srBody .sr-lmk').length, near: window.__app.search.sr.near }));
+  ok(`74: (1.1.62) позначка «Поруч» у звичайному пошуку — «атб» знаходить орієнтир із телефона (стрічок-орієнтирів ${genN.lmk})`, genN.near && genN.lmk >= 1 && genN.rows.some(x => /^АТБ/.test(x)), JSON.stringify(genN));
+  await shot(page, '74-lmk-near');
   await app(page, () => window.__app.search.closeSearch()); await sleep(400);
   // ґ) мережі немає взагалі — орієнтири з телефона (пам'ять програми очищено, як після перезапуску)
   LMK.on = false;
