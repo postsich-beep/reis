@@ -6203,9 +6203,11 @@ if (run('52')) try {
   ok('прохід 52 без помилок JS', errors.length === 0, errors.join(' | '));
   ROUTE.fn = null; await ctx.close();
 } catch (e) { ROUTE.fn = null; ok('прохід 52 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
-/* ============ прохід 53: (п. 56, просьба водія 29.11) низький проїзд — за 5 км, за 1 км і за 100 м, навіть із вимкненим звуком ============
-   «Якщо будуть обмеження по висоті, обов'язково навіть з відключеним звуком попереджати, ну заздалегідь, і звук проходження посилювати —
-   за 5 кілометрів, за кілометр і за 100 метрів». Підставний рейс (Харків → «Полтава»): проїзд 4,2 м (≈9 км від старту — «впритул»,
+/* ============ прохід 53: низький проїзд — за 5 км, за 1 км і за 100 м на екрані й ОДНА фраза голосом; вимкнений звук справді мовчить ============
+   (п. 56, просьба водія 29.11) «Якщо будуть обмеження по висоті, обов'язково навіть з відключеним звуком попереджати, ну заздалегідь, і звук
+   проходження посилювати — за 5 кілометрів, за кілометр і за 100 метрів».
+   (1.1.61, власник 03.12) «Не працює вимкнення звуку, звук однаково лишається… коли мости є — лише одне попередження, воно голосове, решта —
+   просто інформаційне»: голосом — раз на місце (за 1 км), сигналів і сирени немає, 5 км і 100 м — лише на екрані. Підставний рейс (Харків → «Полтава»): проїзд 4,2 м (≈9 км від старту — «впритул»,
    запас 20 см), проїзд 3,8 м (≈21 км — фура 4,0 м не проїде) і міст 15 т (старе попередження за 1,5 км). */
 if (run('53')) try {
   const HZ53 = (() => {
@@ -6219,7 +6221,7 @@ if (run('53')) try {
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   const n = coords.length;
   // оболонка №11 (поки її немає — підставна): гучність на час попередження; вібрацію пишемо, щоб бачити
-  await app(page, () => { window.__vib = []; window.__vol = []; window.ReisNative.vibrate = ms => window.__vib.push(ms); window.ReisNative.alertVolume = l => window.__vol.push(l); });
+  await app(page, () => { window.__vib = []; window.__vol = []; window.ReisNative.vibrate = ms => window.__vib.push(ms); window.ReisNative.alertVolume = l => window.__vol.push(l); window.__app.hzwarn.HZ.VOL_MS = 2500; });
   // GPS тут «стрибає» вздовж рейсу на кілометри (щоб не їхати 20 хв) — перевірку на підміну для цього вимикаємо
   await app(page, () => { window.__app.S.spoof = false; });
   const mkTrip = (id, costing, free, time = 1700) => ({ id, a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' }, costing, ...(free ? { free: true } : {}),
@@ -6231,8 +6233,8 @@ if (run('53')) try {
   await keep(true);
   const gpsBack = async d => { for (let i = 0; i < 5; i++) await gps(d + i * 20, 1000); };    // без GPS → GPS знову (кілька точок поспіль на рейсі)
   const st = () => app(page, () => { const w = window.__app.hzwarn.hzw, b = document.getElementById('hzAlert'), r = b && !b.hidden ? b.getBoundingClientRect() : null;
-    return { log: w.log.map(x => x.ack ? 'ack' : x.stage + ':' + x.value + ':' + (x.voiceOn ? 'on' : 'off') + ':' + x.mode), cur: w.cur && w.cur.stage, box: r ? { cls: b.className, txt: b.textContent.replace(/\s+/g, ' ').trim(), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bg: getComputedStyle(b).backgroundColor } : null,
-      sfx: window.__app.sfx.sfxLog.filter(x => /^hz/.test(x.kind)).map(x => x.kind + '@' + x.gain), spoken: window.__spoken.slice(), vib: window.__vib.slice(), vol: window.__vol.slice(), voice: window.__app.S.voice, mode: window.__app.nav.pos.mode }; });
+    return { log: w.log.map(x => x.ack ? 'ack' : x.stage + ':' + x.value + ':' + (x.voiceOn ? 'on' : 'off') + ':' + x.mode + (x.said ? ':голос' : '')), cur: w.cur && w.cur.stage, box: r ? { cls: b.className, txt: b.textContent.replace(/\s+/g, ' ').trim(), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bg: getComputedStyle(b).backgroundColor } : null,
+      sfx: window.__app.sfx.sfxLog.map(x => x.kind), toast: document.getElementById('toasts').textContent, spoken: window.__spoken.slice(), vib: window.__vib.slice(), vol: window.__vol.slice(), voice: window.__app.S.voice, mode: window.__app.nav.pos.mode }; });
   // а) «Фура: суворо», GPS; звук програми ВИМКНЕНО кнопкою праворуч
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-a', 'truck'));
   await page.waitForFunction(() => window.__app.roads.hz.ready, null, { timeout: 10000 });
@@ -6241,7 +6243,7 @@ if (run('53')) try {
   ok(`на рейсі — проїзд 4,2 м («впритул», ${Y && Y.level}) за ${Y && (Y.d0 / 1000).toFixed(1)} км і проїзд 3,8 м (${Rd && Rd.level}) за ${Rd && (Rd.d0 / 1000).toFixed(1)} км; висота фури — 4,0 м`, !!Y && !!Rd && Y.level === 'yellow' && Rd.level === 'red', JSON.stringify(hl));
   await page.click('#bSnd'); await sleep(300);
   const s0 = await st(); await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; });
-  ok('звук програми вимкнено кнопкою праворуч (S.voice = false)', s0.voice === false, JSON.stringify(s0.voice));
+  ok('звук програми вимкнено кнопкою праворуч (S.voice = false); сказано чесно: «Звук вимкнено. Скажу лише про низький проїзд — один раз.»', s0.voice === false && /Звук вимкнено\. Скажу лише про низький проїзд — один раз\./.test(s0.toast), JSON.stringify({ voice: s0.voice, toast: s0.toast }));
   // «впритул» (4,2 м): 5 км → 1 км → 100 м → проїхали
   await gps(Y.d0 - 6000); const y0 = await st();
   await gps(Y.d0 - 4900); const y1 = await st(); await gps(Y.d0 - 4500); await gps(Y.d0 - 3000); const y1b = await st();
@@ -6250,32 +6252,31 @@ if (run('53')) try {
   for (let i = 1; i <= 3; i++) await gps(Y.d0 - 120 + i * 8, 900);                 // підповзаємо повільно (GPS є)
   const y3b = await st();
   await gps(Y.d1 + 40); const y4 = await st();
-  ok(`«впритул» 4,2 м: за 6 км — тихо; за 5 км — ступінь 1, за 1 км — 2, за 100 м — 3, кожна по разу (${y4.log.join(', ')})`,
-    y0.log.length === 0 && y1.log.join() === '1:4.2:off:gps' && y1b.log.length === 1 && y2.log.join() === '1:4.2:off:gps,2:4.2:off:gps' && y3.log.length === 3 && y4.log.length === 3, JSON.stringify([y0.log, y1.log, y1b.log, y2.log, y3.log, y4.log]));
-  ok(`голос — і з вимкненим звуком: «${y4.spoken.join('» / «')}»`,
-    y4.spoken.length === 3 && y4.spoken[0] === 'Попереду проїзд впритул.' && /^Увага! Через один кілометр проїзд 4,2 метра, запас лише 20 сантиметрів\. Повільно, по центру\.$/.test(y4.spoken[1]) && /^Обережно! Впритул за 100 метрів, запас 20 сантиметрів\.$/.test(y4.spoken[2]), JSON.stringify(y4.spoken));
-  ok(`«впритул» на 100 м: жовта плашка «${y3.box && y3.box.txt}» (${y3.box && y3.box.w}×${y3.box && y3.box.h}), сигнал один раз (${y3b.sfx.join(', ')}), вібрація ${y3.vib.join('/')} мс; проїхали — плашки немає`,
-    !!y3.box && /s3/.test(y3.box.cls) && /tight/.test(y3.box.cls) && /ВПРИТУЛ/.test(y3.box.txt) && /Проїзд 4,2\s?м/.test(y3.box.txt) && /запас 20\s?см/.test(y3.box.txt) && /Бачу/.test(y3.box.txt) && y3b.sfx.join() === 'hz1y@0.55,hz2y@0.85,hz3y@1' && y3.vib.join() === '400,900' && !y4.box && y4.cur == null, JSON.stringify({ y3: y3.box, sfx: y3b.sfx, vib: y3.vib, y4: y4.box }));
-  // «не проїде» (3,8 м): ті самі три ступені — і на 100 м тривога повторюється, поки не проїхали
+  ok(`«впритул» 4,2 м: за 6 км — тихо; за 5 км — ступінь 1, за 1 км — 2 (голос), за 100 м — 3, кожна по разу (${y4.log.join(', ')})`,
+    y0.log.length === 0 && y1.log.join() === '1:4.2:off:gps' && y1b.log.length === 1 && y2.log.join() === '1:4.2:off:gps,2:4.2:off:gps:голос' && y3.log.length === 3 && y4.log.join() === '1:4.2:off:gps,2:4.2:off:gps:голос,3:4.2:off:gps', JSON.stringify([y0.log, y1.log, y1b.log, y2.log, y3.log, y4.log]));
+  ok(`голосом — одна фраза на місце, за 1 км (і з вимкненим звуком): «${y4.spoken.join('» / «')}»; за 5 км і за 100 м — мовчки`,
+    y1b.spoken.length === 0 && y4.spoken.length === 1 && /^Увага! Через один кілометр проїзд 4,2 метра, запас лише 20 сантиметрів\. Повільно, по центру\.$/.test(y4.spoken[0]), JSON.stringify({ at5: y1b.spoken, all: y4.spoken }));
+  ok(`«впритул» на 100 м: жовта плашка «${y3.box && y3.box.txt}» (${y3.box && y3.box.w}×${y3.box && y3.box.h}), сигналів немає (${y3b.sfx.length}), вібрація по разу — ${y3.vib.join('/')} мс; проїхали — плашки немає`,
+    !!y3.box && /s3/.test(y3.box.cls) && /tight/.test(y3.box.cls) && /ВПРИТУЛ/.test(y3.box.txt) && /Проїзд 4,2\s?м/.test(y3.box.txt) && /запас 20\s?см/.test(y3.box.txt) && /Бачу/.test(y3.box.txt) && y3b.sfx.length === 0 && y3.vib.join() === '400,900' && y3b.vib.join() === '400,900' && !y4.box && y4.cur == null, JSON.stringify({ y3: y3.box, sfx: y3b.sfx, vib: y3b.vib, y4: y4.box }));
+  // «не проїде» (3,8 м): ті самі три ступені на екрані, голос — раз (за 1 км); на 100 м — червона плашка без сирени
   await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; window.__vol.length = 0; window.__app.sfx.sfxLog.length = 0; });
   // голос — за 0,75 с після сигналу; на завантаженому стенді таймер буває пізнішим — чекаємо саму фразу (до 5 с)
   const said = n => page.waitForFunction(n => window.__spoken.length >= n, n, { timeout: 5000 }).catch(() => {});
-  await gps(Rd.d0 - 4900, 900); await said(1); const r1 = await st(); await shot(page, '53-hz-5km');
-  await gps(Rd.d0 - 3000); await gps(Rd.d0 - 1020, 900); await said(2); const r2 = await st(); await shot(page, '53-hz-1km');
-  await gps(Rd.d0 - 400); await gps(Rd.d0 - 120, 900); await said(3); const r3 = await st(); await shot(page, '53-hz-100m');
-  for (let i = 1; i <= 4; i++) await gps(Rd.d0 - 120 + i * 6, 1000);              // підповзаємо повільно (GPS є) — тривога триває
+  await gps(Rd.d0 - 4900, 900); await sleep(700); const r1 = await st(); await shot(page, '53-hz-5km');
+  await gps(Rd.d0 - 3000); await gps(Rd.d0 - 1020, 900); await said(1); const r2 = await st(); await shot(page, '53-hz-1km');
+  await gps(Rd.d0 - 400); await gps(Rd.d0 - 120, 900); await sleep(700); const r3 = await st(); await shot(page, '53-hz-100m');
+  for (let i = 1; i <= 4; i++) await gps(Rd.d0 - 120 + i * 6, 1000);              // підповзаємо повільно (GPS є) — плашка стоїть, тихо
   const r3b = await st();
   await gps(Rd.d1 + 40); const r4 = await st(); await gps(Rd.d1 + 60, 2500); const r4b = await st();
-  ok(`5 км: сигнал (${r1.sfx.join()}) і коротка фраза «${r1.spoken[0]}»; на екрані — картка «${r1.box && r1.box.txt}»`,
-    r1.sfx.join() === 'hz1@0.55' && r1.spoken.join() === 'Попереду низький проїзд.' && !!r1.box && /s1/.test(r1.box.cls) && /Низький проїзд 3,8\s?м/.test(r1.box.txt) && /не проїде/.test(r1.box.txt) && r1.vol.filter(Boolean).join() === '1', JSON.stringify(r1));
-  ok(`1 км: гучніший сигнал (${r2.sfx.slice(1).join()}), вібрація ${r2.vib.join()} мс, фраза з відстанню й висотою: «${r2.spoken[1]}»`,
-    r2.sfx.slice(1).join() === 'hz2@0.85' && r2.vib.join() === '400' && r2.spoken[1] === 'Увага! Через один кілометр низький проїзд, 3,8 метра. Ваша фура 4 метри. Не проїдете!' && /s2/.test(r2.box.cls) && r2.vol.filter(Boolean).join() === '1,2', JSON.stringify(r2));
-  ok(`100 м: велика червона плашка «${r3.box && r3.box.txt}» (${r3.box && r3.box.w}×${r3.box && r3.box.h} px, тло ${r3.box && r3.box.bg}), «${r3.spoken[2]}», вібрація, гучність телефона — до найбільшої (оболонка: ${r3.vol.join(' → ')})`,
-    !!r3.box && /s3/.test(r3.box.cls) && /red/.test(r3.box.cls) && /СТОП — НИЗЬКИЙ ПРОЇЗД/.test(r3.box.txt) && /ваша фура 4,0\s?м — не проїде/.test(r3.box.txt) && /Бачу/.test(r3.box.txt) && r3.box.w >= 360 && r3.box.h >= 180 && r3.box.bg === 'rgb(196, 29, 35)' && r3.spoken[2] === 'Стоп! Низький проїзд за 100 метрів!' && r3.vib[1] === 900 && r3.vol.filter(Boolean).join() === '1,2,3', JSON.stringify(r3));
-  const n3a = r3.sfx.filter(x => /^hz3@/.test(x)).length, n3b = r3b.sfx.filter(x => /^hz3@/.test(x)).length, n3c = r4b.sfx.filter(x => /^hz3@/.test(x)).length;
-  ok(`тривога повторюється, поки місце попереду (за 4 с — ще ${n3b - n3a} сигнали й ${r3b.vib.length - r3.vib.length} вібрації); проїхали — плашки й сигналу немає, гучність повернуто (${r4.vol.slice(-1)})`,
-    n3b - n3a >= 2 && r3b.vib.length - r3.vib.length >= 2 && !r4.box && n3c === r4.sfx.filter(x => /^hz3@/.test(x)).length && r4.vol[r4.vol.length - 1] === 0, JSON.stringify({ n3a, n3b, n3c, vib: r3b.vib, vol: r4.vol }));
-  ok(`кожна ступінь — один раз, і голос лише про висоту: інші підказки вимкнено, як і просив водій (${r4.spoken.length} фрази)`, r4.log.filter(x => /3\.8/.test(x)).join() === '1:3.8:off:gps,2:3.8:off:gps,3:3.8:off:gps' && r4.spoken.length === 3, JSON.stringify({ log: r4.log, spoken: r4.spoken }));
+  ok(`5 км: лише картка на екрані «${r1.box && r1.box.txt}» — ні сигналу, ні голосу, ні вібрації`,
+    r1.sfx.length === 0 && r1.spoken.length === 0 && r1.vib.length === 0 && !!r1.box && /s1/.test(r1.box.cls) && /Низький проїзд 3,8\s?м/.test(r1.box.txt) && /не проїде/.test(r1.box.txt) && r1.vol.length === 0, JSON.stringify(r1));
+  ok(`1 км: єдина фраза голосом — з відстанню й висотою: «${r2.spoken[0]}» (звук програми вимкнено); вібрація ${r2.vib.join()} мс, картка, сигналу немає; гучність телефона на час фрази — оболонка: ${r2.vol.join(' → ')}`,
+    r2.sfx.length === 0 && r2.vib.join() === '400' && r2.spoken.join('|') === 'Увага! Через один кілометр низький проїзд, 3,8 метра. Ваша фура 4 метри. Не проїдете!' && /s2/.test(r2.box.cls) && r2.vol.filter(Boolean).join() === '2', JSON.stringify(r2));
+  ok(`100 м: велика червона плашка «${r3.box && r3.box.txt}» (${r3.box && r3.box.w}×${r3.box && r3.box.h} px, тло ${r3.box && r3.box.bg}) — мовчки: нової фрази немає, вібрація раз (${r3.vib.join('/')})`,
+    !!r3.box && /s3/.test(r3.box.cls) && /red/.test(r3.box.cls) && /СТОП — НИЗЬКИЙ ПРОЇЗД/.test(r3.box.txt) && /ваша фура 4,0\s?м — не проїде/.test(r3.box.txt) && /Бачу/.test(r3.box.txt) && r3.box.w >= 360 && r3.box.h >= 180 && r3.box.bg === 'rgb(196, 29, 35)' && r3.spoken.length === 1 && r3.vib.join() === '400,900' && r3.sfx.length === 0, JSON.stringify(r3));
+  ok(`сирени немає: за 4 с біля місця — жодного сигналу (${r3b.sfx.length}), жодної нової вібрації (${r3b.vib.length - r3.vib.length}) і фрази (${r3b.spoken.length - r3.spoken.length}), плашка стоїть; проїхали — плашки немає, гучність телефона повернуто (${r4.vol.slice(-1)})`,
+    r3b.sfx.length === 0 && r3b.vib.length === r3.vib.length && r3b.spoken.length === 1 && !!r3b.box && /s3/.test(r3b.box.cls) && !r4.box && r4b.sfx.length === 0 && r4.vol[r4.vol.length - 1] === 0, JSON.stringify({ sfx: r3b.sfx, vib: r3b.vib, vol: r4.vol }));
+  ok(`кожна ступінь — один раз, голосом — одна (${r4.spoken.length} фраза за все місце)`, r4.log.filter(x => /3\.8/.test(x)).join() === '1:3.8:off:gps,2:3.8:off:gps:голос,3:3.8:off:gps' && r4.spoken.length === 1, JSON.stringify({ log: r4.log, spoken: r4.spoken }));
   // б) без GPS (ведення за розрахунком): той самий проїзд — за розрахованим місцем; «Бачу» прибирає плашку й тривогу
   await keep(false); await app(page, () => window.__app.guide.stopTrip()); await sleep(200);
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-dr', 'truck', false, 5360));
@@ -6288,8 +6289,14 @@ if (run('53')) try {
   const pv = await app(page, () => { delete document.hidden; window.__app.pipWin.setOn(true); const r = { pip: document.body.classList.contains('pip'), hz3: document.body.classList.contains('hz3'), ring: getComputedStyle(document.getElementById('pipView')).boxShadow, plaque: getComputedStyle(document.getElementById('hzAlert')).display, notes: window.__notes.slice() }; window.__app.pipWin.setOn(false); return r; });
   ok(`програма у вікні поверх інших програм — вікно обведено червоним (${pv.ring}), велика плашка схована; згорнута — сповіщення «${pv.notes[0]}»`, pv.pip && pv.hz3 && /inset/.test(pv.ring) && pv.plaque === 'none' && pv.notes.length === 1 && /СТОП — НИЗЬКИЙ ПРОЇЗД/.test(pv.notes[0]), JSON.stringify(pv));
   await page.click('#hzAlert [data-hz="ok"]'); await sleep(300); const d4 = await st(); await sleep(3000); const d5 = await st();
-  ok(`без GPS (${d1.mode}): ступені за розрахованим місцем — ${d3.log.join(', ')}; на 100 м — плашка й тривога`, d1.mode === 'dr' && d3.log.join() === '1:3.8:off:dr,2:3.8:off:dr,3:3.8:off:dr' && !!d3.box && /s3/.test(d3.box.cls) && d3.sfx.filter(x => /^hz3/.test(x)).length >= 2, JSON.stringify({ d1: d1.log, d3: d3.log, sfx: d3.sfx, box: d3.box }));
-  ok(`«Бачу» — плашки немає, тривога стихла (за 3 с нових сигналів ${d5.sfx.length - d4.sfx.length}), гучність повернуто; вдруге про це місце не кричимо`, !d4.box && d4.cur == null && d5.sfx.length === d4.sfx.length && d4.vol[d4.vol.length - 1] === 0 && !d5.box && d5.log[d5.log.length - 1] === 'ack', JSON.stringify({ d4: d4.box, s4: d4.sfx, s5: d5.sfx, vol: d4.vol, log: d5.log }));
+  ok(`без GPS (${d1.mode}): ступені за розрахованим місцем — ${d3.log.join(', ')}; голосом — раз, на 100 м — плашка, сигналів немає`, d1.mode === 'dr' && d3.log.join() === '1:3.8:off:dr,2:3.8:off:dr:голос,3:3.8:off:dr' && !!d3.box && /s3/.test(d3.box.cls) && d3.sfx.length === 0 && d3.spoken.length === 1, JSON.stringify({ d1: d1.log, d3: d3.log, sfx: d3.sfx, spoken: d3.spoken, box: d3.box }));
+  ok(`«Бачу» — плашки немає; вдруге про це місце не кажемо (за 3 с — ${d5.spoken.length - d4.spoken.length} фраз, ${d5.sfx.length} сигналів); гучність телефона повернуто`, !d4.box && d4.cur == null && d5.sfx.length === 0 && d5.spoken.length === 1 && d5.vol[d5.vol.length - 1] === 0 && !d5.box && d5.log[d5.log.length - 1] === 'ack', JSON.stringify({ d4: d4.box, s5: d5.sfx, spoken: d5.spoken, vol: d5.vol, log: d5.log }));
+  // б2) місце вперше побачили вже за 100 м (рейс почався поруч, позначку переставили): та сама одна фраза — тоді ж, на тій ступені, що є
+  await app(page, () => window.__app.guide.stopTrip()); await sleep(200);
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-near', 'truck', false, 5360));
+  await app(page, () => { window.__spoken.length = 0; window.__vib.length = 0; window.__vol.length = 0; window.__app.sfx.sfxLog.length = 0; window.__app.hzwarn.hzw.log.length = 0; });
+  await app(page, d => window.__app.nav.placeAtD(d), Rd.d0 - 110); await sleep(1500); const n1 = await st(); await sleep(3000); const n2 = await st();
+  ok(`місце вперше — уже за 100 м: одразу плашка й та сама одна фраза («${n1.spoken.join('» / «')}»); за 3 с — нічого нового`, n1.log.join() === '3:3.8:off:dr:голос' && n1.spoken.join('|') === 'Стоп! Низький проїзд за 100 метрів!' && !!n1.box && /s3/.test(n1.box.cls) && n2.spoken.length === 1 && n2.sfx.length === 0, JSON.stringify({ log: n1.log, spoken: n2.spoken, sfx: n2.sfx }));
   // в) «Легкова»: обмеження для фур її не стосуються — ні голосу, ні плашки (і старе попередження про міст 15 т теж мовчить); звук увімкнено
   await app(page, () => window.__app.guide.stopTrip()); await sleep(200); await keep(true);
   await app(page, () => { const S = window.__app.S; S.voice = true; S.vehicle = 'auto'; window.__spoken.length = 0; window.__app.hzwarn.hzw.log.length = 0; window.__app.sfx.sfxLog.length = 0; });
@@ -6303,8 +6310,35 @@ if (run('53')) try {
   await app(page, () => { window.__app.S.vehicle = 'truck'; window.__spoken.length = 0; });
   await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-hz-free', 'auto', true));
   await gps(Rd.d0 - 4900); await gps(Rd.d0 - 1000); const f1 = await st();
-  ok(`«Фура: як Google» (дороги загального користування, звук увімкнено): ті самі ступені — ${f1.log.join(', ')}`, f1.mode === 'gps' && f1.log.join() === '1:3.8:on:gps,2:3.8:on:gps', JSON.stringify(f1));
-  await keep(false); await app(page, () => window.__app.guide.stopTrip());
+  ok(`«Фура: як Google» (дороги загального користування, звук увімкнено): ті самі ступені — ${f1.log.join(', ')}; про проїзд і тут сказано раз, сигналів немає`, f1.mode === 'gps' && f1.log.join() === '1:3.8:on:gps,2:3.8:on:gps:голос' && f1.spoken.filter(x => /проїзд/i.test(x)).length === 1 && f1.sfx.length === 0, JSON.stringify(f1));
+  await keep(false); await app(page, () => window.__app.guide.stopTrip()); await sleep(300);
+  // ґ) (1.1.61, власник: «не працює вимкнення звуку, звук однаково лишається») кнопка «Звук» справді вимикає звук: фрази, що чекали в черзі,
+  //    не договорюються; звичайні підказки мовчать; «дзинь» повороту мовчить; примусова фраза (низький проїзд, калібрування) — звучить
+  // окрема чиста сторінка без GPS і рейсу: програма сама нічого не каже й чергу не займає
+  const { page: pm, ctx: cm, errors: em } = await newPage(true, { viewport: { width: 393, height: 800 } }); await sleep(1500);
+  const mu = await app(pm, async () => {
+    const A = window.__app, S = A.S, G = A.guide, wait = ms => new Promise(r => setTimeout(r, ms)), N = window.ReisNative, speak0 = N.speak, stop0 = N.stopSpeak; let stops = 0;
+    N.speak = (text, lang, rate, id) => { window.__spoken.push(text); setTimeout(() => window.__reis('tts', { id, state: 'done' }), 1200); };    // фраза «звучить» 1,2 с
+    N.stopSpeak = () => { stops++; };
+    S.voice = true; window.__spoken.length = 0; document.getElementById('toasts').innerHTML = '';
+    G.say('перша'); G.say('друга'); G.say('третя'); await wait(300);
+    const before = window.__spoken.slice(); document.getElementById('bSnd').click(); await wait(3200);             // вимкнули посеред першої фрази
+    const afterMute = window.__spoken.slice(), stopsAtMute = stops, toast = document.getElementById('toasts').textContent;
+    G.say('звичайна'); await wait(300); const plain = window.__spoken.slice();
+    G.say('примусова', { force: true }); await wait(300); const forced = window.__spoken.slice();
+    const chimeOff = A.sfx.chime('pass'); S.voice = true; const chimeOn = A.sfx.chime('pass');
+    // увімкнений звук: термінова фраза обриває попередню, а наступна звичайна чекає, поки термінова дозвучить (не обриває її)
+    await wait(1500); window.__spoken.length = 0; G.say('довга'); await wait(200); G.say('термінова', { urgent: true }); await wait(200); G.say('після'); await wait(500);
+    const mid = window.__spoken.slice(); await wait(1500); const end = window.__spoken.slice();
+    N.speak = speak0; N.stopSpeak = stop0;
+    return { before, afterMute, stopsAtMute, toast, plain, forced, chimeOff, chimeOn, voice: S.voice, mid, end };
+  });
+  ok(`звук вимкнули посеред фрази: її обірвано (stopSpeak: ${mu.stopsAtMute}), дві наступні з черги вже не сказано («${mu.afterMute.join('», «')}»); звичайна підказка мовчить, примусова — звучить`,
+    mu.before.join() === 'перша' && mu.afterMute.join() === 'перша' && mu.stopsAtMute >= 1 && /Звук вимкнено/.test(mu.toast) && mu.plain.join() === 'перша' && mu.forced.join() === 'перша,примусова', JSON.stringify(mu));
+  ok(`«дзинь» пройденого повороту з вимкненим звуком мовчить (${mu.chimeOff}), з увімкненим — грає (${mu.chimeOn})`, mu.chimeOff === false && mu.chimeOn === true, JSON.stringify({ off: mu.chimeOff, on: mu.chimeOn }));
+  ok(`черга голосу: термінова фраза обриває попередню, наступна звичайна її не обриває — чекає («${mu.mid.join('», «')}» → «${mu.end.join('», «')}»)`, mu.mid.join() === 'довга,термінова' && mu.end.join() === 'довга,термінова,після', JSON.stringify({ mid: mu.mid, end: mu.end }));
+  ok('прохід 53 (вимкнення звуку) без помилок JS', em.length === 0, em.join(' | '));
+  await cm.close();
   ok('прохід 53 без помилок JS', errors.length === 0, errors.join(' | '));
   await ctx.close();
 } catch (e) { ok('прохід 53 дійшов до кінця', false, String(e.stack || e.message).split('\n').slice(0, 3).join(' ')); }
@@ -9052,6 +9086,13 @@ if (run('74')) try {
     iAtb >= 0 && /\d/.test(rws[iAtb].split(' | ')[2] || '') && afterS.open && afterS.sr && dA <= 40 && !afterS.dis && afterS.z === 16, JSON.stringify({ rws, afterS, dA }));
   await shot(page, '74-lmk-search');
   await app(page, () => window.__reisBack()); await sleep(600);
+  // е2) (1.1.61, власник: «набрав "за" — згори садки й урочища біля мене, Запоріжжя шосте») у ЗВИЧАЙНОМУ пошуку орієнтирів з телефона немає —
+  //     вони лише там, де шукають поруч (у «Знайдіть себе на карті»)
+  await app(page, () => window.__app.search.openSearch()); await page.waitForSelector('#search:not([hidden]) #srIn');
+  await page.fill('#srIn', 'атб'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.doneQ === 'атб' && q.doneSeq === q.seq; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
+  const gen = await app(page, () => ({ rows: [...document.querySelectorAll('#srBody .sr-row[data-sri]')].map(b => b.querySelector('b').textContent), lmk: document.querySelectorAll('#srBody .sr-lmk').length, done: window.__app.search.sr.doneQ }));
+  ok(`74: у звичайному пошуку «атб» орієнтирів із телефона немає (стрічок-орієнтирів ${gen.lmk}) — вони лише в «Знайдіть себе на карті»`, gen.done === 'атб' && gen.lmk === 0 && !gen.rows.some(x => /^АТБ$/.test(x)), JSON.stringify(gen));
+  await app(page, () => window.__app.search.closeSearch()); await sleep(400);
   // ґ) мережі немає взагалі — орієнтири з телефона (пам'ять програми очищено, як після перезапуску)
   LMK.on = false;
   const off = await app(page, async () => { const L = window.__app.lmk; L._test.reset(); const p = window.__app.P; const was = navigator.onLine;

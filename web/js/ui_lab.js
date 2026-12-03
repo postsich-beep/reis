@@ -2,7 +2,7 @@
 import { bus, log, getLog, S, VERSION, fmtClock, fmtMS, fmtDist, TRUCK_MAX_T, maskKey } from './core.js';
 import * as P from './platform.js';
 import { pos, nudge, acceptPending, debugState, speedView, gpsJournal, gq, accelState } from './nav.js';
-import { g, say } from './guide.js';
+import { g, say, hush } from './guide.js';
 import { feed, resetLearning, clearFeed, tgAvailable, addDefaultChannels } from './feed.js';
 import { OBLASTS, oblastName } from './route.js';
 import { cacheInfo, clearCache, cacheStats, setMapStyle, applyTheme, setFollow, applyMapSource } from './map.js';
@@ -280,7 +280,7 @@ const settingsPanel = {
         const sw = row.querySelector('.sw'); sw.classList.toggle('on', !!S[k]); sw.setAttribute('aria-checked', !!S[k]);
         if (k === 'keepAwake') P.keepAwake(S.keepAwake);
         if (k === 'view3d' || k === 'autoCenter') setFollow(true);
-        if (k === 'voice' && !S.voice) P.stopSpeak();
+        if (k === 'voice' && !S.voice) hush();
         if (k === 'vibrate' && S.vibrate) P.vibrate(120);
         if (k === 'mapStops') drawStops();
         return;

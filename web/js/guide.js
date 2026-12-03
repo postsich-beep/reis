@@ -34,20 +34,35 @@ const offAuto = () => S.offMode !== 'ask';
 const offPlausible = () => Date.now() - (pos.spoofAt || 0) > 600000 && (!lastOnT || pos.off <= 250 + 45 * (Date.now() - lastOnT) / 1000);
 
 /* ---------- голосова черга ---------- */
-const queue = []; let speaking = false;
+// force — фраза, яку кажемо й із вимкненим звуком: дії, що їх водій запустив сам (калібрування, проба голосу), і одне попередження
+// про низький проїзд (hzwarn.js). Решта з вимкненим звуком мовчить.
+const queue = []; let speaking = false, curForce = false, drainNo = 0;
 export function say(text, { force = false, urgent = false } = {}) {
   if (!text || (!S.voice && !force)) return;
   if (urgent) { queue.length = 0; stopSpeak(); speaking = false; }
   if (queue.length >= 3) queue.shift();
-  queue.push(text);
+  queue.push({ text, force });
   if (!speaking) drain();
 }
 async function drain() {
-  speaking = true;
-  while (queue.length) { const x = queue.shift(); bus.emit('say', x); try { await speak(x); } catch (_) {} }
-  speaking = false;
+  // термінова фраза (urgent) обриває попередню й починає нову чергу; стара, дочекавшись свого обірваного speak(), мусить просто
+  // вийти — а не оголосити «мовчу», поки нова ще говорить (тоді наступна звичайна фраза обривала б термінову)
+  const my = ++drainNo; speaking = true;
+  while (queue.length && my === drainNo) {
+    const x = queue.shift();
+    if (!S.voice && !x.force) continue;                 // (1.1.61) звук вимкнули, поки фраза чекала в черзі, — уже не кажемо
+    curForce = x.force; bus.emit('say', x.text); try { await speak(x.text); } catch (_) {}
+  }
+  if (my === drainNo) { speaking = false; curForce = false; }
 }
 export const isSpeaking = () => speaking;
+/** (1.1.61, власник: «не працює вимкнення звуку, звук однаково лишається») Звук вимкнули: замовкаємо одразу — обриваємо фразу, що
+ *  звучить, і викидаємо ті, що чекали в черзі (раніше обривалась лише поточна, а дві наступні договорювались уже «без звуку»).
+ *  Примусову фразу (force) не чіпаємо. */
+export function hush() {
+  for (let i = queue.length - 1; i >= 0; i--) if (!queue[i].force) queue.splice(i, 1);
+  if (!curForce) stopSpeak();
+}
 
 const lowerFirst = s => s ? s.charAt(0).toLowerCase() + s.slice(1) : s;
 export function distWords(m) {
