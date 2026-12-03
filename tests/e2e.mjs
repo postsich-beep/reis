@@ -8769,6 +8769,9 @@ if (run('72')) try {
 
 /* ============ прохід 73 (1.1.57–1.1.60): «Де я?» → «Знайдіть себе на карті» — чиста карта, перемикачі, приціл, «Я тут»; «Куди їдемо?»; «Звідки їдемо?» ============ */
 if (run('73')) try {
+  // основні запити маршруту після n: варіант «через заборону для фур» програма питає окремо, через 1,2 с після побудови (softOffer), —
+  // на повільному стенді він устигає до перевірки, тож його не рахуємо (ознака — «ціна» в'їзду під знак 600)
+  const mainR = n => routeReqs.slice(n).filter(q => ((q.costing_options || {}).truck || {}).hgv_no_access_penalty !== 600);
   const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
   const n = coords.length, idx0 = turnIdx[3] + 8;
@@ -8811,12 +8814,55 @@ if (run('73')) try {
   const sh3 = await app(page, () => window.__app.map._shops());
   ok('73: «Орієнтири» — кафе й мотелі з бази на карті; офлайн-бази орієнтирів ще немає — магазини й кафе з самої карти; ще дотик — вимкнено', /"food":true/.test(b2.types) && /"motel":true/.test(b2.types) && sh2.on && !sh3.on, JSON.stringify({ t: b2.types, sh2, sh3 }));
   await shot(page, '73-findme-fuel');
-  // в) дотик до місця на карті — воно стає під приціл; «Я тут» оживає й каже, що буде («на рейсі»)
+  // в) (1.1.63, прохання власника: дотик різко наближав, і приціл губився) дотик до карти нікуди її не переносить: це крок
+  //    масштабу довкола прицілу. До 1.1.63 дотик ставив під приціл місце під пальцем і сам наближав до 13,5; а справжнім пальцем довге
+  //    натискання й подвійний дотик переносили карту двічі (під прицілом — місце за кілометр від натиснутого): перевіряли «мишею» й не бачили
+  const fin = async (x, y, hold = 60) => { const c = await page.context().newCDPSession(page); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] }); await sleep(hold); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await c.detach(); };
+  // стенд малює нахилену карту зблизька повільно (кадр — до пів секунди): читаємо масштаб, коли карта доїхала, а не «через 0,7 с»
+  const zc = async () => { await page.waitForFunction(() => !window.__app.map.map.isMoving(), null, { timeout: 8000 }).catch(() => {}); return zc0(); };
+  const zc0 = () => app(page, async () => { const F = await import('/js/ui_findme.js'), c = F._test.crossGeo(), m = window.__app.map.map, tip = document.querySelector('#findme .fm-tip'), b = document.querySelector('#findme .fm-here');
+    return { lat: c.lat, lon: c.lon, z: Math.round(m.getZoom() * 100) / 100, x: F._test.fm.x, y: F._test.fm.y, tip: tip && !tip.hidden ? tip.textContent : '', dis: b.disabled, follow: window.__app.map.view.follow }; });
+  const far = (a, b) => Math.round(Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)));
+  const q0 = await zc();
+  await fin(q0.x - 90, q0.y - 140); await sleep(700); const q1 = await zc();
+  await fin(q0.x - 90, q0.y - 140); await sleep(700); const q2 = await zc();
+  await fin(q0.x - 80, q0.y + 150, 1000); await sleep(900); const q3 = await zc();
+  await fin(q0.x - 100, q0.y - 120); await sleep(110); await fin(q0.x - 100, q0.y - 120); await sleep(900); const q4 = await zc();
+  ok('73: (1.1.63) палець торкнувся карти осторонь прицілу — карта нікуди не стрибає: місце під прицілом те саме (±5 м), масштаб на крок ближче (13,5 → 14,5), підказка «…Дотик до карти — ближче» зникла, «Я тут» ожила; ще дотик — ще крок (15,5); довге натискання (палець постояв секунду й відпустив) — один крок (16,5), а не два; подвійний дотик — два кроки, до межі 18',
+    /Дотик до карти — ближче/.test(q0.tip) && q0.dis && q0.z === 13.5 && q1.z === 14.5 && !q1.dis && !q1.tip && q2.z === 15.5 && q3.z === 16.5 && q4.z === 18 && [q1, q2, q3, q4].every(q => far(q, q0) <= 5), JSON.stringify({ q0, q1, q2, q3, q4, d: [q1, q2, q3, q4].map(q => far(q, q0)) }));
+  // на межі дотики віддаляють — теж кроками; перепочили (FM.tapPause — 2,5 с) — знову наближають
+  await fin(q0.x - 100, q0.y - 120); await sleep(350); const tip5 = (await zc0()).tip;      // два дотики поспіль — швидше за паузу, хоч би як повільно малював стенд
+  await fin(q0.x - 100, q0.y - 120); await sleep(500); const q6 = await zc();
+  await sleep(2700); await fin(q0.x - 100, q0.y - 120); await sleep(600); const q7 = await zc();
+  ok('73: (1.1.63) наблизили до межі — наступні дотики віддаляють, по кроку: два дотики поспіль — 18 → 16, біля прицілу «Ближче нікуди — дотик тепер віддаляє»; перепочили 2,7 с — дотик знову наближає (17); місце під прицілом те саме (±5 м)',
+    /Ближче нікуди — дотик тепер віддаляє/.test(tip5) && q6.z === 16 && q7.z === 17 && far(q7, q0) <= 5, JSON.stringify({ tip5, q6, q7, d: far(q7, q0) }));
+  // двома пальцями осторонь прицілу: масштаб — довкола прицілу, а не довкола пальців
+  { const cx = q0.x - 60, cy = q0.y + 170, out = [['touchStart', [[cx - 100, cy], [cx + 100, cy]]]], inn = [['touchStart', [[cx - 30, cy], [cx + 30, cy]]]];
+    for (let i = 1; i <= 10; i++) { out.push(['touchMove', [[cx - 100 + i * 7, cy], [cx + 100 - i * 7, cy]]]); inn.push(['touchMove', [[cx - 30 - i * 7, cy], [cx + 30 + i * 7, cy]]]); }
+    out.push(['touchEnd', []]); inn.push(['touchEnd', []]);
+    await touchSeq(page, out, 30); await sleep(1100); const w1 = await zc();
+    await touchSeq(page, inn, 30); await sleep(1100); const w2 = await zc();
+    ok('73: (1.1.63) двома пальцями осторонь прицілу — карта далі й ближче, а місце під прицілом те саме (±5 м; до 1.1.63 тікало за пальцями на сотні метрів)',
+      w1.z < q7.z - 0.8 && w2.z > w1.z + 0.8 && far(w1, q0) <= 5 && far(w2, q0) <= 5, JSON.stringify({ w1, w2, d: [far(w1, q0), far(w2, q0)] })); }
+  // притиснув палець, потримав секунду й лише тоді потягнув (так тягнуть карту багато хто): карта їде за пальцем, кроку масштабу немає
+  { const b0 = await zc(), c = await page.context().newCDPSession(page), pt = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }], x = q0.x - 60, y = q0.y + 60;
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x, y) }); await sleep(1000);
+    for (let i = 1; i <= 6; i++) { await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x, y + i * 15) }); await sleep(40); }
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await c.detach(); await sleep(900);
+    const b1 = await zc();
+    ok('73: (1.1.63) притиснув, потримав секунду й потягнув на 90 точок — карта поїхала за пальцем (під прицілом інше місце), масштаб той самий: довге натискання саме нічого не робить, поки палець не відпущено на місці',
+      Math.abs(b1.z - b0.z) < 0.01 && far(b1, b0) > 5, JSON.stringify({ b0, b1, moved: far(b1, b0) })); }
+  // палець тягне карту — під прицілом інше місце; далі 16 с без дотиків, а рейс іде: карта сама до позначки НЕ повертається
+  // (до 1.1.63 за 12 с без дотиків поверталась — приціл тікав з-під очей)
+  await fingerDrag(page, q0.x - 60, q0.y + 100, 0, 60); await sleep(900); const dr1 = await zc();
+  await sleep(16000); const dr2 = await zc();
+  ok('73: (1.1.63) палець потягнув карту — під прицілом інше місце; далі 16 с без дотиків (іде рейс) — карта сама до позначки не повертається: приціл там само (±5 м), масштаб той самий',
+    far(dr1, q0) > 15 && !dr2.follow && far(dr2, dr1) <= 5 && Math.abs(dr2.z - dr1.z) < 0.01, JSON.stringify({ dr1, dr2, moved: far(dr1, q0), drift: far(dr2, dr1) }));
+  // місце на рейсі за 900 м попереду — під приціл (у перевірці — одразу, як палець, що дотягнув карту): «Я тут» каже, що буде («на рейсі»)
   const target = await app(page, async () => { const P = window.__app.nav.pos, idx = new window.__app.core.RouteIndex(window.__app.guide.g.route.coords), a = idx.at(P.rd + 900); return { lat: a.lat, lon: a.lon, d: P.rd + 900 }; });
-  const pt = await app(page, p => { const m = window.__app.map.map, q = m.project([p.lon, p.lat]), r = document.getElementById('map').getBoundingClientRect(); return [Math.round(r.left + q.x), Math.round(r.top + q.y)]; }, target);
-  await page.mouse.click(pt[0], pt[1]); await sleep(700);
+  await app(page, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, target); await sleep(700);
   const c1 = await fmState(), dc = Math.round(Math.hypot((c1.cross.lat - target.lat) * 111320, (c1.cross.lon - target.lon) * 111320 * Math.cos(target.lat * Math.PI / 180)));
-  ok('73: дотик до місця — воно під прицілом (±40 м); «Я тут» активна: «на рейсі»', dc <= 40 && !c1.here.dis && /на рейсі/.test(c1.here.sub), JSON.stringify({ dc, here: c1.here, pt }));
+  ok('73: місце на рейсі під прицілом (±40 м) — «Я тут» активна: «на рейсі»', dc <= 40 && !c1.here.dis && /на рейсі/.test(c1.here.sub), JSON.stringify({ dc, here: c1.here }));
   await shot(page, '73-findme-cross');
   // г) (1.1.58, власник) «Я тут» режим НЕ закриває: позначка вже на рейсі під прицілом, згори — що зроблено і «Скасувати»
   const rd0 = c1.rd;
@@ -8830,18 +8876,18 @@ if (run('73')) try {
   ok('73: «Скасувати» — позначка там, де була; «Позначка там, де була.»', Math.abs(u1.rd - rd0) <= 200 && /Позначка там, де була/.test(tu) && u1.open && /посуньте карту/.test(u1.here.sub), JSON.stringify({ rd0, rd: u1.rd, tu }));
   // ґ) далі, ніж могли доїхати, — «Я тут» жовтіє й просить ще дотик; осторонь рейсу — «не на рейсі — прокладу звідси»
   const farP = await app(page, () => { const idx = new window.__app.core.RouteIndex(window.__app.guide.g.route.coords), a = idx.at(idx.total - 500); return { lat: a.lat, lon: a.lon }; });
-  await app(page, async p => { const F = await import('/js/ui_findme.js'); F.pickAt(p); }, farP); await sleep(500);
+  await app(page, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, farP); await sleep(500);
   const f1 = await fmState();
   await page.click('#findme [data-fm="here"]'); await sleep(300);
   const f2 = await fmState();
   ok('73: місце далі, ніж фура могла доїхати, — «Я тут» жовта «далі, ніж могли доїхати»; перший дотик — «точно? торкніться ще раз»', f1.here.far && /далі, ніж могли доїхати/.test(f1.here.sub) && f2.open && /точно\? торкніться ще раз/.test(f2.here.sub), JSON.stringify({ f1: f1.here, f2: f2.here }));
   const offP = await app(page, () => { const P = window.__app.nav.pos; return { lat: P.lat + 0.02, lon: P.lon + 0.02 }; });
-  await app(page, async p => { const F = await import('/js/ui_findme.js'); F.pickAt(p); }, offP); await sleep(500);
+  await app(page, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, offP); await sleep(500);
   const o1 = await fmState();
   ok('73: осторонь рейсу (за 2 км) — «не на рейсі — прокладу звідси»', !o1.here.dis && /не на рейсі — прокладу звідси/.test(o1.here.sub), JSON.stringify(o1.here));
   // (1.1.60) і осторонь рейсу: далі, ніж фура могла від'їхати від місця, де востаннє був GPS (тут — хвилину тому: 3 км + запас), — теж перепитує
   const offFar = await app(page, () => { const P = window.__app.nav.pos, r = window.__app.nav.reachFromGps(); return { p: { lat: P.lat + 0.7, lon: P.lon }, r: r && Math.round(r.r) }; });
-  await app(page, async p => { const F = await import('/js/ui_findme.js'); F.pickAt(p); }, offFar.p); await sleep(500);
+  await app(page, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, offFar.p); await sleep(500);
   const o1f = await fmState();
   ok('73: осторонь рейсу за 78 км (GPS був хвилину тому, коло досяжності ≈3–4 км) — «Я тут» жовта «далі, ніж могли доїхати»', offFar.r > 2900 && offFar.r < 8000 && o1f.here.far && /далі, ніж могли доїхати/.test(o1f.here.sub), JSON.stringify({ r: offFar.r, here: o1f.here }));
   // д) «Де зник GPS» — карта на місці, де востаннє був справжній GPS, і коли це було; (1.1.60) «Я тут» від цього активна
@@ -8893,7 +8939,7 @@ if (run('73')) try {
     ok('73: відкрили програму без GPS і без рейсу — кнопка «Де я?» є за 2,5 с, хоча місця ще немає зовсім', w0.vis && w0.mode !== 'gps' && w0.lat == null, JSON.stringify(w0));
     await p2.click('#bWhere'); await p2.waitForSelector('#findme:not([hidden]) .fm-here'); await sleep(500);
     const P0 = { lat: 50.4501, lon: 30.5234 };
-    await app(p2, async p => { const F = await import('/js/ui_findme.js'); F.pickAt(p); }, P0); await sleep(500);
+    await app(p2, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, P0); await sleep(500);
     const k1 = await app(p2, () => document.querySelector('#findme .fm-here small').textContent);
     await p2.click('#findme [data-fm="here"]'); await sleep(600);
     const k2 = await app(p2, async () => { const F = await import('/js/ui_findme.js'), P = window.__app.nav.pos, e = document.querySelector('#findme .fm-done'); return { open: F.isOpen(), lat: P.lat, lon: P.lon, mode: P.mode, done: e && !e.hidden ? e.textContent : '', gps: !!document.querySelector('#findme .fm-gps'), sub: document.querySelector('#findme .fm-here small').textContent }; });
@@ -8903,11 +8949,15 @@ if (run('73')) try {
     // (1.1.60) кнопки масштабу: «+» — на рівень ближче, «−» — на рівень далі; місце під прицілом те саме; головна кнопка вже веде далі
     const zs = async () => app(p2, async () => { const F = await import('/js/ui_findme.js'), c = F._test.crossGeo(), b = document.querySelector('#findme .fm-here'); return { z: window.__app.map.map.getZoom(), lat: c.lat, lon: c.lon, txt: b.querySelector('b').textContent, dis: b.disabled, go: b.classList.contains('go') }; });
     const z0 = await zs();
-    await p2.click('#findme [data-fm="zin"]'); await sleep(400); const z1 = await zs();
-    await p2.click('#findme [data-fm="zout"]'); await sleep(300); await p2.click('#findme [data-fm="zout"]'); await sleep(400); const z2 = await zs();
+    await p2.click('#findme [data-fm="zin"]'); await sleep(700); const z1 = await zs();               // (1.1.63) крок плавний — 0,3 с
+    await p2.click('#findme [data-fm="zout"]'); await sleep(300); await p2.click('#findme [data-fm="zout"]'); await sleep(700); const z2 = await zs();
     const mv = (a, b) => Math.round(Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 71500));
     ok('73: кнопки масштабу «+» і «−» — карта на рівень ближче й на рівень далі, місце під прицілом те саме (±15 м)', Math.abs(z1.z - z0.z - 1) < 0.01 && Math.abs(z2.z - z0.z + 1) < 0.01 && mv(z0, z1) <= 15 && mv(z0, z2) <= 15, JSON.stringify({ z0, z1, z2 }));
     ok('73: без рейсу після «Я тут» головна кнопка — зелена «Куди їдемо?» (активна; масштаб її не скидає)', z0.txt === 'Куди їдемо?' && !z0.dis && z0.go && z2.txt === 'Куди їдемо?', JSON.stringify({ z0, z2 }));
+    // (1.1.63) і дотик до карти після «Я тут» — лише крок масштабу: поставлене місце не скидає, «Куди їдемо?» лишається
+    { const r = await app(p2, async () => { const F = await import('/js/ui_findme.js'); return { x: F._test.fm.x, y: F._test.fm.y }; });
+      await p2.mouse.click(r.x - 70, r.y - 110); await sleep(700); const z3 = await zs();
+      ok('73: (1.1.63) після «Я тут» дотик до карти — крок ближче довкола прицілу (±15 м), «Куди їдемо?» лишається', Math.abs(z3.z - z2.z - 1) < 0.01 && mv(z3, z2) <= 15 && z3.txt === 'Куди їдемо?' && !z3.dis && z3.go, JSON.stringify({ z2, z3 })); }
     await shot(p2, '73-nogps-norte');
     const nR = routeReqs.length;
     await p2.click('#findme [data-fm="here"]'); await p2.waitForSelector('#search:not([hidden]) #srIn', { timeout: 5000 }); await sleep(300);
@@ -8917,7 +8967,7 @@ if (run('73')) try {
     await app(p2, () => window.__app.ui.routeTo({ lat: 49.5883, lon: 34.5514, label: 'Полтава' }));
     await p2.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
     const rq = routeReqs[routeReqs.length - 1] || { locations: [{}] }, k6 = await app(p2, async () => (await import('/js/ui_findme.js')).isOpen());
-    ok('73: «Їхати сюди» одразу після «Я тут» — рейс прокладено від поставленого місця, нічого не перепитуючи', routeReqs.length === nR + 1 && !k6 && Math.abs(rq.locations[0].lat - P0.lat) < 0.001 && Math.abs(rq.locations[0].lon - P0.lon) < 0.001, JSON.stringify(rq.locations));
+    ok('73: «Їхати сюди» одразу після «Я тут» — рейс прокладено від поставленого місця, нічого не перепитуючи', mainR(nR).length === 1 && !k6 && Math.abs(rq.locations[0].lat - P0.lat) < 0.001 && Math.abs(rq.locations[0].lon - P0.lon) < 0.001, JSON.stringify(rq.locations));
     ok('прохід 73 (без рейсу) без помилок JS', e2.length === 0, e2.join(' | '));
     await c2.close(); }
   // л) (1.1.60, власник: «треба оперативно поставити точку початку маршруту… вказати місце на карті можна саме з цього режиму»)
@@ -8939,14 +8989,14 @@ if (run('73')) try {
     ok('73: «Назад» зі «Звідки їдемо?» без місця — плашка точок: старт чекає дотику, «Немає GPS — вкажіть старт…»; рейсу немає', !q2.open && q2.pts && q2.pts.arm === 'a' && /вкажіть старт/.test(q2.toast) && !q2.rp && routeReqs.length === nR, JSON.stringify(q2));
     // «Маршрут» на плашці — знову «Звідки їдемо?»; місце під приціл → «Я тут» → зелена «Прокласти маршрут» → рейс від цього місця
     await p3.click('#pts [data-pt="route"]'); await p3.waitForSelector('#findme:not([hidden]) .fm-here', { timeout: 5000 }); await sleep(400);
-    await app(p3, async p => { const F = await import('/js/ui_findme.js'); F.pickAt(p); }, P0); await sleep(500);
+    await app(p3, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, P0); await sleep(500);
     await p3.click('#findme [data-fm="here"]'); await sleep(600);
     const q3 = await st();
     ok('73: у «Звідки їдемо?» поставили місце — режим лишився, головна кнопка — зелена «Прокласти маршрут» («поставлено ✓»); рейс іще не прокладено', q3.open && q3.txt === 'Прокласти маршрут' && q3.go && !q3.dis && q3.sub === 'поставлено ✓' && routeReqs.length === nR, JSON.stringify(q3));
     await shot(p3, '73-from-done');
     await p3.click('#findme [data-fm="here"]'); await p3.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
     const q4 = await st(), rq3 = routeReqs[routeReqs.length - 1] || { locations: [{}, {}] };
-    ok('73: «Прокласти маршрут» — режим закрито, шторка з варіантами; рейс — від поставленого місця до вибраного фінішу', !q4.open && q4.rp && routeReqs.length === nR + 1 && Math.abs(rq3.locations[0].lat - P0.lat) < 0.001 && Math.abs(rq3.locations[0].lon - P0.lon) < 0.001 && Math.abs(rq3.locations[rq3.locations.length - 1].lat - B.lat) < 0.001, JSON.stringify(rq3.locations));
+    ok('73: «Прокласти маршрут» — режим закрито, шторка з варіантами; рейс — від поставленого місця до вибраного фінішу', !q4.open && q4.rp && mainR(nR).length === 1 && Math.abs(rq3.locations[0].lat - P0.lat) < 0.001 && Math.abs(rq3.locations[0].lon - P0.lon) < 0.001 && Math.abs(rq3.locations[rq3.locations.length - 1].lat - B.lat) < 0.001, JSON.stringify({ q4, rq: routeReqs.slice(nR).map(q => [q.costing, q.alternates, ((q.costing_options || {}).truck || {}).hgv_no_access_penalty, q.locations.map(l => [l.lat, l.lon].join('/')).join(' > ')]) }));
     ok('прохід 73 («Звідки їдемо?») без помилок JS', e3.length === 0, e3.join(' | '));
     await c3.close(); }
   // м) місце є, але давнє (остання відома точка двогодинної давності): «Звідки їдемо?» з прицілом на ній — «Я тут» активна одразу;
@@ -8967,7 +9017,7 @@ if (run('73')) try {
     await p4.click('#findme [data-fm="here"]'); await sleep(500); await p4.click('#findme [data-fm="here"]');
     await p4.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
     const rq4 = routeReqs[routeReqs.length - 1] || { locations: [{}] };
-    ok('73: «Я тут» → «Прокласти маршрут» — два дотики, і рейс прокладено від підтвердженого місця', routeReqs.length === nR + 1 && Math.abs(rq4.locations[0].lat - P0.lat) < 0.001, JSON.stringify(rq4.locations));
+    ok('73: «Я тут» → «Прокласти маршрут» — два дотики, і рейс прокладено від підтвердженого місця', mainR(nR).length === 1 && Math.abs(rq4.locations[0].lat - P0.lat) < 0.001, JSON.stringify(rq4.locations));
     await p4.click('#routePick [data-rp="x"]'); await sleep(600);
     ok('прохід 73 (давнє місце) без помилок JS', e4.length === 0, e4.join(' | '));
     await c4.close(); }
@@ -8986,7 +9036,7 @@ if (run('73')) try {
     await p5.click('#findme [data-fm="here"]'); await sleep(500); await p5.click('#findme [data-fm="here"]');
     await p5.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
     const rq5 = routeReqs[routeReqs.length - 1] || { locations: [{}] };
-    ok('73: з форми «Рейс» через «Звідки їдемо?» — рейс від підтвердженого місця', routeReqs.length === nR + 1 && Math.abs(rq5.locations[0].lat - P0.lat) < 0.001, JSON.stringify(rq5.locations));
+    ok('73: з форми «Рейс» через «Звідки їдемо?» — рейс від підтвердженого місця', mainR(nR).length === 1 && Math.abs(rq5.locations[0].lat - P0.lat) < 0.001, JSON.stringify(rq5.locations));
     await p5.click('#routePick [data-rp="x"]'); await sleep(600);
     ok('прохід 73 (форма «Рейс») без помилок JS', e5.length === 0, e5.join(' | '));
     await c5.close(); }
@@ -8998,7 +9048,7 @@ if (run('73')) try {
     const nR = routeReqs.length, tr6 = await app(p6, () => window.__app.nav.startTrust());
     await app(p6, b => window.__app.ui.routeTo(b), { lat: 49.5883, lon: 34.5514, label: 'Полтава' });
     await p6.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
-    ok('73: свіжа точка вишок (щойно) — «Їхати сюди» прокладає рейс одразу, «Звідки їдемо?» не відкривається', tr6 === true && routeReqs.length === nR + 1 && !(await app(p6, async () => (await import('/js/ui_findme.js')).isOpen())), JSON.stringify({ tr6 }));
+    ok('73: свіжа точка вишок (щойно) — «Їхати сюди» прокладає рейс одразу, «Звідки їдемо?» не відкривається', tr6 === true && mainR(nR).length === 1 && !(await app(p6, async () => (await import('/js/ui_findme.js')).isOpen())), JSON.stringify({ tr6 }));
     ok('прохід 73 (свіжа точка вишок) без помилок JS', e6.length === 0, e6.join(' | '));
     await c6.close(); }
   // розкладка режиму на всіх екранах: усе в межах екрана, одне на одне не налазить, хрестик — на вільній карті

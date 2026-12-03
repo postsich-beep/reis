@@ -1123,12 +1123,15 @@ body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px;left:84px}
 .fm-gps-mk b{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);white-space:nowrap;padding:3px 7px;border-radius:8px;background:#475569;color:#fff;font:700 12px/1.2 var(--f-ui);box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .fm-tip{position:fixed;transform:translate(-50%,-100%);max-width:72vw;padding:8px 12px;border-radius:var(--rad-m);background:var(--ink);color:var(--panel);font:600 var(--fs-m)/1.25 var(--f-ui);text-align:center;box-shadow:var(--shadow)}
 .fm-tip[hidden]{display:none}
+.fm-tip small{display:block;margin-top:3px;font-weight:500;font-size:var(--fs-s);opacity:.82}
 .fm-side{position:absolute;right:10px;bottom:calc(var(--sb) + 104px)}
 .fm-side.left{left:10px;right:auto}
 .fm-me{width:56px;height:56px}
 .fm-side{display:flex;flex-direction:column;align-items:center;gap:8px}
 .fm-zm{width:48px;height:48px}
 .fm-zm svg{width:24px;height:24px}
+/* (1.1.63) дотик до карти — крок масштабу: на мить підсвічуємо кнопку, куди пішов крок («+» чи «−») */
+.fm-zm.hit{background:var(--amber);color:var(--amber-ink);border-color:transparent}
 .fm-here.go{background:#1f7a49;color:#fff}
 .fm-here.go b{font-size:19px;line-height:1.05;text-align:center}
 .fm-me svg{width:28px;height:28px}
