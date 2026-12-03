@@ -4954,6 +4954,20 @@ if (run('40')) for (const sc of SCREENS.filter(x => ['xiaomi', 'S10', 'tiny'].in
   // б) «Киї» — лише перші літери: карта СТОЇТЬ (1.1.40); перший рядок — Київ із кнопкою «Показати на карті»
   const s1a = await typeQ('Киї');
   ok(`[${T}] «Киї» — перші літери міста: карта стоїть (${s1a.c.join(', ')}), перший рядок — «${s1a.rows[0] && s1a.rows[0].t}» з кнопкою «${s1a.rows[0] && s1a.rows[0].btn}» (раніше карта одразу летіла в Київ)`, !s1a.map && atHome(s1a) && s1a.rows[0] && s1a.rows[0].t === 'Київ' && !s1a.rows[0].city && s1a.rows[0].btn === 'Показати на карті', JSON.stringify({ c: s1a.c, rows: s1a.rows.slice(0, 2) }));
+  // б1) (1.1.64, прохання власника) під містом — дві кнопки: «Показати на карті» і «Вказати вулицю». «Вказати вулицю» одним дотиком:
+  //     це місто — на карті, у полі — «Київ, » з курсором у кінці; дописали вулицю — вона шукається саме в цьому місті
+  const acts = await app(page, () => [...document.querySelectorAll('#srBody .sr-item')[0].querySelectorAll('.sr-acts .sr-house')].map(b => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), l: Math.round(r.left), r: Math.round(r.right), top: Math.round(r.top), h: Math.round(r.height) }; }));
+  const oneRow = acts.length === 2 && acts[0].top === acts[1].top;
+  await shot(page, '40-city-acts-' + sc.n);
+  await page.click('#srBody [data-srv]'); await page.waitForFunction(() => !document.querySelector('.sr-wait'), null, { timeout: 8000 }).catch(() => {}); await sleep(1300);
+  const sv = await st(), svIn = await app(page, () => { const i = document.getElementById('srIn'); return { v: i.value, city: (window.__app.search.sr.city || {}).label, foc: document.activeElement === i, end: i.selectionStart === i.value.length }; });
+  const sv2 = await typeQ('Київ, хрещ');
+  ok(`[${T}] (1.1.64) під «Київ» дві кнопки — «${acts.map(a => a.t).join('» і «')}» (в один ряд і на вузькому екрані — там без значків; кожна від 44 px, у межах екрана); «Вказати вулицю» — Київ на карті (${sv.c.join(', ')}), у полі «${svIn.v}» з курсором у кінці; дописали «хрещ» — перша «${sv2.rows[0] && sv2.rows[0].t} — ${sv2.rows[0] && sv2.rows[0].s}»`,
+    acts.length === 2 && acts[0].t === 'Показати на карті' && acts[1].t === 'Вказати вулицю' && acts.every(a => a.h >= 44 && a.l >= 0 && a.r <= sc.w) && (oneRow ? acts[0].r <= acts[1].l : acts[1].top >= acts[0].top + acts[0].h) && oneRow
+      && sv.map && Math.abs(sv.c[0] - 50.45) < 0.08 && Math.abs(sv.c[1] - 30.523) < 0.12 && svIn.v === 'Київ, ' && svIn.city === 'Київ' && svIn.foc && svIn.end && sv2.map && sv2.rows[0] && /Хрещатик/.test(sv2.rows[0].t) && /Київ/.test(sv2.rows[0].s),
+    JSON.stringify({ acts, sv: { map: sv.map, c: sv.c }, svIn, rows: sv2.rows.slice(0, 2) }));
+  await page.fill('#srIn', ''); await sleep(1300);                                   // поле порожнє — догадки немає, карта вдома
+  await typeQ('Киї');
   // б2) «Київ» — повна назва: карта летить, але не одразу, а після паузи 0,7 с
   await page.fill('#srIn', 'Київ'); await sleep(350);
   const early = await st();
@@ -9051,6 +9065,46 @@ if (run('73')) try {
     ok('73: свіжа точка вишок (щойно) — «Їхати сюди» прокладає рейс одразу, «Звідки їдемо?» не відкривається', tr6 === true && mainR(nR).length === 1 && !(await app(p6, async () => (await import('/js/ui_findme.js')).isOpen())), JSON.stringify({ tr6 }));
     ok('прохід 73 (свіжа точка вишок) без помилок JS', e6.length === 0, e6.join(' | '));
     await c6.close(); }
+  // (1.1.64, прохання власника) зелена «Сюди» поруч із «Я тут»: місце під прицілом — куди їдемо
+  { const { page: p7, ctx: c7, errors: e7 } = await newPage(true, { viewport: { width: 393, height: 800 } });
+    await sleep(2500);
+    await p7.click('#bWhere'); await p7.waitForSelector('#findme:not([hidden]) .fm-here'); await sleep(500);
+    const P0 = { lat: 50.4501, lon: 30.5234 }, B = { lat: 49.5883, lon: 34.5514 };
+    const goTo7 = async p => { await app(p7, async p => { const F = await import('/js/ui_findme.js'); F._test.goTo(p); }, p); await sleep(600); };
+    const bar = () => app(p7, async () => { const F = await import('/js/ui_findme.js'), q = s => document.querySelector('#findme ' + s), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+      if (!F.isOpen()) return { open: false, rp: !document.getElementById('routePick').hidden };
+      const to = q('.fm-to'), he = q('.fm-here'), tip = q('.fm-tip');
+      return { open: true, title: q('.fm-head b').textContent, to: to.hidden ? null : { r: R(to), txt: to.querySelector('b').textContent + ' / ' + to.querySelector('small').textContent, off: to.classList.contains('off'), bg: getComputedStyle(to).backgroundColor },
+        here: { r: R(he), txt: he.querySelector('b').textContent, sub: he.querySelector('small').textContent, dis: he.disabled }, back: R(q('.fm-back')), tip: tip && !tip.hidden ? tip.textContent : '' }; });
+    // а) місця немає зовсім: навели приціл на Полтаву — «Сюди» зелена й активна, праворуч від «Я тут»; дотик — рейсу ще немає, програма питає «Звідки їдемо?»
+    await goTo7(B);
+    const a1 = await bar(), nR = routeReqs.length;
+    await p7.click('#findme [data-fm="to"]'); await sleep(900);
+    const a2 = await bar();
+    ok('73: (1.1.64) без рейсу поруч із «Я тут» — зелена «Сюди / їдемо» (праворуч, не налазить; «Назад» — стрілкою ліворуч); місця ще немає — дотик не прокладає мовчки: «Звідки їдемо? Знайдіть себе на карті», і там «Сюди» вже немає (фініш вибрано)',
+      a1.open && a1.to && a1.to.txt === 'Сюди / їдемо' && !a1.to.off && a1.to.bg === 'rgb(31, 122, 73)' && a1.back[2] <= a1.here.r[0] && a1.here.r[2] <= a1.to.r[0] && a1.to.r[2] <= 393 && a1.to.r[3] - a1.to.r[1] >= 56 && a1.here.txt === 'Я тут'
+        && a2.open && a2.title === 'Звідки їдемо? Знайдіть себе на карті' && !a2.to && mainR(nR).length === 0, JSON.stringify({ a1, a2 }));
+    await shot(p7, '73-to-from');
+    // б) у «Звідки їдемо?»: приціл на Київ → «Я тут» → «Прокласти маршрут» — рейс від Києва до місця, що було під прицілом; фініш названо містом
+    await goTo7(P0); await p7.click('#findme [data-fm="here"]'); await sleep(600);
+    await p7.click('#findme [data-fm="here"]'); await p7.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
+    const rqB = mainR(nR)[0] || { locations: [{}, {}] }, lb = await app(p7, () => { const pl = window.__app.ui.plan; return pl && pl.b ? pl.b.label : null; });
+    ok('73: (1.1.64) «Сюди» → «Я тут» → «Прокласти маршрут»: рейс від мого місця (Київ) до місця під прицілом (Полтава, ±100 м)', mainR(nR).length === 1 && Math.abs(rqB.locations[0].lat - P0.lat) < 0.001 && Math.abs(rqB.locations[0].lon - P0.lon) < 0.001 && Math.abs(rqB.locations[rqB.locations.length - 1].lat - B.lat) < 0.001 && Math.abs(rqB.locations[rqB.locations.length - 1].lon - B.lon) < 0.0015,
+      JSON.stringify({ loc: rqB.locations, lb, n: mainR(nR).length }));
+    await p7.click('#routePick [data-rp="x"]'); await sleep(700);
+    // в) місце вже є й довірене (щойно «Я тут»): відкрили режим — приціл на моєму місці, «Сюди» бліда: дотик лише пояснює; навели на Полтаву — дотик одразу прокладає рейс
+    if (!(await bar()).open) { await p7.click('#bWhere'); await p7.waitForSelector('#findme:not([hidden]) .fm-here'); await sleep(600); }
+    const c1 = await bar(), nR2 = routeReqs.length;
+    await p7.click('#findme [data-fm="to"]'); await sleep(400);
+    const c2 = await bar();
+    await goTo7(B); const c3 = await bar();
+    await p7.click('#findme [data-fm="to"]'); await p7.waitForSelector('#routePick [data-rp="go"]', { timeout: 10000 }); await sleep(300);
+    const c4 = await bar(), rqC = mainR(nR2)[0] || { locations: [{}, {}] };
+    ok('73: (1.1.64) приціл на моєму ж місці — «Сюди» бліда, дотик лише пояснює («Приціл — там, де ви. Наведіть його туди, куди їдете»), рейсу немає; навели на Полтаву — «Сюди» яскрава, дотик: режим закрито, шторка з варіантами, рейс від мого місця до Полтави одним запитом',
+      c1.open && c1.to && c1.to.off && c2.open && /Приціл — там, де ви/.test(c2.tip) && c3.to && !c3.to.off && !c4.open && c4.rp && mainR(nR2).length === 1 && Math.abs(rqC.locations[0].lat - P0.lat) < 0.001 && Math.abs(rqC.locations[rqC.locations.length - 1].lat - B.lat) < 0.001,
+      JSON.stringify({ c1, c2: c2.tip, c3: c3.to, c4, loc: rqC.locations }));
+    ok('прохід 73 («Сюди») без помилок JS', e7.length === 0, e7.join(' | '));
+    await c7.close(); }
   // розкладка режиму на всіх екранах: усе в межах екрана, одне на одне не налазить, хрестик — на вільній карті
   const VIEWS = [...SCREENS, { n: 'tab', w: 1000, h: 540, title: 'планшет набік 1000×540' }, { n: 'half', w: 494, h: 540, title: 'вікно на пів екрана 494×540' }];
   for (const sc of VIEWS.filter(x => !process.env.SCR || process.env.SCR.split(',').includes(x.n))) {
@@ -9075,6 +9129,16 @@ if (run('73')) try {
     });
     ok(`[${T}] 73: «Знайдіть себе на карті» — усе в межах екрана, ні на що не налазить (і «Де зник GPS»); приціл посередині по ширині; «Я тут» не менш як 56 px заввишки, перемикачі — від 48 px`, L.inV && L.hit.length === 0 && !!L.out.gps && Math.abs((L.out.cross.l + 26) - L.W / 2) <= 1 && L.here[1] >= 56 && L.lay[0] >= 48 && L.lay[1] >= 48, JSON.stringify(L));
     await shot(pg.page, '73-layout-' + sc.n);
+    // (1.1.64) з рейсом «Сюди» немає; рейс завершили й відкрили режим знову — «Назад», «Я тут», «Сюди» в один ряд, у межах панелі, написи цілі
+    const toTrip = await app(pg.page, () => !document.querySelector('#findme .fm-to').hidden);
+    await app(pg.page, async () => { const F = await import('/js/ui_findme.js'); F.closeFindMe('back'); window.__app.guide.stopTrip(); }); await sleep(500);
+    await app(pg.page, async () => { (await import('/js/ui_findme.js')).openFindMe(); }); await sleep(700);
+    const L2 = await app(pg.page, () => { const q = s => document.querySelector('#findme ' + s), R = e => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }; };
+      const bot = R(q('.fm-bot')), bk = R(q('.fm-back')), he = R(q('.fm-here')), to = q('.fm-to').hidden ? null : R(q('.fm-to')), fit = e => e.scrollWidth <= e.clientWidth + 1;
+      return { bot, bk, he, to, fitTo: !!to && fit(q('.fm-to b')) && fit(q('.fm-to small')), fitHere: fit(q('.fm-here b')), fitSub: fit(q('.fm-here small')), sub: q('.fm-here small').textContent, W: innerWidth, H: innerHeight }; });
+    ok(`[${T}] 73: (1.1.64) з рейсом «Сюди» немає; без рейсу «Назад», «Я тут», «Сюди» — в один ряд, у межах панелі й екрана, одна на одну не налазять; «Сюди» — від 80×56 px, «Я тут» — не вужча за 96 px, написи цілі (і «посуньте карту» під «Я тут»)`,
+      !toTrip && !!L2.to && L2.bk.l >= L2.bot.l && L2.bk.r <= L2.he.l && L2.he.r <= L2.to.l && L2.to.r <= L2.bot.r && L2.bot.r <= L2.W && L2.bot.b <= L2.H && L2.to.r - L2.to.l >= 80 && L2.to.b - L2.to.t >= 56 && L2.he.r - L2.he.l >= 96 && L2.fitTo && L2.fitHere && L2.fitSub, JSON.stringify({ toTrip, L2 }));
+    await shot(pg.page, '73-layout-to-' + sc.n);
     await pg.ctx.close();
   }
 } catch (e) { ok('прохід 73 дійшов до кінця', false, e.stack); }

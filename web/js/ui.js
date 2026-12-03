@@ -2308,6 +2308,13 @@ export function initUI() {
   bus.on('fmOpen', d => { quickOpen(false); if (aim) aimEnd(); if (pm) ptsEnd(!(d && d.ret)); if (!$('pick').hidden) { $('pick').hidden = true; showPick(null); } });
   // (1.1.60) з «кімнати» повернулись: «Прокласти маршрут» — прокладаємо від поставленого місця; «Назад» без місця — як і раніше, старт на карті
   bus.on('fmState', d => {
+    // (1.1.64) «Сюди» у «Знайдіть себе на карті»: місце під прицілом — фініш, рейс від мого місця (як «Їхати сюди» з меню точки):
+    // назва — спершу село чи місто з довідника в телефоні, потім адреса від сервера пошуку (ptsPut)
+    if (d && !d.open && d.why === 'to' && d.to && !g.active) {
+      plan.a = null; plan.vs = []; plan.sel = 0;
+      const pt = ptsPut('b', { lat: d.to.lat, lon: d.to.lon }); if (pt && d.to.label) pt.label = d.to.label;
+      mapBuild(); return;
+    }
     if (!d || d.open || d.ret !== 'build' || g.active) return;
     if (d.why === 'go' || d.why === 'gps') { if (plan.b) mapBuild(); }           // місце поставили (чи повернувся GPS) — прокладаємо звідси
     else if (d.why === 'back') {                                                  // вийшли «Назад»: фініш не губимо — плашка точок із «Маршрут»
