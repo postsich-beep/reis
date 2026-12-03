@@ -1877,6 +1877,22 @@ body.trip-on #bSearch{display:grid}
 .sr-head input::-webkit-search-cancel-button{display:none}
 .sr-back,.sr-clr{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .sr-back svg,.sr-clr svg{width:24px;height:24px}
+/* (1.1.62) позначка «Поруч» під полем пошуку: вимкнена — звичайний пошук (спершу міста), увімкнена — лише довкола */
+.sr-chips{flex:none;display:flex;align-items:center;gap:10px;margin:2px 12px 0;min-height:48px}
+.sr-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 11px;border-radius:22px;border:2px solid var(--line);background:transparent;color:var(--ink);font-size:var(--fs-m);font-weight:700}
+.sr-chip svg{width:20px;height:20px}
+.sr-chip.on{background:var(--amber);border-color:var(--amber);color:var(--amber-ink)}
+.sr-chips small{flex:1;min-width:0;color:var(--ink-2);font-size:var(--fs-s);line-height:1.25}
+body.sr-map #search .sr-chips{pointer-events:auto;align-self:flex-start;margin-top:4px}
+body.sr-map #search .sr-chip{background:var(--panel);box-shadow:var(--shadow)}
+body.sr-map #search .sr-chip.on{background:var(--amber)}
+body.sr-map #search .sr-chips small{display:none}
+/* телефон набік: по висоті місця немає — позначка стає праворуч від поля, без пояснення */
+@media (max-height:480px) and (min-width:560px){
+  #search .sr-head{margin-right:132px}
+  #search .sr-chips{position:absolute;top:calc(var(--st) + 8px);right:10px;margin:0;min-height:56px}
+  #search .sr-chips small{display:none}
+}
 .sr-body{flex:1;min-height:0;overflow-y:auto;padding:4px 0 calc(var(--sb) + 20px)}
 .sr-hws{display:flex;gap:8px;padding:8px 10px 10px;border-bottom:1px solid rgba(127,127,127,.2)}
 .sr-hw{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--rad-m);background:var(--panel-2);text-align:left}

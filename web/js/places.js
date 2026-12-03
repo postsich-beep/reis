@@ -36,11 +36,13 @@ export function toPlace(x) {
   return { lat: x[0], lon: x[1], label: x[3], alt: x[4] || '', sub: kindLabel(x[2]) + ', ' + oblastName(x[5]) + ' ' + t('oblShort'), kind: x[2], pop: x[6] || 0, local: true };
 }
 
-export function search(q, limit = 8) {
+// near — { lat, lon }: (1.1.62) позначка «Поруч» — беремо не найпомітніші, а найближчі з усіх, що підходять (сіл на «за…» — сотні,
+// у перші сорок «за розміром» найближче село не потрапляло)
+export function search(q, limit = 8, near = null) {
   if (!pl.ready) return [];
   const latin = /[a-z]/i.test(q) && !/[а-яіїєґё]/i.test(q);
   const nq = latin ? loose(q) : normName(q); if (!nq) return [];
-  const hits = [];
+  const hits = [], kx = near ? Math.cos(near.lat * Math.PI / 180) : 1;
   for (let i = 0; i < pl.rows.length; i++) {
     const a = latin ? pl.n3[i] : pl.n1[i], b = latin ? pl.n4[i] : pl.n2[i];
     let s = 0;
@@ -49,6 +51,7 @@ export function search(q, limit = 8) {
     else if (nq.length >= 3 && (a.includes(' ' + nq) || a.includes('-' + nq) || (b && b.includes(' ' + nq)))) s = 1;
     if (!s) continue;
     const r = pl.rows[i];
+    if (near) { const dy = (r[0] - near.lat) * 111, dx = (r[1] - near.lon) * 111 * kx; hits.push([(s >= 2 ? 0 : -5000) - Math.hypot(dx, dy), i, s]); continue; }
     hits.push([s * 10 + KR[r[2]] * 3 + Math.min(3, Math.log10(1 + r[6]) / 2), i, s]);
   }
   hits.sort((x, y) => y[0] - x[0]);
