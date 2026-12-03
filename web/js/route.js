@@ -27,11 +27,11 @@ export async function geocode(q, near, opts = {}) {
   if (opts.box && has) {
     const b = [near.lon - NEAR_BOX, near.lat - NEAR_BOX, near.lon + NEAR_BOX, near.lat + NEAR_BOX].map(v => v.toFixed(3)).join(',');
     first = await one(b, opts.addr ? ['house', 'street'] : null);
-    if (first.length >= 3) return rankPlaces(first.slice(0, 12), q, near);
+    if (first.length >= 3) return rankPlaces(first.slice(0, 12), q, near, { mode: opts.mode });
   }
   const all = await one(UA_BBOX, null);
   const same = (a, b) => Math.abs(a.lat - b.lat) < 2e-4 && Math.abs(a.lon - b.lon) < 3e-4 && a.label === b.label;
-  return rankPlaces(first.concat(all.filter(r => !first.some(f => same(f, r)))).slice(0, 16), q, near);
+  return rankPlaces(first.concat(all.filter(r => !first.some(f => same(f, r)))).slice(0, 16), q, near, { mode: opts.mode });
 }
 function photonParse(j, q, near) {
   const nq = normName(q);
@@ -62,9 +62,9 @@ function photonParse(j, q, near) {
      + 40 × частка дому × близькість до дому;
      + історія: це місце вже вибирали — +40…60; місто з недавніх — +15.
    близькість(d) = max(0; 1 − log2(1 + d / 5 км) / 8): 0 км → 1; 5 → 0,88; 35 → 0,63; 155 → 0,38; 635 → 0,13; від 1275 км → 0.
-   Далеке місце першим — коли в запиті назване місто (якір переноситься туди), набрано цілу назву населеного пункту
-   (міста й селища з цією назвою — від більшого до меншого, як у 1.1.30), за першими літерами — міста від 100 тисяч (за розміром),
-   або поблизу нічого немає. Без якоря — порядок сервера. */
+   Далеке місце першим — коли в запиті назване місто (якір переноситься туди) або поблизу нічого немає. Без якоря — порядок сервера.
+   (1.1.62) Цим балом тепер упорядковано все, КРІМ населених пунктів у звичайному пошуку: вони — згори й за помітністю (див.
+   rankPlaces нижче); із позначкою «Поруч» — усе за цим балом. */
 export const nearK = km => Math.max(0, 1 - Math.log2(1 + Math.max(0, km) / 5) / 8);
 export const HOUSE_RE = /^№?\d{1,4}[\p{L}]?(?:[\/-]\d{1,4}[\p{L}]?)?$/u;
 export const STREET_W = /^(вул|вулиця|вулиці|просп|проспект|пров|провулок|пл|площа|бульв|бульвар|шосе|ул|улица|пр|пр-т|майдан|узвіз|тупик|проїзд|набережна|street|st)\.?$/i;
@@ -94,17 +94,10 @@ function textScore(x, qp) {
 }
 const kmOf = (a, b) => hav(a, b) / 1000;
 /** Оцінювач: q — запит (без назви міста, якщо місто назване), ref — якір { lat, lon, c } (c — вага, без неї 1);
-    o.home — { lat, lon, s } (s — частка дому); o.hist — [{ lat, lon, n, city }]. Повертає { big, score } для результату. */
+    o.home — { lat, lon, s } (s — частка дому); o.hist — [{ lat, lon, n, city }]. Повертає { score, settle, prom, text } для результату. */
 export function scorer(q, ref, o = {}) {
   const qp = queryParts(q);
   const nq = normName(qp.text || String(q || '').split(',')[0]);
-  const size = x => x.kind === 'c' || x.place === 'city' ? 3 : x.kind === 't' || x.place === 'town' ? 2 : 0;
-  // група «великих»: ціла назва міста чи селища — усі однойменні від більшого до меншого; за першими літерами — міста від 100 тисяч
-  const big = x => {
-    if (!size(x) || qp.house) return 0;
-    if (x.local ? x.m === 3 || normName(x.label) === nq : normName(x.label) === nq) return 1;
-    return x.local && x.m === 2 && (x.pop || 0) >= 100000 ? 1 : 0;
-  };
   const has = ref && ref.lat != null, c = has ? (ref.c == null ? 1 : ref.c) : 0, home = o.home && o.home.lat != null ? o.home : null, hist = o.hist || [];
   const score = x => {
     let s = textScore(x, qp) + (x.adj || 0);                  // adj — поправка джерела (без мережі: будинок далі від лінії вулиці — нижче)
@@ -115,12 +108,35 @@ export function scorer(q, ref, o = {}) {
     else if (x.city && hist.some(y => y.city && normName(y.city) === normName(x.city))) s += 15;
     return Math.round(s * 10) / 10;
   };
-  return { qp, big, score, text: x => textScore(x, qp) };
+  // (1.1.62) населений пункт, що підходить до набраного (і запит — не адреса з номером): у звичайному пошуку такі — згори
+  const settle = x => {
+    if (!settleKind(x) || qp.house) return 0;
+    return x.local ? 1 : nq && normName(x.label).startsWith(nq) ? 1 : 0;
+  };
+  const prom = x => {
+    const k = settleKind(x), pop = Math.max(x.pop || 0, PROM.floor[k] || PROM.floor.v), same = normName(x.label) === nq || (!!x.alt && normName(x.alt) === nq);
+    return Math.round((PROM.pop * Math.log10(pop) + (isCenter(x) ? PROM.center : 0) + (has ? PROM.near * c * nearK(kmOf(ref, x)) : 0)
+      + (same || x.m === 3 ? PROM.exact : x.local && x.m === 1 ? PROM.inner : 0)) * 10) / 10;
+  };
+  return { qp, score, settle, prom, text: x => textScore(x, qp) };
 }
+/* ---------- (1.1.62) два порядки: «як Google» і «Поруч» ----------
+   Слова власника 03.12 (з Первомайська шукав Миколаїв — у списку вулиці Первомайська): «спершу хай перевіряє обласні центри, міста,
+   потім міста менші, потім вулиці… якщо позначки немає — звичайний пошук, як у Google: набираю "Львів" — це Львів. Ставиш
+   позначку "поруч" — шукає Київську вулицю чи ще щось поруч».
+   • Звичайний (без позначки): населені пункти, що підходять до набраного, — згори, за ПОМІТНІСТЮ; усе решта (вулиці, адреси,
+     заклади) — під ними, від ближчого. Помітність = 20 × lg(населення) + 15 обласному центру + до 30 за близькість (між рівними
+     за розміром вище ближчий) + 100, коли назву набрано цілком (а не перші літери), − 40, коли набране — лише слово всередині
+     назви. Запит з номером будинку — адреса: там населені пункти вперед не виходять, усе від ближчого, як і було.
+   • «Поруч» (o.mode === 'near'): усе — від ближчого до якоря; великі далекі міста вперед не виходять.
+   Це змінює 1.1.30 / 1.1.40 («за першими літерами вперед виходять лише міста від 100 тисяч, решта — від ближчого»). */
+export const PROM = { pop: 20, center: 15, near: 30, exact: 100, inner: -40, floor: { c: 50000, t: 3000, v: 300 } };
+const settleKind = x => x.kind || ({ city: 'c', town: 't', village: 'v', hamlet: 'v', suburb: 'v' }[x.place] || '');
+const isCenter = x => settleKind(x) === 'c' && Object.values(OBLAST_CENTER).some(c => Math.abs(c[0] - x.lat) < 0.09 && Math.abs(c[1] - x.lon) < 0.14);
 export function rankPlaces(list, q, ref, o = {}) {
-  const S1 = scorer(q, ref, o);
-  return list.map((x, i) => ({ x, i, b: S1.big(x), s: S1.score(x) }))
-    .sort((a, b) => (b.b - a.b) || (a.b ? (b.x.pop || 0) - (a.x.pop || 0) : 0) || (b.s - a.s) || (a.i - b.i)).map(o => o.x);
+  const S1 = scorer(q, ref, o), near = o.mode === 'near';
+  return list.map((x, i) => { const g = near ? 0 : S1.settle(x); return { x, i, g, p: g ? S1.prom(x) : 0, s: S1.score(x) }; })
+    .sort((a, b) => (b.g - a.g) || (a.g ? b.p - a.p : b.s - a.s) || (a.i - b.i)).map(o => o.x);
 }
 // (1.1.29) Назви — мовою місцевості (в Україні — українською), а не мовою телефона: без lang сервер брав мову з налаштувань телефона й
 // віддавав «Lviv», «Chukarina». Якщо сервер колись не прийме lang=default — питаємо без нього.

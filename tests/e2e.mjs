@@ -6415,7 +6415,8 @@ if (run('50')) try {
     // журнал: запит, якір, догадка про місто, три перші
     const lg = await app(page, () => window.__app.core.getLog().map(l => l.msg).filter(m => /^пошук «Довженка 6»/.test(m)).pop() || '');
     ok(`50.11 у журналі рядок про пошук: «${lg.slice(0, 160)}…»`, /якір: GPS 49\.8397,24\.0297 ×1/.test(lg) && /місто: —/.test(lg) && /перші: 1\) вулиця Олександра Довженка 6, Львів · \d/.test(lg) && /2\) .+; 3\) /.test(lg), lg);
-    // 2) по літері, з паузами: карта не рухається ні на одній літері; на «Довж» — ближче, а не Довжанськ
+    // 2) по літері, з паузами: карта не рухається ні на одній літері. (1.1.62) На «Довж» у звичайному пошуку згори найпомітніше
+    //    (місто Довжанськ) — так тепер просить власник («спершу міста»); карта при цьому стоїть, а далі «Довже…» — уже вулиці
     await page.fill('#srIn', ''); await sleep(300);
     const steps = []; let s = '';
     for (const ch of 'Довженка 6') {
@@ -6427,8 +6428,8 @@ if (run('50')) try {
     // (1.1.45) останній запит («Довженка 6») ще може перемальовувати список — чекаємо, поки рядки з'являться
     await page.waitForFunction(() => document.querySelectorAll('#srBody .sr-item').length > 0, null, { timeout: 6000 }).catch(() => {});
     const r2 = { rows: await rowsOf(page), m: await mapSt(page) }, dz = steps.find(x => x.s === 'Довж');
-    ok(`50.2 по літері з паузами — карта стоїть на кожній літері (${steps.filter(x => x.srMap || !sameC(x, m0)).map(x => x.s).join(', ') || 'жодного стрибка'}); на «Довж» перший рядок «${dz.top}» (ближче, не Довжанськ); у кінці — «${first(r2)}»`,
-      steps.every(x => !x.srMap && sameC(x, m0)) && !/Довжанськ/.test(dz.top) && /км/.test(dz.d) && parseFloat(dz.d.replace(/[^\d,]/g, '').replace(',', '.')) <= 150 && /Довженка 6$/.test(r2.rows[0].t) && /^Львів/.test(r2.rows[0].s), JSON.stringify(steps));
+    ok(`50.2 по літері з паузами — карта стоїть на кожній літері (${steps.filter(x => x.srMap || !sameC(x, m0)).map(x => x.s).join(', ') || 'жодного стрибка'}); на «Довж» перший рядок «${dz.top}» (найбільше місто на ці літери — і карта туди не летить); у кінці — «${first(r2)}»`,
+      steps.every(x => !x.srMap && sameC(x, m0)) && /^Довжанськ/.test(dz.top) && /Довженка 6$/.test(r2.rows[0].t) && /^Львів/.test(r2.rows[0].s), JSON.stringify(steps));
     const nReq = PH.reqs.length;
     // пауза перед запитом 0,5 с: швидкий набір («Довженка 6» по 90 мс) — один-два запити, а не вісім.
     // Літери «набираємо» в самій сторінці (рівно через 90 мс): з перевірки кожна літера на слабкій машині йде по пів секунди
@@ -6464,6 +6465,29 @@ if (run('50')) try {
     // 6в) сервер не приймає layer (400) — питаємо без нього, результат той самий
     PH.noLayer = true; const g3 = PH.reqs.length, r6c = await ask(page, 'Довженка 6', 3); PH.noLayer = false; const q6 = PH.reqs.slice(g3);
     ok(`50.6в сервер не прийняв layer (400) — перепитали без нього (${q6.map(x => (x.layers.length ? 'layer' : 'без') + '/' + (x.bbox === '22.0,44.0,40.5,52.7' ? 'країна' : 'рамка')).join(', ')}); першим знову «${first(r6c)}»`, q6.length >= 2 && q6[0].layers.length && !q6[1].layers.length && q6[1].bbox !== '22.0,44.0,40.5,52.7' && /^Львів/.test(r6c.rows[0].s), JSON.stringify(q6));
+    // ---------- 13) (1.1.62, власник 03.12) звичайний пошук — «як Google»: спершу міста за розміром; позначка «Поруч» — лише довкола ----------
+    await open(page);
+    const chip = () => app(page, () => { const c = document.querySelector('#search .sr-chip'), r = c.getBoundingClientRect(); return { on: c.classList.contains('on'), aria: c.getAttribute('aria-checked'), txt: c.textContent.trim(), h: Math.round(r.height), mode: document.getElementById('srMode').textContent, vis: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight }; });
+    const c0 = await chip();
+    ok(`50.13а під полем пошуку — позначка «${c0.txt}» (вимкнена, ${c0.h} px) і пояснення «${c0.mode}»`, c0.txt === 'Поруч' && !c0.on && c0.aria === 'false' && c0.vis && c0.h >= 44 && c0.mode === 'Шукаю всюди: спершу міста, потім вулиці', JSON.stringify(c0));
+    const rW = await ask(page, 'мик', 2);
+    ok(`50.13б я у Львові, «мик» без позначки: спершу місто Миколаїв (${rW.rows[0] && rW.rows[0].s}, ${rW.rows[0] && rW.rows[0].d}), львівський Миколаїв за 35 км — другим`, rW.rows[0].t === 'Миколаїв' && /Миколаївська/.test(rW.rows[0].s) && rW.rows[1].t === 'Миколаїв' && /Львівська/.test(rW.rows[1].s), JSON.stringify(rW.rows.slice(0, 3)));
+    await shot(page, '50-search-wide');
+    const gq = PH.reqs.length;
+    await page.click('#search .sr-chip'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.near && q.doneSeq === q.seq && !q.busy; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
+    const c1 = await chip(), rN = { rows: await rowsOf(page), m: await mapSt(page) };
+    ok(`50.13в позначку ввімкнули — той самий запит одразу шукається поруч: «${c1.mode}»; першим — львівський Миколаїв (${rN.rows[0] && rN.rows[0].d}), обласний центр — нижче`, c1.on && c1.aria === 'true' && c1.mode === 'Лише біля вас: вулиці, села, орієнтири' && rN.rows[0].t === 'Миколаїв' && /Львівська/.test(rN.rows[0].s) && rN.rows.findIndex(r => /Миколаївська/.test(r.s)) > 0 && PH.reqs.length > gq, JSON.stringify(rN.rows.slice(0, 3)));
+    await shot(page, '50-search-near');
+    const rNk = await ask(page, 'Київ', 1); await sleep(900); const mNk = await mapSt(page);
+    ok(`50.13г «Поруч» + «Київ» — карта в Київ не летить (${mNk.c.join(', ')}), місто з набраного не вгадуємо`, !mNk.srMap && sameC(mNk, m0, 0.05), JSON.stringify({ mNk, rows: rNk.rows.slice(0, 2) }));
+    const rNz = await ask(page, 'Зелена', 2);
+    ok(`50.13ґ «Поруч» + «Зелена» — першою вулиця Зелена у Львові («${first(rNz)}»), села Зелена — нижче`, /Зелена/.test(rNz.rows[0].t) && /^Львів/.test(rNz.rows[0].s), JSON.stringify(rNz.rows.slice(0, 4)));
+    await page.click('#search .sr-chip'); await page.waitForFunction(() => { const q = window.__app.search.sr; return !q.near && q.doneSeq === q.seq && !q.busy; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
+    const rWz = { rows: await rowsOf(page) }, c2 = await chip();
+    ok(`50.13д позначку зняли — «Зелена» знову «як Google»: спершу населені пункти (${rWz.rows.slice(0, 2).map(r => r.t + ', ' + r.s).join(' | ')}), вулиця у Львові — під ними`, !c2.on && rWz.rows[0].t === 'Зелена' && /село|селище/.test(rWz.rows[0].s) && rWz.rows.findIndex(r => /^Львів/.test(r.s)) > 0, JSON.stringify(rWz.rows.slice(0, 4)));
+    await app(page, () => window.__app.search.closeSearch()); await sleep(200); await open(page);
+    const c3 = await chip();
+    ok('50.13е пошук відкрили знову — позначка «Поруч» знову вимкнена (звичайний пошук — щоразу спочатку)', !c3.on, JSON.stringify(c3));
     ok('прохід 50а без помилок JS', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
@@ -9092,6 +9116,11 @@ if (run('74')) try {
   await page.fill('#srIn', 'атб'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.doneQ === 'атб' && q.doneSeq === q.seq; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
   const gen = await app(page, () => ({ rows: [...document.querySelectorAll('#srBody .sr-row[data-sri]')].map(b => b.querySelector('b').textContent), lmk: document.querySelectorAll('#srBody .sr-lmk').length, done: window.__app.search.sr.doneQ }));
   ok(`74: у звичайному пошуку «атб» орієнтирів із телефона немає (стрічок-орієнтирів ${gen.lmk}) — вони лише в «Знайдіть себе на карті»`, gen.done === 'атб' && gen.lmk === 0 && !gen.rows.some(x => /^АТБ$/.test(x)), JSON.stringify(gen));
+  // е3) (1.1.62) той самий запит із позначкою «Поруч» — орієнтири з телефона з'являються й у звичайному пошуку
+  await page.click('#search .sr-chip'); await page.waitForFunction(() => { const q = window.__app.search.sr; return q.near && q.doneSeq === q.seq && !q.busy; }, null, { timeout: 9000 }).catch(() => {}); await sleep(300);
+  const genN = await app(page, () => ({ rows: [...document.querySelectorAll('#srBody .sr-row[data-sri]')].map(b => b.querySelector('b').textContent), lmk: document.querySelectorAll('#srBody .sr-lmk').length, near: window.__app.search.sr.near }));
+  ok(`74: (1.1.62) позначка «Поруч» у звичайному пошуку — «атб» знаходить орієнтир із телефона (стрічок-орієнтирів ${genN.lmk})`, genN.near && genN.lmk >= 1 && genN.rows.some(x => /^АТБ/.test(x)), JSON.stringify(genN));
+  await shot(page, '74-lmk-near');
   await app(page, () => window.__app.search.closeSearch()); await sleep(400);
   // ґ) мережі немає взагалі — орієнтири з телефона (пам'ять програми очищено, як після перезапуску)
   LMK.on = false;

@@ -51,11 +51,14 @@ export function openSearch(setFor = null, pick = null, o = {}) {
   if (currentPanel()) closePanel();
   quickOpen(false); closeCard(false);
   sr.open = true; sr.setFor = setFor; sr.pick = pick; sr.q = ''; sr.res = []; sr.err = ''; sr.note = ''; sr.hint = ''; sr.ctx = null; sr.view0 = null; sr.pq = null; cityMode(null);
+  // (1.1.62) позначка «Поруч»: щоразу вимкнена (звичайний пошук — «як Google»); у «Знайдіть себе на карті» (pick.from) — увімкнена
+  sr.near = !!(pick && pick.from);
   sr.voice = !!o.listen && micAvail(); sr.mic = { on: false, err: '', partial: '' };
   const box = $('search'); box.hidden = false; document.body.classList.add('sr-on');
   box.innerHTML = `<div class="sr-head"><button class="sr-back" data-sr="back" aria-label="${t('srBack')}">${ICON.arrowL}</button>
     <input id="srIn" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(pick ? pick.ph : t(setFor ? (setFor === 'home' ? 'srFindHome' : 'srFindWork') : 'srPh'))}">
-    <button class="sr-clr" data-sr="clr" aria-label="${t('clear')}" hidden>${ICON.x}</button><button class="sr-mic" data-sr="mic" aria-label="${t('srMicAria')}" hidden>${ICON.mic}</button><button class="sr-kb" data-sr="kb" aria-label="${t('srKb')}" hidden>${KB}</button></div><div class="sr-body" id="srBody"></div>`;
+    <button class="sr-clr" data-sr="clr" aria-label="${t('clear')}" hidden>${ICON.x}</button><button class="sr-mic" data-sr="mic" aria-label="${t('srMicAria')}" hidden>${ICON.mic}</button><button class="sr-kb" data-sr="kb" aria-label="${t('srKb')}" hidden>${KB}</button></div>
+    <div class="sr-chips"><button class="sr-chip" data-sr="near" role="switch" aria-checked="false">${ICON.center}<span>${t('srNear')}</span></button><small id="srMode"></small></div><div class="sr-body" id="srBody"></div>`;
   const inp = $('srIn');
   inp.addEventListener('input', () => { sr.q = inp.value; micStop(); sr.mic.err = ''; headSync(); if (!inp.value.trim()) sr.ctx = null; schedule(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); sr.typedAt = 0; run(true); inp.blur(); } });
@@ -72,6 +75,9 @@ function headSync() {
   const mic = box.querySelector('.sr-mic'); mic.hidden = !micAvail() || (has && !sr.mic.on); mic.classList.toggle('on', sr.mic.on); mic.setAttribute('aria-label', t(sr.mic.on ? 'srMicStop' : 'srMicAria'));
   box.querySelector('.sr-kb').hidden = !sr.voice;
   head.classList.toggle('listen', sr.mic.on);
+  const chip = box.querySelector('.sr-chip'); chip.classList.toggle('on', !!sr.near); chip.setAttribute('aria-checked', String(!!sr.near));
+  chip.setAttribute('aria-label', t(sr.near ? 'srNearAriaOn' : 'srNearAriaOff'));
+  $('srMode').textContent = t(sr.near ? (sr.pick && sr.pick.from ? 'srModeNearFm' : 'srModeNear') : 'srModeWide');
   if (inp) inp.placeholder = sr.mic.on ? t('srMicListen') : (sr.pick ? sr.pick.ph : t(sr.setFor ? (sr.setFor === 'home' ? 'srFindHome' : 'srFindWork') : 'srPh'));
 }
 // restore — пошук закрито без вибору: карта повертається туди, де була до перельоту в місто
@@ -185,7 +191,9 @@ async function run(now = false) {
   if (!raw) { sr.res = []; sr.busy = false; sr.err = ''; sr.pq = null; guessOff(); return render(); }
   await places.load();
   if (my !== sr.seq) return;
-  const pq = sr.setFor || sr.pick || sr.ctx ? null : parseQuery(raw);
+  // (1.1.62) «Поруч»: місто з набраного не вгадуємо й карту нікуди не несемо — шукаємо довкола якоря
+  const nearMode = !!sr.near;
+  const pq = sr.setFor || sr.pick || sr.ctx || nearMode ? null : parseQuery(raw);
   sr.pq = pq;
   // карта: туди, де вже стоїть місто з набраного, — лишається; повна назва міста від 20 тис. — летить після паузи 0,7 с; решта — назад
   const keep = pq && pq.city && sr.city && sameP(pq.city, sr.city);
@@ -200,20 +208,24 @@ async function run(now = false) {
   const q = inCity ? inCity.rest + ', ' + inCity.city.label : ctx && ctx.city && !normName(raw).includes(normName(ctx.city)) ? raw + ', ' + ctx.city : raw;
   // від чого міряти: місто з запиту, інакше — де людина (якір); середину карти, куди її перенесла програма, — ніколи
   const A = ctxM.anchor(), ref = ctx ? { lat: ctx.lat, lon: ctx.lon, c: 1 } : A;
-  const opt = { home: ctx ? null : ctxM.homeArea(), hist: ctxM.histList() };
+  // порядок: «Поруч» — від ближчого; місто вже назване («Київ, Хрещатик», «Вказати номер будинку») — від ближчого до нього;
+  // інакше — «як Google» (rankPlaces у route.js)
+  const opt = { home: ctx ? null : ctxM.homeArea(), hist: ctxM.histList(), mode: nearMode || ctx ? 'near' : 'wide' };
   const rq = inCity ? inCity.rest : raw, addrLike = ADDR.test(raw) || (!!pq && pq.kind === 'addr');
   const top = topRows(raw);
-  // населені пункти з довідника: беремо ширше (40) і лишаємо шість найкращих за балом — за першими літерами «Довж» першим має бути
-  // ближчий (Довжанка, 108 км від Львова), а не найбільший (Довжанськ, 1154 км)
-  const local = inCity ? [] : pq && pq.kind === 'addr' ? pq.settle.map(p => ({ ...p, m: 1 })) : rankPlaces(places.search(raw, addrLike ? 3 : 40), rq, ref, opt).slice(0, addrLike ? 3 : 6);
+  // населені пункти з довідника: беремо ширше (40) і лишаємо шість. (1.1.62) Звичайний пошук — шість найпомітніших (обласні центри,
+  // міста, менші міста, села: на «Довж» — Довжанськ); «Поруч» — шість найближчих з усіх, що підходять (Довжанка за 108 км від Львова)
+  const local = inCity ? [] : pq && pq.kind === 'addr' ? pq.settle.map(p => ({ ...p, m: 1 })) : rankPlaces(places.search(raw, addrLike ? 3 : 40, nearMode && ref ? ref : null), rq, ref, opt).slice(0, addrLike ? 3 : 6);
   sr.res = merge(top, rankPlaces(local, rq, ref, opt)); sr.err = '';
   if (!ref && addrLike) sr.hint = t('srAddCity');
+  else if (!ref && nearMode) sr.hint = t('srNearNoRef');
   sr.busy = raw.length >= 3; render();
   // орієнтири з телефона (без мережі) — щойно знайдуться, стають у список; номер будинку («Шевченка 6») серед них не шукаємо
   let lm = [];
   // (1.1.61, власник зі знімками: набрав «з» — Запоріжжя перше; набрав «за» — згори садки й урочища біля мене, Запоріжжя шосте)
   // орієнтири — лише там, де шукають ПОРУЧ: у «Знайдіть себе на карті» (pick.from — місце під прицілом). У звичайному пошуку їх немає.
-  const lmOn = !!(sr.pick && sr.pick.from) && !sr.setFor && !(addrLike && !LK.parseQuery(raw).groups.length);
+  // (1.1.62) …і в будь-якому пошуку з позначкою «Поруч»
+  const lmOn = nearMode && !sr.setFor && !(addrLike && !LK.parseQuery(raw).groups.length);
   const lmP = !lmOn ? Promise.resolve() : lmkRows(raw, ref || A).then(r => { lm = r; if (my === sr.seq && lm.length) { sr.res = withLmk(sr.res, lm, raw); render(); } });
   if (!sr.busy) { await lmP; if (my === sr.seq) { sr.doneQ = raw; sr.doneSeq = my; } return; }
   let remote = [], failed = !P.online(), off = [];
@@ -221,7 +233,7 @@ async function run(now = false) {
     // пауза перед запитом до сервера: набір по літері більше не дає вісім запитів на одну адресу
     const wait = now ? 0 : NET_MS - (Date.now() - sr.typedAt);
     if (wait > 0) { await sleep(wait); if (my !== sr.seq) return; }
-    try { remote = await geocode(q, ref, { box: !ctx && !!A && !(pq && pq.kind === 'place'), addr: addrLike }); }
+    try { remote = await geocode(q, ref, { box: !ctx && !!A && !(pq && pq.kind === 'place'), addr: addrLike, mode: opt.mode }); }
     catch (e) { failed = true; log('warn', 'пошук: ' + e.message); }
     if (my !== sr.seq) return;
   }
@@ -259,7 +271,7 @@ async function offlineRows(rq, ref) {
 let lastLog = '';
 function journal(raw, A, pq, res) {
   const city = pq && pq.city ? `${pq.kind === 'inCity' ? 'у місті' : pq.kind === 'place' ? 'назва' : pq.kind} ${pq.city.label}${pq.fly ? ' (карта летить)' : ''}` : pq && pq.kind === 'addr' ? 'вулиця біля мене' : '—';
-  const line = `пошук «${raw}» · якір: ${ctxM.anchorText(A)} · місто: ${city} · перші: ${res.slice(0, 3).map((r, i) => `${i + 1}) ${r.label}${r.city && !String(r.label).includes(r.city) ? ', ' + r.city : ''}${A ? ' · ' + fmtDist(hav(A, r)) : ''}`).join('; ') || '—'}`;
+  const line = `пошук «${raw}»${sr.near ? ' («Поруч»)' : ''} · якір: ${ctxM.anchorText(A)} · місто: ${city} · перші: ${res.slice(0, 3).map((r, i) => `${i + 1}) ${r.label}${r.city && !String(r.label).includes(r.city) ? ', ' + r.city : ''}${A ? ' · ' + fmtDist(hav(A, r)) : ''}`).join('; ') || '—'}`;
   if (line !== lastLog) { lastLog = line; log('info', line); }
 }
 
@@ -368,6 +380,8 @@ function onSearchClick(e) {
   if (d.sr === 'back') { backOut(); return; }
   if (d.sr === 'clr') { const i = $('srIn'); i.value = ''; sr.q = ''; sr.ctx = null; headSync(); i.focus(); schedule(); return; }
   if (d.sr === 'mic') { startMic(); return; }
+  // (1.1.62) позначка «Поруч»: перемкнули — той самий запит одразу шукається по-новому
+  if (d.sr === 'near') { sr.near = !sr.near; P.vibrate(15); headSync(); clearTimeout(timer); sr.typedAt = 0; run(true); return; }
   if (d.sr === 'kb') { sr.voice = false; micStop(); headSync(); try { $('srIn').focus(); } catch (_) {} return; }
   if (d.sr === 'micperm') { P.openAppSettings(); return; }
   if (d.sr === 'miclang') { if (P.micLangDownload()) toast(t('srMicLangOk'), 'green', 4000); return; }
