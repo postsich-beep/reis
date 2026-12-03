@@ -4,7 +4,7 @@ import { openObd, tileState as obdTile } from './ui_obd.js';
 import * as P from './platform.js';
 import { pos, nudge, acceptPending, setManual, speedView, snapToRoute, setManualSpeed, manualSpeed, placeAtD, estimateNow, routeCps, passTurn, undoTurn, jumpToCp, prevCp, backToCp, undoBack, startTrust } from './nav.js';
 import { chime, initSfx } from './sfx.js';
-import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
+import { g, startTrip, stopTrip, rerouteNow, rerouteFromNet, say, hush, setVia, resumeActive, distWords, selectChoice, confirmChoice, cancelChoice } from './guide.js';
 import { poi, stopsAhead, stopLabel, restore as restorePoi, snapshot as poiSnapshot } from './poi.js';
 import { feed, strip, vote, markSeen, regionsAhead, setRouteContext, pollTelegram, pollAir, tgAvailable, activeChannels, feedLists, relLabel, zoneRegions, nearM } from './feed.js';
 import { chat, send, voiceOnce, toggleLive, clearChat, errorText, micLine } from './chat.js';
@@ -228,7 +228,7 @@ function quickClick(e) {
   if (k === 'close') return quickOpen(false);
   if (k === 'obd') { quickOpen(false); openObd(); return; }
   if (k === 'cal') { quickOpen(false); if (tsOpen()) tsHide(false); closePanel(); calibOpen(); return; }      // (1.1.24) калібрування телефона — звідси
-  if (k === 'voice') { S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); }
+  if (k === 'voice') { S.voice = !S.voice; if (!S.voice) hush(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', S.voice ? 1800 : 3500); }
   else if (k === '3d') { S.view3d = !S.view3d; setFollow(true); }
   else if (k === 'north') { view.north = !view.north; setFollow(true); }
   else if (k === 'center') { setFollow(true); quickOpen(false); return; }
@@ -2316,7 +2316,7 @@ export function initUI() {
     }
   });
   locEvents();
-  $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) P.stopSpeak(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', 1800); P.vibrate(15); };
+  $('bSnd').onclick = e => { e.stopPropagation(); S.voice = !S.voice; if (!S.voice) hush(); toast(t(S.voice ? 'voiceOn' : 'voiceOff'), '', S.voice ? 1800 : 3500); P.vibrate(15); };
   // мережа зникла / повернулась: мініатюра на кнопці і — якщо вибрано супутник — коротко водієві
   const netChanged = () => railState();
   window.addEventListener('online', netChanged); window.addEventListener('offline', netChanged);

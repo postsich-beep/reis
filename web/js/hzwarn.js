@@ -1,32 +1,34 @@
-// (п. 56, 29.11 — просьба водія) Низький проїзд попереду: три ступені — за 5 км, за 1 км і за 100 м — і навіть із вимкненим звуком.
+// Низький проїзд попереду: три ступені на екрані — за 5 км, за 1 км і за 100 м — і ОДНА фраза голосом.
 //
-// Водій (зі слів власника): «якщо будуть обмеження по висоті, обов'язково навіть з відключеним звуком попереджати, ну заздалегідь,
-// і звук проходження посилювати — за 5 кілометрів, за кілометр і за 100 метрів».
-//
-// Як зроблено:
+// (п. 56, 29.11 — просьба водія) було: три ступені, кожна із сигналом і фразою, на 100 м — сирена й вібрація, поки не проїхали;
+// усе це — навіть із вимкненим звуком.
+// (1.1.61, 03.12 — слово власника після рейсу: «не працює вимкнення звуку, звук однаково лишається… коли, наприклад, мости є, —
+// лише одне попередження, воно голосове, решта — просто інформаційне») тепер так:
+//  • голосом — один раз на місце: на ступені «1 км», фраза з відстанню, висотою проїзду й фури (якщо місце вперше побачили вже
+//    ближче — рейс почався поруч, позначку переставили — тоді ж, на тій ступені, що є). Цю одну фразу кажемо примусово — і з
+//    вимкненим звуком: низький проїзд — єдине, про що програма не змовчить;
+//  • решта — лише на екрані: 5 км — мала картка, 1 км — картка, 100 м — велика червона плашка, поки місце не проїхали або водій не
+//    натиснув «Бачу» («впритул» — жовта). Сигналів і сирени немає; вібрація — по разу на «1 км» і «100 м», і лише коли її
+//    увімкнено в налаштуваннях;
 //  • висота фури — з налаштувань (S.truck.height); місця — з довідника проблемних місць (roads.js: maxheight з OpenStreetMap, лише
 //    ділянки вздовж рейсу, не навхрест). «Не проїде» — запас менше 0,1 м (червоне), «впритул» — запас 0,1–0,3 м (жовте): ті самі
 //    межі, що й на карті та в картках варіантів (roads.js, levelOf) — одне правило всюди;
-//  • 5 км — сигнал і коротка фраза; 1 км — гучніший сигнал, фраза з відстанню й висотою, вібрація; 100 м — тривожний сигнал, що
-//    повторюється, вібрація й велика червона плашка, поки місце не проїхали або водій не натиснув «Бачу». «Впритул» на 100 м —
-//    жовта плашка, сигнал один раз (проїхати можна — повільно й по центру);
-//  • кнопка «звук» вимикає голосові підказки, але НЕ це попередження: фразу кажемо примусово, сигнал — свій (WebAudio, повна гучність),
-//    вібрація — навіть якщо її вимкнено в налаштуваннях. Гучність самого телефона веб-частина підняти не може — це робить оболонка
-//    (ReisNative.alertVolume, оболонка №11); стара оболонка — гучність як є;
+//  • гучність самого телефона на час фрази піднімає лише оболонка (ReisNative.alertVolume, оболонка №11); стара — гучність як є;
 //  • лише для фури («як Google» і «суворо»); у «Легковій» — нічого; без GPS — за розрахованим місцем на рейсі (pos.rd те саме).
 import { bus, log, S, fmtDist } from './core.js';
 import { pos } from './nav.js';
 import { g, say, distWords } from './guide.js';
 import { hazardsAlong } from './roads.js';
-import { hzTone } from './sfx.js';
 import * as P from './platform.js';
 import { $, esc } from './ui_base.js';
 import { t } from './i18n.js';
 
 export const HZ_STEPS = [5000, 1000, 100];                 // ступені: 5 км, 1 км, 100 м
-export const HZ = { CARD1_MS: 12000, CARD2_MS: 40000, ALARM_MS: 1800, SAY_DELAY: 750, PASS_M: 15, OFF_MS: 30000, LEAD_S: 2, LEAD_MAX: 60 };
+// SAY_STAGE — ступінь, на якій кажемо голосом (2 — «1 км»): достатньо близько, щоб фраза була з точними числами, і достатньо далеко,
+// щоб устигнути зупинитись чи звернути. Перенести на «5 км» чи «100 м» — змінити це число.
+export const HZ = { CARD1_MS: 12000, CARD2_MS: 40000, SAY_STAGE: 2, VOL_MS: 9000, PASS_M: 15, OFF_MS: 30000, LEAD_S: 2, LEAD_MAX: 60 };
 export const hzw = { cur: null, log: [] };                 // cur — що зараз на екрані; log — що й коли спрацювало (журнал і перевірки)
-let fired = new Map(), alarmT = 0, sayT = 0, restoreT = 0, offT = 0, lastTrip = null;
+let fired = new Map(), said = new Set(), restoreT = 0, offT = 0, lastTrip = null;      // said — про які місця вже сказано голосом
 
 /** Рейс для фури: «суворо» (costing truck) або «як Google» (auto + free); «Легкова» — ні. */
 export const truckTrip = () => S.vehicle !== 'auto' && !!g.trip && !(g.trip.costing === 'auto' && !g.trip.free);
@@ -54,42 +56,37 @@ function phrase(x, stage, ahead) {
   return tight ? t('hzSay3Tight', d, cmWords(gap)) : t('hzSay3Red', d);
 }
 function boost(stage) {
-  // гучність телефона: оболонка №11 піднімає її на час попередження й потім повертає (без неї — нічого не робимо)
-  if (P.alertVolume(stage)) { clearTimeout(restoreT); if (stage < 3) restoreT = setTimeout(() => P.alertVolume(0), 9000); }
+  // гучність телефона: оболонка №11 піднімає її на час фрази й потім повертає (без неї — нічого не робимо)
+  if (P.alertVolume(stage)) { clearTimeout(restoreT); restoreT = setTimeout(() => P.alertVolume(0), HZ.VOL_MS); }
 }
 function fire(x, stage, ahead, key) {
-  const tight = x.level !== 'red', text = phrase(x, stage, ahead);
-  boost(stage);
-  hzTone(stage, tight);
-  if (stage >= 2) P.vibrate(stage === 3 ? 900 : 400, true);
-  // спершу сигнал, потім голос (інакше сигнал «з'їдає» початок фрази); примусово — і з вимкненим звуком програми
-  clearTimeout(sayT); sayT = setTimeout(() => say(text, { force: true, urgent: stage >= 2 }), HZ.SAY_DELAY);
-  hzw.log.push({ stage, level: x.level, value: x.value, ahead: Math.round(ahead), voiceOn: !!S.voice, mode: pos.mode, text, t: Date.now() }); if (hzw.log.length > 30) hzw.log.shift();
-  log(stage === 3 && !tight ? 'warn' : 'info', `висота ${x.value} м (фура ${truckH()} м${tight ? ', впритул' : ''}): ступінь ${stage} — до місця ${Math.round(ahead)} м, ${pos.mode === 'gps' ? 'GPS' : 'без GPS'}, звук програми ${S.voice ? 'увімкнено' : 'вимкнено'}`);
+  const tight = x.level !== 'red';
+  // голосом — один раз на місце (див. угорі): примусово — і з вимкненим звуком програми; решта ступенів — лише на екрані
+  const voice = stage >= HZ.SAY_STAGE && !said.has(key), text = voice ? phrase(x, stage, ahead) : '';
+  if (voice) { said.add(key); boost(stage); say(text, { force: true, urgent: true }); }
+  if (stage >= 2) P.vibrate(stage === 3 ? 900 : 400);                                    // по разу, і лише коли вібрацію ввімкнено
+  hzw.log.push({ stage, level: x.level, value: x.value, ahead: Math.round(ahead), voiceOn: !!S.voice, said: voice, mode: pos.mode, text, t: Date.now() }); if (hzw.log.length > 30) hzw.log.shift();
+  log(stage === 3 && !tight ? 'warn' : 'info', `висота ${x.value} м (фура ${truckH()} м${tight ? ', впритул' : ''}): ступінь ${stage} — до місця ${Math.round(ahead)} м, ${pos.mode === 'gps' ? 'GPS' : 'без GPS'}, ${voice ? 'сказано голосом' : 'лише на екрані'}, звук програми ${S.voice ? 'увімкнено' : 'вимкнено'}`);
   // на екрані: старша ступінь витісняє молодшу; на 100 м — плашка до проїзду або «Бачу»
   const cur = hzw.cur;
   if (!cur || stage >= cur.stage || cur.key === key) {
     hzw.cur = { key, stage, level: x.level, x, ahead, until: stage === 3 ? Infinity : Date.now() + (stage === 1 ? HZ.CARD1_MS : HZ.CARD2_MS) };
     render();
   }
-  if (stage === 3) {
-    if (!tight) { stopAlarm(); alarmT = setInterval(() => { if (!hzw.cur || hzw.cur.stage !== 3) return stopAlarm(); hzTone(3, false); P.vibrate(700, true); }, HZ.ALARM_MS); }
-    if (document.hidden && S.notify !== false) P.notify(t(tight ? 'hzTitleTight' : 'hzTitleRed'), t('hzCard', h1(x.value)) + ' · ' + t('hzYour', h1(truckH())));
-  }
-  bus.emit('hzStage', { stage, level: x.level, value: x.value, ahead: Math.round(ahead) });
+  // програму згорнуто — на 100 м ще й сповіщення (його звук — справа налаштувань Android, не кнопки «Звук»)
+  if (stage === 3 && document.hidden && S.notify !== false) P.notify(t(tight ? 'hzTitleTight' : 'hzTitleRed'), t('hzCard', h1(x.value)) + ' · ' + t('hzYour', h1(truckH())));
+  bus.emit('hzStage', { stage, level: x.level, value: x.value, ahead: Math.round(ahead), said: voice });
 }
-function stopAlarm() { if (alarmT) { clearInterval(alarmT); alarmT = 0; } }
-/** Прибрати попередження з екрана (і сигнал): проїхали, «Бачу», рейс змінився. Ступені, що вже були, не повторюються. */
+/** Прибрати попередження з екрана: проїхали, «Бачу», рейс змінився. Ступені, що вже були, не повторюються. */
 export function clear(why = '') {
-  stopAlarm(); offT = 0;
+  offT = 0;
   const c = hzw.cur; hzw.cur = null; render();
-  if (c && c.stage === 3) { clearTimeout(restoreT); P.alertVolume(0); }
   if (c && why) log('info', 'висота: попередження знято — ' + why);
 }
 export function ack() { if (hzw.cur) { hzw.log.push({ ack: true, stage: hzw.cur.stage, t: Date.now() }); clear(t('hzSee')); } }
 
 function onPos() {
-  if (g.trip !== lastTrip) { lastTrip = g.trip; fired = new Map(); if (hzw.cur) clear('інший рейс'); }
+  if (g.trip !== lastTrip) { lastTrip = g.trip; fired = new Map(); said = new Set(); if (hzw.cur) clear('інший рейс'); }
   if (!g.active || !g.route || pos.rd == null) { if (hzw.cur && !g.active) clear('рейс зупинено'); return; }
   if (!truckTrip()) { if (hzw.cur) clear('легкова'); return; }
   const list = hazardsAlong(g.route).filter(x => x.kind === 'h'), now = Date.now(), cur = hzw.cur;
@@ -133,5 +130,5 @@ function render() {
 
 export function init() {
   bus.on('pos', onPos);
-  bus.on('trip', () => { if (!g.active) { fired = new Map(); if (hzw.cur) clear('рейс зупинено'); } });
+  bus.on('trip', () => { if (!g.active) { fired = new Map(); said = new Set(); if (hzw.cur) clear('рейс зупинено'); } });
 }

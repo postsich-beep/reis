@@ -211,7 +211,10 @@ async function run(now = false) {
   sr.busy = raw.length >= 3; render();
   // орієнтири з телефона (без мережі) — щойно знайдуться, стають у список; номер будинку («Шевченка 6») серед них не шукаємо
   let lm = [];
-  const lmP = sr.setFor || (addrLike && !LK.parseQuery(raw).groups.length) ? Promise.resolve() : lmkRows(raw, ref || A).then(r => { lm = r; if (my === sr.seq && lm.length) { sr.res = withLmk(sr.res, lm, raw); render(); } });
+  // (1.1.61, власник зі знімками: набрав «з» — Запоріжжя перше; набрав «за» — згори садки й урочища біля мене, Запоріжжя шосте)
+  // орієнтири — лише там, де шукають ПОРУЧ: у «Знайдіть себе на карті» (pick.from — місце під прицілом). У звичайному пошуку їх немає.
+  const lmOn = !!(sr.pick && sr.pick.from) && !sr.setFor && !(addrLike && !LK.parseQuery(raw).groups.length);
+  const lmP = !lmOn ? Promise.resolve() : lmkRows(raw, ref || A).then(r => { lm = r; if (my === sr.seq && lm.length) { sr.res = withLmk(sr.res, lm, raw); render(); } });
   if (!sr.busy) { await lmP; if (my === sr.seq) { sr.doneQ = raw; sr.doneSeq = my; } return; }
   let remote = [], failed = !P.online(), off = [];
   if (!failed) {
