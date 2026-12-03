@@ -284,8 +284,10 @@ function whereBtn() {
   const b = $('bWhere'); if (!b) return;
   // (1.1.58, власник: «щойно відкрив програму без GPS — одразу маю бачити кнопку, щоб поставити своє місце на карті») — кнопка є
   // завжди, коли немає справжнього GPS: із рейсом і без, з позначкою й зовсім без місця, від першої секунди
-  const on = pos.mode !== 'gps' && !pos.sim;
-  const cls = !on ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
+  // (1.1.65, власник: «хай цей значок буде активним завжди») — і зі справжнім GPS: тоді спокійна, відкриває ту саму карту з прицілом,
+  // де місце вже відоме й можна планувати рейс; блимає лише без GPS
+  const on = !pos.sim, gps = pos.mode === 'gps';
+  const cls = !on || gps ? '' : loc.st === 'lost' ? 'lost' : loc.st === 'check' ? 'check' : '';
   if (b.hidden === on) { b.hidden = !on; document.body.classList.toggle('wh-on', on); }
   if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = cls; b.setAttribute('aria-label', t(cls === 'lost' ? 'whBtnLost' : cls === 'check' ? 'whBtnCheck' : 'whBtn')); if (!b.innerHTML) b.innerHTML = ICON.where; }
 }
@@ -1036,8 +1038,11 @@ function pickHtml() {
   return `<div class="rp-zoom">${rpMarksBtn()}<button data-rp="zin" aria-label="${t('qZoomIn')}">+</button><button data-rp="zout" aria-label="${t('qZoomOut')}">−</button><button data-rp="fit" aria-label="${t('rpFit')}">${ICON.route}</button></div>
     <div class="rp-head"><button class="rp-pts" data-rp="pts" aria-label="${t('rpEditPts')}">${ptTag('a', 'rp-t')}<b>${esc(tr.a.label || '')}</b>${viasOf(tr).length ? `${ptTag('v', 'rp-t')}<b>${esc(viasOf(tr)[0].label || '')}${viasOf(tr).length > 1 ? ' +' + (viasOf(tr).length - 1) : ''}</b>` : ''}${ptTag('b', 'rp-t')}<b>${esc(tr.b.label || '')}</b>${plan.routes.length < 2 ? ` <span class="muted">· ${t('altOne')}</span>` : ''}</button><button class="rp-addv${viaArm ? ' on' : ''}" data-rp="via" aria-pressed="${viaArm}" aria-label="${t('rpAddViaFull')}">${ICON.plus}<span>${t('rpAddVia')}</span></button></div>
     ${vehMiniHtml()}${rpInfoHtml(pickWarnHtml())}${altCardsHtml(true).replace('class="alts ', 'class="alts rp-cards ')}
-    <div class="rp-btns"><div class="rp-r1"><button class="btn pri" data-rp="go">${ICON.go}${t('go')}</button><button class="btn rp-rv" data-rp="review" aria-label="${t('rvBtnFull')}">${RV_ICON}<span>${t('rvBtn')}</span></button></div><button class="btn" data-rp="save">${t('saveShort')}</button><button class="btn" data-rp="info">${t('details')}</button><button class="btn rp-x" data-rp="x" aria-label="${t('close')}">${ICON.x}</button></div>`;
+    <div class="rp-btns"><div class="rp-r1"><button class="btn pri" data-rp="go">${ICON.go}${t('go')}</button><button class="btn rp-rv" data-rp="review" aria-label="${t('rvBtnFull')}">${RV_ICON}<span>${t('rvBtn')}</span></button></div>${fmBackOk() ? `<button class="btn rp-back" data-rp="back" aria-label="${t('rpBackAria')}">${ICON.arrowL}<span>${t('rpBack')}</span></button>` : ''}<button class="btn" data-rp="save">${t('saveShort')}</button><button class="btn" data-rp="info">${t('details')}</button><button class="btn rp-x" data-rp="x" aria-label="${t('close')}">${ICON.x}</button></div>`;
 }
+// (1.1.65, власник: «ставлю маршрут із цього режиму — а далі або їхати, або в головне меню; треба ще „Назад“: я перебираю різні маршрути»)
+// фініш цього рейсу поставлено кнопкою «Сюди» — на шторці є «Назад» до карти з прицілом
+const fmBackOk = () => !!(plan.fmBack && plan.b && Math.abs(plan.b.lat - plan.fmBack.lat) < 1e-6 && Math.abs(plan.b.lon - plan.fmBack.lon) < 1e-6);
 // для фури проїзду не знайшлося — показуємо звичайний маршрут із червоним попередженням; старт/фініш перенесено на основну дорогу — тихо кажемо
 // Варіант дорогою зі знаком «фурам заборонено»: чесно кажемо, що це за варіант і що враховано
 function softWarnHtml(r, cls = 'rp-warn soft') {
@@ -1439,6 +1444,7 @@ function pickClick(e) {
   else if (k === 'save') { const tr = plan.trip; if (tr.route) delete tr.route.alts; saveTrip(tr); toast(t('saved'), 'green', 3000); pickCancel(); }
   else if (k === 'info') { pickHide(); openPanel('trip'); }
   else if (k === 'x') pickCancel();
+  else if (k === 'back' && fmBackOk()) { const at = plan.fmBack; pickCancel(); openFindMe({ at: { lat: at.lat, lon: at.lon, z: at.z }, keep: true }); }
 }
 /* (п. 58) «Огляд рейсу» — розібрати рейс спокійно, без поїздки (review.js). Звідки відкрили, туди й повертає «Готово». */
 function reviewPlan(from) {
@@ -2310,9 +2316,13 @@ export function initUI() {
   bus.on('fmState', d => {
     // (1.1.64) «Сюди» у «Знайдіть себе на карті»: місце під прицілом — фініш, рейс від мого місця (як «Їхати сюди» з меню точки):
     // назва — спершу село чи місто з довідника в телефоні, потім адреса від сервера пошуку (ptsPut)
+    // (1.1.65) зі справжнім GPS там можна поставити й старт («Старт тут») — тоді рейс від нього, а не від мого місця; зі шторки маршруту
+    // «Назад» повертає на ту саму карту з прицілом (plan.fmBack) — перебрати різні місця
     if (d && !d.open && d.why === 'to' && d.to && !g.active) {
       plan.a = null; plan.vs = []; plan.sel = 0;
-      const pt = ptsPut('b', { lat: d.to.lat, lon: d.to.lon }); if (pt && d.to.label) pt.label = d.to.label;
+      if (d.from) { const a = ptsPut('a', { lat: d.from.lat, lon: d.from.lon, label: d.from.label }); if (a) a.fm = true; }
+      const pt = d.to.named ? ptsPut('b', { lat: d.to.lat, lon: d.to.lon, label: d.to.label }) : ptsPut('b', { lat: d.to.lat, lon: d.to.lon }); if (pt && d.to.label) pt.label = d.to.label;
+      plan.fmBack = { lat: d.to.lat, lon: d.to.lon, z: d.to.z || null };
       mapBuild(); return;
     }
     if (!d || d.open || d.ret !== 'build' || g.active) return;
