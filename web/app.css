@@ -1143,11 +1143,21 @@ body.fm-on #toasts{top:auto;bottom:calc(var(--sb) + 104px);right:84px;left:84px}
 .fm-here small{font:600 var(--fs-s)/1.15 var(--f-ui);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .fm-here:disabled{opacity:.55}
 .fm-here.far{background:var(--yellow);color:#1b1b1b}
+/* (1.1.64) зелена «Сюди» поруч із «Я тут»; з нею «Назад» — лише стрілка (на широкому екрані — зі словом) */
+.fm-to{flex:none;min-width:96px;min-height:64px;padding:0 12px;flex-direction:column;gap:3px;line-height:1.1;background:#1f7a49;color:#fff}
+.fm-to b{font:800 22px/1 var(--f-ui)}
+.fm-to small{font:600 var(--fs-s)/1.15 var(--f-ui);opacity:.9;white-space:nowrap}
+.fm-to.off{opacity:.5}
+.fm-bot.has-to .fm-back{min-width:56px;padding:0 10px}
+.fm-bot.has-to .fm-back span{display:none}
+.fm-bot.has-to .fm-here{padding:0 8px}
+@media (min-width:520px){ .fm-bot.has-to .fm-back{min-width:110px;padding:0 16px} .fm-bot.has-to .fm-back span{display:inline} }
+@media (max-width:350px){ .fm-bot.has-to{gap:8px} .fm-bot.has-to .fm-to{min-width:84px;padding:0 8px} .fm-bot.has-to .fm-here{padding:0 4px} }   /* вузький телефон: «посуньте карту» під «Я тут» має вміститись */
 /* телефон набік і широкий планшет: верх і низ — по центру, не на всю ширину */
 @media (orientation:landscape){ .fm-top,.fm-bot{left:50%;right:auto;width:min(720px,calc(100% - 180px));transform:translateX(-50%)} .fm-top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px} .fm-note{order:3;flex-basis:100%} .fm-done{order:4;flex-basis:100%} .fm-gps{left:8px;bottom:calc(var(--sb) + 8px)} .fm-head{display:contents} .fm-head b{flex:0 1 auto;max-width:34%;font-size:var(--fs-l)} .fm-sr{flex:1;min-width:0;order:1} .fm-det{order:2} }
-@media (orientation:landscape) and (max-height:520px){ .fm-top{padding:8px 10px} .fm-lays{gap:6px} .fm-ly{min-height:52px;width:58px} .fm-ly span{display:none} .fm-bot{padding:8px} .fm-here,.fm-back{min-height:56px} .fm-side{left:8px;right:auto;bottom:calc(var(--sb) + 92px)} }
+@media (orientation:landscape) and (max-height:520px){ .fm-top{padding:8px 10px} .fm-lays{gap:6px} .fm-ly{min-height:52px;width:58px} .fm-ly span{display:none} .fm-bot{padding:8px} .fm-here,.fm-back,.fm-to{min-height:56px} .fm-side{left:8px;right:auto;bottom:calc(var(--sb) + 92px)} }
 /* маленький телефон: перемикачі без підписів, нижче */
-@media (max-height:600px) and (orientation:portrait){ .fm-lays{gap:8px} .fm-ly{width:52px;min-height:52px} .fm-ly span{display:none} .fm-bot .fm-back{min-width:96px} .fm-here,.fm-back{min-height:56px} .fm-head b{font-size:var(--fs-l)} }
+@media (max-height:600px) and (orientation:portrait){ .fm-lays{gap:8px} .fm-ly{width:52px;min-height:52px} .fm-ly span{display:none} .fm-bot .fm-back{min-width:96px} .fm-here,.fm-back,.fm-to{min-height:56px} .fm-head b{font-size:var(--fs-l)} }
 #aim{position:absolute;inset:0;z-index:13;pointer-events:none}
 #aim[hidden]{display:none}
 .aim-bar{pointer-events:auto;position:absolute;left:8px;right:8px;top:calc(var(--st) + 8px);padding:10px 12px 12px;border-radius:var(--rad-l);color:var(--ink);
@@ -1917,6 +1927,10 @@ body.sr-map #search .sr-chips small{display:none}
 .sr-d{flex:none;font:600 var(--fs-s) var(--f-num);color:var(--ink-2)}
 .sr-house{display:inline-flex;align-items:center;gap:8px;margin:0 0 8px 74px;min-height:44px;padding:0 16px;border-radius:22px;background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--ink);font-weight:600;font-size:var(--fs-m)}
 .sr-house svg{width:18px;height:18px}
+/* (1.1.64) під містом — дві кнопки в один ряд: «Показати на карті» і «Вказати вулицю»; на вузькому екрані стають одна під одною */
+.sr-acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 8px 8px 12px;max-width:460px}
+.sr-acts .sr-house{flex:1 1 auto;justify-content:center;margin:0;padding:0 10px;gap:6px;white-space:nowrap}
+@media (max-width:380px){ .sr-acts{gap:6px} .sr-acts .sr-house{padding:0 8px} .sr-acts .sr-house svg{display:none} }   /* вузький телефон: без значків — обидві в один ряд */
 .sr-wait,.sr-empty,.sr-err{padding:18px 20px;color:var(--ink-2);font-size:var(--fs-m);line-height:1.4}
 .sr-err{color:var(--red)}
 /* знайдене місце на карті — картка над нижньою плашкою */

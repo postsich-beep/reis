@@ -41,7 +41,8 @@ export const FM_LAYERS = [['fuel', ['fuel'], 'fmFuel', '#0e6f8a', false], ['lmk'
 // tapPause — перепочили стільки — дотик знову наближає; tapSlop — на скільки точок палець може здригнутись і лишитись «дотиком»;
 // tapWait — скільки чекаємо «клік» після відпущеного пальця, перш ніж рушити самим
 export const FM = { zoom: 13.5, here: 15.5, snapPx: 70, snapMin: 150, zoneFit: 15000, undoMs: 30000, corPad: 3000,
-  zMin: 5, zMax: 18, tapStep: 1, tapMs: 300, tapPause: 2500, tapSlop: 12, tapWait: 140, tipMs: 2600 };
+  zMin: 5, zMax: 18, tapStep: 1, tapMs: 300, tapPause: 2500, tapSlop: 12, tapWait: 140, tipMs: 2600,
+  toMin: 200 };                // (1.1.64) «Сюди»: приціл ближче стількох метрів до мого місця — їхати нікуди
 const SAVE_KEY = 'reis.fmSave';
 const fm = { open: false, on: {}, moved: false, sure: false, x: 0, y: 0, saved: null, done: null, doneT: 0, ret: '', laysTop: 0, tapDir: 1, tapT: 0, zT: null, zTt: 0, touchT: 0, pend: 0, tipTm: 0 };
 const save = () => ({ mapStops: S.mapStops, mapStopTypes: { ...(S.mapStopTypes || {}) }, mapType: S.mapType, theme: S.theme });
@@ -103,7 +104,8 @@ function html() {
     ${lg ? `<button class="fm-ly fm-gps" data-fm="lastgps" aria-label="${esc(t('fmGpsLastAria'))}"><i style="background:#475569">${PIC.gps}</i><span>${t('fmGpsLast')}</span></button>` : ''}
     <div class="fm-side"><button class="rb fm-zm" data-fm="zin" aria-label="${esc(t('fmZoomIn'))}">${ICON.plus}</button><button class="rb fm-zm" data-fm="zout" aria-label="${esc(t('fmZoomOut'))}">${ZOUT}</button><button class="rb fm-me" data-fm="me" aria-label="${esc(t('fmMe'))}">${ICON.center}</button></div>
     <div class="fm-bot"><button class="btn fm-back" data-fm="back">${ICON.arrowL}<span>${t('fmBack')}</span></button>
-      <button class="btn pri fm-here" data-fm="here" disabled><b>${t('fmHere')}</b><small>${t('fmHereMove')}</small></button></div>`;
+      <button class="btn pri fm-here" data-fm="here" disabled><b>${t('fmHere')}</b><small>${t('fmHereMove')}</small></button>
+      <button class="btn fm-to" data-fm="to" hidden aria-label="${esc(t('fmToAria'))}"><b>${t('fmTo')}</b><small>${t('fmToSub')}</small></button></div>`;
 }
 // перемикачі — під верхньою плашкою, коли стоять під нею (на вузькому екрані), інакше — від верху; приціл від них не залежить
 function placeLays() {
@@ -241,7 +243,23 @@ function status() {
   const base = !fm.moved ? t(fm.placed ? 'fmHereDone' : 'fmHereMove') : j && j.far ? t(fm.sure ? 'fmHereSure' : 'fmHereFar') : j && j.snapD != null ? t('fmHereRoute') : j && j.off ? t(S.offMode !== 'ask' ? 'fmHereOffRe' : 'fmHereOff') : t('fmHereHere');
   const wh = j && !j.far ? under(j.p) : '';
   sm.textContent = wh ? (j.snapD != null || j.off ? base + ' · ' + wh : wh) : base;
+  // (1.1.64) зелена «Сюди» поруч із «Я тут»: місце під прицілом — куди їдемо. Лише без рейсу й не у «Звідки їдемо?» (там фініш уже є);
+  // одразу після «Я тут» її місце займає «Куди їдемо?». Приціл на моєму ж місці — кнопка бліда й пояснює, що робити
+  const tb = box.querySelector('.fm-to');
+  if (tb) {
+    const show = !g.active && fm.ret !== 'build' && !go, p = show ? crossGeo() : null, same = !!(p && pos.lat != null && hav(p, pos) < FM.toMin);
+    tb.hidden = !show; box.querySelector('.fm-bot').classList.toggle('has-to', show);
+    tb.classList.toggle('off', same);                                  // бліда, але натискається: пояснює, що приціл — на вашому ж місці
+  }
   noteSync();
+}
+// (1.1.64) «Сюди»: місце під прицілом стає фінішем, рейс — від мого місця. Чи вірити моєму місцю, вирішує те саме правило, що й для
+// «Їхати сюди» (ui.js, mapBuild): не вірить — сама відкриє «Звідки їдемо?»
+function toHere() {
+  const p = crossGeo(); if (!p || g.active || fm.ret === 'build') return;
+  if (pos.lat != null && hav(p, pos) < FM.toMin) { P.vibrate(15); tipSay(t('fmToSame')); return; }
+  P.vibrate(40);
+  closeFindMe('to', { to: { lat: p.lat, lon: p.lon, label: under(p) } });
 }
 function moved() { if (!fm.open) return; fm.placed = false; if (!fm.moved) { fm.moved = true; const tip = $('findme').querySelector('.fm-tip'); if (tip) tip.hidden = true; } fm.sure = false; status(); }
 let mapHooked = false;
@@ -328,7 +346,7 @@ export function openFindMe(o = {}) {
   status();
   bus.emit('fmState', { open: true, ret: fm.ret });
 }
-export function closeFindMe(why = 'back') {
+export function closeFindMe(why = 'back', extra = null) {
   if (!fm.open) return;
   fm.open = false;
   restore(fm.saved); fm.saved = null; try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
@@ -337,7 +355,7 @@ export function closeFindMe(why = 'back') {
   clearTimeout(fm.tipTm); fm.tipTm = 0; clearTimeout(fm.pend); fm.pend = 0; gestures(false); mapM.view.hold = false;
   if (why !== 'info') mapM.setFollow(true);
   const ret = fm.ret; fm.ret = '';
-  bus.emit('fmState', { open: false, why, ret });
+  bus.emit('fmState', { open: false, why, ret, ...(extra || {}) });
 }
 // «Я тут» під прицілом: біля лінії рейсу (без GPS) — на рейс (влучити прицілом точно в лінію незручно), інакше — точно сюди.
 // (1.1.58, власник) Режим лишається відкритим: позначка вже тут, рейс перебудовується, згори написано, що зроблено (і «Скасувати»);
@@ -402,6 +420,7 @@ function onClick(e) {
   const k = b.dataset.fm;
   if (k === 'back') { closeFindMe('back'); return; }
   if (k === 'here') { P.vibrate(40); if (goMode()) goOn(); else hereAtCross(); return; }
+  if (k === 'to') { toHere(); return; }
   if (k === 'zin' || k === 'zout') { zoomBy(k === 'zin' ? FM.tapStep : -FM.tapStep); return; }
   if (k === 'me') { if (pos.lat != null) { lookAt(pos, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); moved(); } return; }
   if (k === 'lastgps') { const lg = lastGps(); if (lg) { lookAt(lg, Math.max(mapM.map ? mapM.map.getZoom() : 0, FM.zoom)); gpsWas(lg); moved(); } return; }

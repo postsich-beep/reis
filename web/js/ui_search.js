@@ -283,7 +283,7 @@ function rowHtml(r, i, ico, firstLocal) {
   const show = !sr.city && !sr.setFor && !sr.pick && r.local && i === firstLocal;
   const sub = r.street ? `<button class="sr-house" data-srh="${i}">${ICON.plus}<span>${t('srHouse')}</span></button>`
     : isCity ? `<button class="sr-house" data-srs="${i}">${ICON.search}<span>${t('srStreetIn', esc(r.label))}</span></button>`
-    : show ? `<button class="sr-house" data-srm="${i}">${ICON.pin}<span>${t('srShowMap')}</span></button>` : '';
+    : show ? `<div class="sr-acts"><button class="sr-house" data-srm="${i}">${ICON.pin}<span>${t('srShowMap')}</span></button><button class="sr-house" data-srv="${i}">${ICON.search}<span>${t('srStreet')}</span></button></div>` : '';
   const ic = r.hist ? ICON.clock : r.fav ? ICON.heart : r.lmk ? `<i class="sr-lmk" style="background:${(LK.GROUPS[r.lmk] || {}).color || '#6b7280'}"></i>` : ico;
   return `<div class="sr-item${isCity ? ' sr-city' : ''}${r.hist ? ' sr-hist' : ''}${r.fav ? ' sr-fav' : ''}${r.off ? ' sr-off' : ''}"><button class="sr-row" data-sri="${i}"><span class="sr-ico">${ic}</span><span class="sr-tx"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>${d ? `<span class="sr-d">${d}</span>` : ''}</button>
     ${sub}</div>`;
@@ -390,6 +390,10 @@ function onSearchClick(e) {
   if (d.srg != null) { const s = (sr.sug || [])[+d.srg]; if (s) { closeSearch(false); routeTo({ lat: s.lat, lon: s.lon, label: s.label, sub: s.sub || '' }); } return; }
   if (d.srgx != null) { const s = (sr.sug || [])[+d.srgx]; if (s) { ctxM.sugNo(s); toast(t('srSugHidden', s.label), '', 3000); render(); } return; }
   if (d.srm != null) { const r = sr.res[+d.srm]; if (r) { cityMode(r, true); render(); } return; }
+  // (1.1.64, власник: під містом потрібні обидві — «показати на карті» і «вказати вулицю») «Вказати вулицю» одним дотиком робить те, що
+  // раніше двома («Показати на карті» → «Шукати вулицю тут»): це місто — на карті (sr.city: вулиці далі шукаються саме в ньому,
+  // а не в однойменному), у полі — «Київ, », лишилось дописати вулицю. «Поруч» при цьому знімаємо: місто назване
+  if (d.srv != null) { const r = sr.res[+d.srv]; if (!r) return; if (sr.near) sr.near = false; cityMode(r, true); const i = $('srIn'); i.value = r.label + ', '; sr.q = i.value; headSync(); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} clearTimeout(timer); sr.typedAt = 0; run(true); return; }
   if (d.srs != null) { const r = sr.res[+d.srs]; if (!r) return; const i = $('srIn'); i.value = r.label + ', '; sr.q = i.value; headSync(); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
   if (d.srh != null) { const r = sr.res[+d.srh]; if (!r) return; const i = $('srIn'); sr.ctx = { city: r.city || '', lat: r.lat, lon: r.lon }; i.value = r.label + ' '; sr.q = i.value; headSync(); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} schedule(); return; }
   if (d.sri != null) { const r = sr.res[+d.sri]; if (r) choose(r); }
