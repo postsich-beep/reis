@@ -54,12 +54,15 @@ class PmSource {
 // Самоперевірка файлу карти: 1) заголовок PMTiles і повна довжина файлу (обірване завантаження);
 // 2) шматок НЕ з початку файлу — саме так читаються тайли. Не читається — кажемо прямо й показуємо онлайн-карту,
 // а не мовчки малюємо порожнє сіре тло.
-let checking = null;
+let checking = null, reTries = 0;
 export function verify() { if (!checking) checking = doVerify().finally(() => { checking = null; }); return checking; }
+// (1.1.67) читання для перевірки не має висіти вічно: зависло — це «не читається», і перевірку можна повторити
+const VERIFY_MS = 8000;
+const within = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 async function doVerify() {
   let bad = '', mode = '';
   try {
-    const buf = await readBytes('range', 0, 256), head = new Uint8Array(buf), v = new DataView(buf);
+    const buf = await readBytes('range', 0, 256, within(VERIFY_MS)), head = new Uint8Array(buf), v = new DataView(buf);
     if (head.length < 127 || String.fromCharCode(...head.subarray(0, 7)) !== 'PMTiles') throw new Error('це не файл карти');
     const u = o => Number(v.getBigUint64(o, true)), need = Math.max(u(8) + u(16), u(24) + u(32), u(40) + u(48), u(56) + u(64));
     off.zooms = [head[100], head[101]];                                                     // найдрібніший і найбільший масштаб у файлі
@@ -69,7 +72,7 @@ async function doVerify() {
       const from = 128, n = Math.min(128, head.length - from), want = head.subarray(from, from + n), why = [];
       for (const m of (nativeRev() >= 7 ? ['q', 'range'] : ['range'])) {
         try {
-          const got = new Uint8Array(await readBytes(m, from, n));
+          const got = new Uint8Array(await readBytes(m, from, n, within(VERIFY_MS)));
           if (got.length === n && got.every((x, i) => x === want[i])) { mode = m; break; }
           why.push(m + ': не ті байти (' + got.length + ')');
         } catch (e) { why.push(m + ': ' + (e && e.message || e)); }
@@ -82,6 +85,9 @@ async function doVerify() {
   if (bad && bad !== was) { log('err', 'офлайн-карта не читається (' + bad + (off.lastErr ? '; ' + off.lastErr : '') + ') — показую онлайн-карту'); bus.emit('offlineBad', bad); }
   if (!bad && (!wasOk || was)) { log('info', 'офлайн-карта читається, спосіб «' + mode + '»'); bus.emit('offlineReady'); }
   bus.emit('offline', off);
+  // (1.1.67) зірване чи завислe читання буває разовим (телефон зайнятий на запуску) — перевіряємо ще, до трьох разів
+  if (!bad) reTries = 0;
+  else if (bad.startsWith('read:') && reTries < 3) { reTries++; setTimeout(() => { if (off.installed && String(off.bad).startsWith('read:')) verify(); }, 15000 * reTries); }
   return !bad;
 }
 /** Карта увімкнулась, а тайли так і не намалювались (перевіряє map.js): показуємо онлайн-карту й кажемо про це. */

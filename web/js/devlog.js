@@ -20,6 +20,7 @@
 //    (1.1.52) 'j' — рішення щодо точки GPS; події drStart / drPlace (звідки стартувало ведення без GPS і з якою похибкою), posUnconf, netReloc.
 import { bus, S, db, VERSION, log } from './core.js';
 import { pos, debugState } from './nav.js';
+import { mapDiag } from './map.js';                 // (1.1.67) стан карти: звідки вона, чи порожнє тло, спроби
 
 // У базі журнал лежить шматками по 5 хвилин ('devlog-<номер>') і списком шматків ('devlog-idx'): раз на 30 с пишемо лише новий
 // шматок, а не весь журнал (6 годин — це десятки тисяч рядків, переписувати їх щоразу — гальмувати телефон у рейсі).
@@ -68,13 +69,15 @@ function tick() {
   }]);
 }
 const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc',
-  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHeard', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
+  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHeard', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill', 'mapState'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone, truck: cp(S.truck), drAlgo: S.drAlgo, drOpts: cp(S.drOpts || null), accUse: S.accUse,
-    gyroCal: cp(S.gyroCal || null) };
+    gyroCal: cp(S.gyroCal || null), map: mapState() };
 }
+// (1.1.67) стан карти на цю мить (у рядку 'i' — на запуску, в описі файла — коли файл зроблено)
+function mapState() { try { return mapDiag(); } catch (_) { return null; } }
 async function flush() {
   if (!dl.dirty.size) return;
   const ids = [...dl.dirty]; dl.dirty.clear();

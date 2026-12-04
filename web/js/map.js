@@ -6,7 +6,7 @@ import { g } from './guide.js';
 import { poi } from './poi.js';
 import { feed, relevance, zoneRegions } from './feed.js';
 import { OBLAST_CENTER, oblastName, viasOf } from './route.js';
-import { off, offlineActive, offlineStyle, tilesBad, tileBytesAt } from './offline.js';
+import { off, offlineActive, offlineStyle, tilesBad, tileBytesAt, verify as offVerify } from './offline.js';
 import { houseLayer, HOUSE_Z } from './addr.js';
 import { GROUPS as LMK_GROUPS } from './lmk.js';
 export { HOUSE_Z };
@@ -208,9 +208,11 @@ export function initMap() {
   map.on('error', e => {
     const m = (e && e.error && e.error.message) || 'map error';
     if (!seenErr.has(m) && seenErr.size < 20) { seenErr.add(m); log('warn', 'карта: ' + m); }
+    noteMapErr(e);
   });
   map.on('style.load', addLayers);
   map.on('click', e => {
+    if (view.blank) mapRetry('дотик');                      // (1.1.67) порожнє тло: дотик до карти — ще одна спроба завантажити її
     if (tapHook) { tapHook({ lat: e.lngLat.lat, lon: e.lngLat.lng }); return; }
     // довге натискання щойно відкрило меню точки — відпущений палець не є ще й дотиком до повороту чи сірої лінії
     if (Date.now() - lpT > 1200) {
@@ -225,8 +227,10 @@ export function initMap() {
   });
   // запасна страховка: якщо стиль змінився, а наших шарів немає — повертаємо їх
   map.on('styledata', () => { if (map.isStyleLoaded() && !map.getSource('route')) addLayers(); });
-  // Стиль не завантажився (немає мережі й кешу) — показуємо хоча б маршрут на порожньому тлі.
-  styleTimer = setTimeout(() => { if (!map.isStyleLoaded() && !map.getSource('route')) { view.blank = true; map.setStyle(BLANK); bus.emit('mapBlank', true); } }, 12000);
+  // Стиль не завантажився (немає мережі й кешу) — показуємо хоча б маршрут на порожньому тлі; (1.1.67) і пробуємо ще — див. «сторож карти».
+  armStyle();
+  window.addEventListener('online', () => setTimeout(() => mapRetry('мережа'), 1200));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) mapRetry('розгорнули'); });
   map.on('movestart', e => { if (e.originalEvent) { view.follow = false; view.lastTouch = Date.now(); bus.emit('view', view); } });
   // Палець на карті — камера не смикається за машиною, інакше на повільному телефоні чи великому екрані
   // плавне «стеження» щосекунди перериває жест і карту не вдається зсунути.
@@ -457,6 +461,7 @@ function lmkImage(kind, nm) {
 }
 function addLayers() {
   clearTimeout(styleTimer); lmkImgs.clear();
+  if (!view.blank && mw.since) mapIsBack();                 // (1.1.67) після порожнього тла карта завантажилась
   if (map.getSource('route')) return;
   try { if (!map.hasImage('cam-ico')) { const ci = camImage(); map.addImage('cam-ico', ci.img, { pixelRatio: ci.dpr }); } } catch (_) {}
   const w = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 6, a, 12, b, 17, c];
@@ -1210,6 +1215,95 @@ export function setMapStyle(url) {
   document.body.classList.toggle('mapdark', typeof url === 'object' && !!(url.metadata && url.metadata.reisNight));
   // diff: false — повне перезавантаження стилю, інакше бібліотека «порівнює» стилі й мовчки викидає наші шари маршруту
   try { map.setStyle(url, { diff: false }); } catch (e) { log('warn', 'стиль карти: ' + e.message); }
+  armStyle();                                               // (1.1.67) і цей стиль може не дійти (офлайн-карта відмовила, а мережі немає)
+}
+
+/* ---------- (1.1.67) сторож карти: порожнє тло й зірвані квадрати — не назавжди ----------
+   Було: стиль карти не дійшов за 12 с після запуску (слабкий зв'язок на ходу, а збереженого стилю немає) — програма ставила
+   порожнє тло з маршрутом і БІЛЬШЕ НЕ ПРОБУВАЛА. Карта лишалась порожньою до перезапуску, хоч зв'язок повертався за хвилину
+   (журнал власника 04.12: порожнє тло, а рейси в цей час будувались — мережа була). Так само назавжди лишались зірвані
+   квадрати карти й опис джерела (TileJSON), якщо зв'язок пропав саме тоді, коли вони вантажились.
+   Тепер порожнє тло — тимчасове. Пробуємо знову через 8, 16, 32, 60 с і далі щохвилини, а ще — щойно повернулась мережа,
+   програму розгорнули чи водій торкнувся карти. Спершу тихо питаємо сам стиль (він заразом лягає в кеш) і лише коли він є —
+   міняємо тло на карту: маршрут на екрані не блимає. Офлайн-карту, що не перевірилась, перевіряємо ще раз. Зірвані квадрати
+   перезавантажуємо (refreshTiles), опис джерела — setUrl. Що відбувалось — у журналі розробника (подія mapState, стан mapDiag). */
+export const MW = { wait: 12000, first: 8000, max: 60000, tiles: 15000 };
+const mw = { t: 0, n: 0, busy: false, since: 0, tt: 0, k: 0, lastErr: 0, errT: new Map(), srcErr: new Set(), nErr: 0, nRe: 0 };
+function armStyle() {
+  clearTimeout(styleTimer);
+  styleTimer = setTimeout(() => { if (map && !map.isStyleLoaded() && !map.getSource('route')) goBlank(); }, MW.wait);
+}
+const planRetry = () => { clearTimeout(mw.t); mw.t = setTimeout(() => mapRetry('час'), Math.min(MW.max, MW.first * 2 ** Math.min(mw.n, 5))); };
+function goBlank() {
+  const first = !mw.since;
+  if (first) mw.since = Date.now();
+  view.blank = true;
+  try { map.setStyle(BLANK); } catch (e) { log('warn', 'карта: ' + e.message); }
+  if (first) { log('warn', `карта: стиль не завантажився за ${Math.round(MW.wait / 1000)} с — порожнє тло; пробуватиму ще`); bus.emit('mapBlank', true); }
+  bus.emit('mapState', { k: 'blank', n: mw.n, net: P.online() ? 1 : 0 });
+  planRetry();
+}
+function mapIsBack() {
+  const sec = Math.round((Date.now() - mw.since) / 1000);
+  mw.since = 0; mw.n = 0; clearTimeout(mw.t);
+  log('info', `карта: завантажилась після ${sec} с порожнього тла`);
+  bus.emit('mapBack', sec); bus.emit('mapState', { k: 'back', sec, src: offlineActive() ? 'offline' : 'online' });
+}
+/** Ще одна спроба: з порожнього тла — завантажити карту; інакше — перезавантажити зірвані квадрати. */
+export async function mapRetry(why = '') {
+  if (!map) return false;
+  if (!view.blank) { retryTiles(why); return true; }
+  if (mw.busy) return false;
+  mw.busy = true; mw.n++;
+  let ok = false, st = null;
+  try {
+    // офлайн-карта є, але не перевірилась (читання зависло чи зірвалось) — перевіряємо ще раз; вдасться — вона ввімкнеться сама
+    if (off.installed && !off.ok && S.mapMode !== 'online') { try { await offVerify(); } catch (_) {} }
+    st = currentStyle();
+    if (typeof st !== 'string') ok = true;                                    // стиль офлайн-карти — у самій програмі
+    else { try { await cacheProtocol({ url: 'fc://' + st, type: 'json' }, null); ok = true; } catch (_) {} }
+  } finally { mw.busy = false; }
+  if (!view.blank) return true;                                               // карту тим часом уже повернули (офлайн-карта перевірилась)
+  if (!ok) { bus.emit('mapState', { k: 'retry', n: mw.n, ok: 0, why }); planRetry(); return false; }
+  log('info', `карта: стиль знову доступний (${why || 'час'}, спроба ${mw.n}) — завантажую карту`);
+  setMapStyle(st);
+  planRetry();                                                                // не вийде й тепер — сторож знову поставить порожнє тло, а ми спробуємо ще
+  return true;
+}
+// Помилка джерела карти: квадрат (є e.tile) або опис джерела (TileJSON). Запам'ятовуємо, щоб перезавантажити, коли з'явиться зв'язок.
+function noteMapErr(e) {
+  const id = e && e.sourceId; if (!id || !map) return;
+  let s = null; try { s = map.getSource(id); } catch (_) {}
+  if (!s || (s.type !== 'vector' && s.type !== 'raster')) return;
+  mw.nErr++; mw.lastErr = Date.now();
+  const c = e.tile && e.tile.tileID && e.tile.tileID.canonical;
+  if (c) { let m = mw.errT.get(id); if (!m) mw.errT.set(id, m = new Map()); if (m.size < 200) m.set(c.z + '/' + c.x + '/' + c.y, { z: c.z, x: c.x, y: c.y }); }
+  else mw.srcErr.add(id);
+  if (!mw.tt) mw.tt = setTimeout(() => { mw.tt = 0; retryTiles('час'); }, Math.min(MW.max, MW.tiles * 2 ** Math.min(mw.k, 2)));
+}
+function retryTiles(why) {
+  if (!map || view.blank || (!mw.errT.size && !mw.srcErr.size)) return;
+  clearTimeout(mw.tt); mw.tt = 0;
+  // без мережі перезавантажувати нема звідки (кеш уже пробували) — чекаємо події «мережа повернулась» або наступного кола
+  if (!P.online()) { mw.tt = setTimeout(() => { mw.tt = 0; retryTiles('час'); }, MW.max); return; }
+  mw.k = Date.now() - mw.lastErr > 120000 ? 0 : mw.k + 1;
+  let n = 0, src = 0;
+  if (mw.srcErr.size) {
+    let defs = {}; try { defs = map.getStyle().sources || {}; } catch (_) {}
+    for (const id of mw.srcErr) {
+      try { const s = map.getSource(id), d = defs[id]; if (s && d && d.url && typeof s.setUrl === 'function' && !(s.loaded && s.loaded())) { s.setUrl(d.url); src++; } } catch (_) {}
+    }
+    mw.srcErr.clear();
+  }
+  for (const [id, m] of mw.errT) { try { if (m.size && map.getSource(id)) { map.refreshTiles(id, [...m.values()]); n += m.size; } } catch (_) {} }
+  mw.errT.clear();
+  if (n || src) { mw.nRe += n + src; log('info', `карта: перезавантажую зірване (${why || 'час'}): квадратів ${n}${src ? ', описів джерела ' + src : ''}`); bus.emit('mapState', { k: 'tiles', n, src, why }); }
+}
+/** Стан карти для журналу розробника: звідки карта, чи порожнє тло й скільки, спроби, мережа, кеш. Адрес і ключів тут немає. */
+export function mapDiag() {
+  return { src: offlineActive() ? 'offline' : 'online', blank: view.blank ? 1 : 0, blankSec: mw.since ? Math.round((Date.now() - mw.since) / 1000) : 0, tries: mw.n,
+    net: P.online() ? 1 : 0, cache: { ...stats }, tileErr: mw.nErr, reloaded: mw.nRe,
+    off: { inst: off.installed ? 1 : 0, ok: off.ok ? 1 : 0, bad: off.bad || '', mode: S.mapMode || 'auto' } };
 }
 // offY — на скільки пікселів підняти точку над серединою (коли низ карти закриває картка)
 export function flyTo(p, zoom = 14, offY = 0) { if (!map) return; view.follow = false; view.lastTouch = Date.now(); bus.emit('view', view); noPad(); map.easeTo({ center: [p.lon, p.lat], zoom, pitch: 0, bearing: 0, duration: 600, offset: [0, -Math.round(offY)] }); }

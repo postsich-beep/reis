@@ -9434,6 +9434,84 @@ if (process.env.LMK_DIR && run('lmkreal')) try {
 } catch (e) { LMK.on = false; LMK.dir = ''; ok('прохід lmkreal дійшов до кінця', false, e.stack); }
 
 /* ============ прохід «мікрофон» (ONLY=mic): (1.1.38) голосове з гарнітурою Type-C — вибір мікрофона, рівень звуку, «німа» гарнітура ============ */
+// ---------- Прохід 75 (1.1.67): карта не завантажилась — порожнє тло тимчасове, програма пробує ще; зірвані квадрати перезавантажує ----------
+// Було: стиль карти не дійшов за 12 с після запуску — порожнє тло назавжди, до перезапуску, хоч зв'язок повертався за хвилину.
+if (run('75')) try {
+  const VP = { width: 393, height: 800 }, cors = { 'access-control-allow-origin': '*' }, LV = [49.807, 24.045];
+  const REAL = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dde5d8' } }] };
+  const spy = pg => pg.addInitScript(() => { window.__ms = []; const t = setInterval(() => { const A = window.__app; if (A && A.bus) { clearInterval(t); A.bus.on('mapState', d => window.__ms.push(d)); A.bus.on('mapBack', s => { window.__back = s; }); } }, 30); });
+  const bgOf = page => app(page, () => { try { return window.__app.map.map.getPaintProperty('bg', 'background-color'); } catch (e) { return 'err: ' + e.message; } });
+  const st = page => app(page, () => { const M = window.__app.map; let route = false; try { route = !!M.map.getSource('route'); } catch (_) {}
+    return { blank: M.view.blank, diag: M.mapDiag(), route, ev: (window.__ms || []).map(x => x.k), toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent) }; });
+  const feats = page => app(page, () => { try { return window.__app.map.map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length; } catch (e) { return -1; } });
+  const jump = page => app(page, ([lat, lon]) => { const P = window.__app; P.map.view.follow = false; P.map.view.lastTouch = Date.now() + 3600e3; P.map.map.jumpTo({ center: [lon, lat], zoom: 14.5, pitch: 0, bearing: 0 }); }, LV);
+  // ---- а) стиль карти не дійшов на запуску → порожнє тло з нашими шарами; далі програма пробує сама ----
+  {
+    const ST = { down: true, n: 0 };
+    const { page, ctx, errors } = await newPage(true, { viewport: VP, before: async pg => { await spy(pg);
+      await pg.route('**/styles/liberty', r => { ST.n++; if (ST.down) return r.abort(); r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(REAL) }); }); } });
+    await page.waitForFunction(() => window.__app.map.view.blank === true, null, { timeout: 25000 }).catch(() => {});
+    await sleep(500);
+    const a1 = await st(page), bg1 = await bgOf(page);
+    ok(`стиль карти не дійшов за 12 с — порожнє тло (${bg1}), наші шари на місці (рейс буде видно), водієві сказано: «${(a1.toasts.find(x => /Карта/.test(x)) || '').slice(0, 60)}…»`,
+      a1.blank && bg1 === '#e8e4da' && a1.route && a1.toasts.some(x => /Карта не завантажилась/.test(x) && /Спробую ще/.test(x)) && a1.ev.includes('blank') && a1.diag.blank === 1, JSON.stringify({ a1, bg1 }));
+    await shot(page, '75-blank');
+    // дотик до порожньої карти — ще одна спроба; мережі досі немає: тло й шари лишаються (рейс не блимає)
+    const n1 = ST.n; await app(page, () => { window.__app.map.MW.first = 700; });
+    await page.mouse.click(196, 420); await sleep(1300);
+    const a2 = await st(page);
+    ok(`дотик до порожньої карти — ще одна спроба: запитів по стиль ${ST.n - n1}; мережі досі немає — тло й наші шари лишаються`, ST.n > n1 && a2.blank && a2.route && a2.ev.includes('retry') && a2.diag.tries >= 1, JSON.stringify({ a2, n: ST.n - n1 }));
+    // зв'язок повернувся: нічого не чіпаємо — програма пробує сама
+    ST.down = false;
+    await page.waitForFunction(() => window.__app.map.view.blank === false && window.__back != null, null, { timeout: 20000 }).catch(() => {});
+    await sleep(700);
+    const a3 = await st(page), bg3 = await bgOf(page);
+    ok(`зв'язок повернувся — карта завантажилась сама, без перезапуску й без дотику: тло ${bg3}, «${a3.toasts.find(x => /завантажилась\./.test(x)) || ''}»`,
+      !a3.blank && bg3 === '#dde5d8' && a3.route && a3.toasts.some(x => /Карта завантажилась\./.test(x)) && a3.ev.includes('back') && a3.diag.blank === 0 && a3.diag.tries === 0, JSON.stringify({ a3, bg3 }));
+    await shot(page, '75-back');
+    const dm = await app(page, async () => { const m = await import('/js/devlog.js'); return JSON.parse(m.devlogFile().text).meta.map; });
+    ok(`у журналі розробника є стан карти: звідки (${dm && dm.src}), порожнє тло (${dm && dm.blank}), мережа, кеш, офлайн-карта`, !!dm && dm.src === 'online' && dm.blank === 0 && typeof dm.net === 'number' && !!dm.cache && !!dm.off && dm.off.mode != null, JSON.stringify(dm));
+    ok('порожнє тло й повернення карти — без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  const style = src => ({ version: 8, sources: { openmaptiles: src },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dde5d8' } }, { id: 'bld', type: 'circle', source: 'openmaptiles', 'source-layer': 'building', paint: { 'circle-radius': 3, 'circle-color': '#555555' } }] });
+  // ---- б) зв'язок пропав, коли вантажились квадрати карти: перезавантажуємо їх самі — за часом, без жодної події від телефона ----
+  // (подію «мережа повернулась» тут навмисне не шлемо: на неї бібліотека карти сама домальовує лише грубіші квадрати-«батьки»,
+  //  а зірвані квадрати потрібного масштабу без нашого сторожа так і лишились би порожніми)
+  {
+    OFM.down = true; OFM.tiles = []; OFM.tj = 0; OFM.ver = 'V1';
+    const { page, ctx, errors } = await newPage(true, { style: style({ type: 'vector', tiles: ['https://tiles.openfreemap.org/planet/V1/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }), viewport: VP, before: async pg => { await spy(pg); await ofmStub(pg); } });
+    await app(page, () => { window.__app.map.MW.tiles = 1200; });          // на стенді коло сторожа — 1,2 с (у програмі 15 с)
+    await jump(page); await sleep(2500);
+    const b1 = await st(page), f1 = await feats(page);
+    ok(`зв'язок пропав, коли вантажились квадрати: зірвалось ${b1.diag.tileErr}, з них на карті нічого (${f1}); це не порожнє тло — стиль є`, b1.diag.tileErr > 0 && f1 === 0 && !b1.blank, JSON.stringify({ b1, f1 }));
+    OFM.down = false; const t0 = OFM.tiles.length;
+    await page.waitForFunction(() => { try { const M = window.__app.map; return M.mapDiag().reloaded > 0 && M.map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length > 0; } catch (e) { return false; } }, null, { timeout: 20000 }).catch(() => {});
+    await sleep(800);
+    const b2 = await st(page), f2 = await feats(page), z14 = OFM.tiles.slice(t0).filter(x => x.startsWith('14/')).length;
+    ok(`зв'язок повернувся — зірвані квадрати сторож перезавантажив сам, за часом (перезавантажено ${b2.diag.reloaded}, запитів потрібного масштабу ${z14}), карта домальована (об'єктів ${f2})`,
+      z14 > 0 && f2 > 0 && b2.diag.reloaded > 0 && b2.ev.includes('tiles'), JSON.stringify({ b2, f2, req: OFM.tiles.slice(t0) }));
+    ok('перезавантаження квадратів — без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+  // ---- в) не дійшов опис джерела карти (TileJSON): без нього бібліотека не просить жодного квадрата — беремо його ще раз ----
+  {
+    OFM.down = true; OFM.tiles = []; OFM.tj = 0; OFM.ver = 'V1';
+    const { page, ctx, errors } = await newPage(true, { style: style({ type: 'vector', url: 'https://tiles.openfreemap.org/planet' }), viewport: VP, before: async pg => { await spy(pg); await ofmStub(pg); } });
+    await jump(page); await sleep(2500);
+    const c1 = await st(page), f1 = await feats(page);
+    ok(`опис джерела карти не дійшов: квадратів не просили зовсім (${OFM.tiles.length}), помилку записано (${c1.diag.tileErr})`, OFM.tiles.length === 0 && c1.diag.tileErr > 0 && f1 <= 0 && !c1.blank, JSON.stringify({ c1, f1 }));
+    OFM.down = false;
+    await app(page, () => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => { try { return window.__app.map.map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length > 0; } catch (e) { return false; } }, null, { timeout: 15000 }).catch(() => {});
+    const c2 = await st(page), f2 = await feats(page);
+    ok(`мережа повернулась — опис джерела взято ще раз (запитів ${OFM.tj}), квадрати прийшли (${OFM.tiles.length}), карта намальована (об'єктів ${f2})`, OFM.tj >= 1 && OFM.tiles.length > 0 && f2 > 0 && c2.ev.includes('tiles'), JSON.stringify({ c2, f2 }));
+    ok('повторне взяття опису джерела — без помилок JS', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+} catch (e) { ok('прохід 75 дійшов до кінця', false, String(e && e.stack || e)); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);

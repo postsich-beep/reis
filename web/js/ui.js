@@ -2247,6 +2247,7 @@ export function initUI() {
   bus.on('gpsBack', d => { if (d.reason !== 'sim') { say(t('voiceBack')); toast(t('gpsBackToast', d.err), 'green', 5000); } });
   bus.on('arrived', () => { toast(t('arrived'), 'green', 8000); });
   bus.on('mapBlank', () => toast(t('mapBlank'), 'yellow', 9000));
+  bus.on('mapBack', () => toast(t('mapBack'), 'green', 4000));          // (1.1.67) порожнє тло було тимчасовим
   bus.on('native:ttsLang', d => { if (d && !d.ok) toast(t('ttsNoVoice'), 'yellow', 12000); });
   // (п. 17) відмову в доступі до місця показує постійна плашка «Немає доступу до місця · Дозволити» (ui_onboard.js), а не червоне повідомлення на 15 с
   bus.on('noLoc', () => { hud(); refresh('gps'); requestAnimationFrame(layoutVars); });
