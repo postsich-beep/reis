@@ -69,7 +69,8 @@ function tick() {
   }]);
 }
 const EVS = ['cpPass', 'cpAsk', 'turnMatch', 'gpsLost', 'gpsBack', 'rejoin', 'spoof', 'manualOff', 'drResume', 'drStart', 'drPlace', 'posUnconf', 'netReloc',
-  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHeard', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill', 'mapState'];      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
+  'locState', 'locClaim', 'locAsk', 'locAnswer', 'locHeard', 'locHyp', 'feltTurn', 'hand', 'humanVsGps', 'netSide', 'netOff', 'agState', 'agFound', 'agDrill', 'mapState',
+  'netStale', 'routeReq', 'autoRoute', 'autoFail'];   // (1.1.68) відкинуті точки вишок; запити до сервера маршрутів і перебудова після з'їзду      // (1.1.53) протокол «Де я?»: стани, заяви, питання, відповіді, здогадки
 const handlers = [];
 function meta() {
   return { app: 'Reis', kind: 'devlog', v: 1, ver: VERSION.name, web: VERSION.web, id: devId(), ua: navigator.userAgent,
@@ -142,11 +143,17 @@ export function devlogMarks(n = 5) {
 // Зведення на початку файла: розробник бачить головне ще до розбору (і тоді, коли файл прочитано не повністю).
 function summary(rows) {
   const n = rows.length; if (!n) return null;
-  const t0 = rows[0][1], t1 = rows[n - 1][1], noGps = [], marks = [], ev = {}, acts = {};
+  const t0 = rows[0][1], t1 = rows[n - 1][1], noGps = [], marks = [], ev = {}, acts = {}, gaps = [];
   let st = null, restarts = 0, lastP = null;
   for (const r of rows) {
     if (r[0] === 'p') {
       const x = r[2] || {};
+      // (1.1.68) програма спала (згорнули, екран погас) — рядків 'p' немає. Це не «без GPS» (журнал 05.12: година стоянки в зведенні
+      // вийшла «без GPS 62 хв», хоч GPS був добрий): відрізок закриваємо, а паузу пишемо окремо
+      if (lastP && r[1] - lastP[1] > 60000) {
+        if (st) { noGps.push({ from: hms(st.from), to: hms(lastP[1]), min: Math.round((lastP[1] - st.from) / 6000) / 10, then: 'gap' }); st = null; }
+        gaps.push({ from: hms(lastP[1]), to: hms(r[1]), min: Math.round((r[1] - lastP[1]) / 6000) / 10 });
+      }
       if (x.m === 'dr' && !st) st = { from: r[1], la: x.la, lo: x.lo };
       else if (x.m !== 'dr' && st) { noGps.push({ from: hms(st.from), to: hms(r[1]), min: Math.round((r[1] - st.from) / 6000) / 10, then: x.m }); st = null; }
       lastP = r;
@@ -157,7 +164,7 @@ function summary(rows) {
   }
   if (st) noGps.push({ from: hms(st.from), to: null, min: Math.round(((lastP ? lastP[1] : t1) - st.from) / 6000) / 10, then: null });
   return { from: new Date(t0).toISOString(), to: new Date(t1).toISOString(), min: Math.round((t1 - t0) / 60000), rows: n,
-    starts: restarts, noGps, marks, ev, acts };
+    starts: restarts, noGps, gaps, marks, ev, acts };
 }
 /** Файл для розробника: назва й текст (JSON). min — лише останні min хвилин (0 — увесь журнал). */
 export function devlogFile(min = 0) {

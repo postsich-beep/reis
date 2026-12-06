@@ -23,6 +23,7 @@ let yawNow = null, yawRef = null, hdgRef = null;
 let moving = true, stillT = 0, varStop = null, varMove = null, lastVar = null;
 let badRun = 0, cand = [], hadUA = false, simOn = false, timer = null, carry = 0, approxT = 0;
 let netHist = [], apSpd = null, apSpdT = 0, apSpdErr = null;   // швидкість за зсувом вишок/Wi-Fi, коли GPS немає або підмінено
+let netSeen = new Map();                        // (1.1.68) координати мережевих точок → коли вперше бачили (див. netStale)
 let vCruiseT = 0, motionT = 0;                  // коли востаннє бачили чесну швидкість GPS; коли її зберегли
 const journal = [];                             // журнал GPS за останні 40 хв — для розбору, що саме віддає телефон
 const J_MS = 40 * 60000;
@@ -42,6 +43,7 @@ let lockT = 0, netInnov = [], manualSpd = null, manualSpdT = 0;
 // позначка «чекає» на повороті, а фура їде — показана похибка росте (waitMv — з якого часу в русі чекаємо)
 const UNCONF_SIG = 5000, UNCONF_ACC = 8000, UNCONF_AFTER = 90000;
 let netRel = [], waitMv = null, manualAt = 0, nowhereT = 0;
+let manPt = null;                               // (1.1.68) де водій сам сказав «я тут» (точка й час) — для повернення на GPS
 bus.on('drAct', a => { if (a && a.k !== 'speed' && a.k !== 'claim') manualAt = Date.now(); });     // водій сам поправив позначку — вишкам 5 хв не переставляти
 let turns = [], yawHist = [], lastTurnEv = 0, holdSince = 0, gyroSeen = 0, heldTurn = null, plan = [];
 // 1.1.8: без GPS по рейсу веде «хмара» можливих положень (drpf.js), звірена з гіроскопом на кожному повороті.
@@ -349,7 +351,7 @@ export function snapToRoute(p = null) {
   return true;
 }
 // «Де ви?»: водій вибрав місто чи орієнтир на маршруті — ставимо туди позначку й ведемо далі.
-export function placeAtD(d, sig = 400) { if (!route) return false; bus.emit('drAct', { k: 'place', d }); humanVsGps(route.at(clamp(d, 0, route.total))); placeOnRoute(d, sig, 'manual'); manualAt = Date.now(); return true; }
+export function placeAtD(d, sig = 400) { if (!route) return false; bus.emit('drAct', { k: 'place', d }); const at = route.at(clamp(d, 0, route.total)); humanVsGps(at); placeOnRoute(d, sig, 'manual'); manualAt = Date.now(); manPt = { lat: at.lat, lon: at.lon, t: manualAt }; return true; }
 // (1.1.53) Людина ставить позначку далі 3 км від місця, яке показує справний на вигляд GPS: хто правий — програма сама не вирішує.
 // GPS після цього сам не повертається (як у зоні підміни): чекає кнопки «Прийняти GPS». Так плавна підміна не переб'є водія,
 // а помилка водія не переб'є справжній GPS без його згоди.
@@ -427,8 +429,13 @@ function netCorrect() {
   // (1.1.53) кожну мережеву точку на рейсі запам'ятовуємо: дві згодні між собою (через ≥ 4 с) — «близнюки», другий ключ для протоколу «Де я?»
   { const now = Date.now();
     netRel = netRel.filter(x => now - x.t <= 120000);
-    net.twin = netRel.some(x => x.t < now - 4000 && Math.abs(x.d - l.d) < Math.max(1500, 2 * Math.max(x.acc, net.acc)));
-    netRel.push({ t: now, d: l.d, acc: net.acc }); }
+    const near = x => x.t < now - 4000 && Math.abs(x.d - l.d) < Math.max(1500, 2 * Math.max(x.acc, net.acc));
+    net.twin = netRel.some(near);
+    // (1.1.68) щоб ПЕРЕСТАВИТИ позначку (нижче), «близнюк» має бути іншою точкою: ті самі координати вдруге — не друге незалежне
+    // вимірювання (журнал 05.12: дві однакові запам'ятовані точки ставали «згодними» й переставляли позначку на 15 км назад).
+    // Для протоколу «Де я?» (net.twin) — як і було: точка вишки, що повертається та сама, там справді ознака «ми тут».
+    net.twin2 = netRel.some(x => near(x) && !(x.lat === net.lat && x.lon === net.lon));
+    netRel.push({ t: now, d: l.d, acc: net.acc, lat: net.lat, lon: net.lon }); }
   // (1.1.52) місце не підтверджене — перша ж мережева точка на рейсі краща за давню: ставимо туди, звідти — звичайне ведення
   if (pos.unconf) {
     const was = pos.rd;
@@ -444,7 +451,7 @@ function netCorrect() {
   // і не в перші 5 хв після того, як водій сам поставив позначку (він бачить дорогу).
   { const now = Date.now();
     const far = Math.abs(l.d - pos.rd) > Math.max(5000, 5 * net.acc) && net.acc <= 2000;
-    const twin = far && net.twin;
+    const twin = far && net.twin2;
     if (twin && now - manualAt > 300000) {
       const was = pos.rd;
       log('warn', `розрахунок переставлено за вишками/Wi-Fi: ${Math.round((l.d - was) / 100) / 10} км (±${Math.round(net.acc)} м)`);
@@ -690,6 +697,7 @@ function accept(f) {
   vCruiseT = now; saveMotion(now);
   if (inUkraine(f)) hadUA = true;
   pos.raw = f; lastFixT = now; pos.mode = 'gps'; pos.unconf = null;
+  netDisprove(f, now);                                    // (1.1.68) застарілі точки вишок, від яких GPS нас уже відвів
   if (!pos.sim) gpsMark(f, now);
   pos.lat = f.lat; pos.lon = f.lon; pos.acc = f.acc == null ? null : Math.round(f.acc); pos.spd = spd; pos.hdg = hdg;
   const loc = matchRoute(f, spd);
@@ -741,11 +749,11 @@ export function speedView() {
 }
 
 // Поки GPS не знайшов супутників: показуємо приблизне місце за вишками й Wi-Fi або останнє відоме.
-function approx(f) {
+function approx(f, stale = false) {
   const active = pos.mode === 'none' || pos.mode === 'approx';
   const why = fake(f, Date.now());
   if (why) { if (active) spoofSeen(why, f); return 'rej:' + why; }      // поки GPS живий, про підміну судимо лише за ним самим
-  if (f.prov === 'fused' && f.acc != null && f.acc < 3000) netSpeed({ lat: f.lat, lon: f.lon, acc: f.acc, rt: Date.now(), t: f.t });
+  if (!stale && f.prov === 'fused' && f.acc != null && f.acc < 3000) netSpeed({ lat: f.lat, lon: f.lon, acc: f.acc, rt: Date.now(), t: f.t });   // (1.1.68) запам'ятована — не рух
   if (!active) return 'skip';
   if ((f.prov === 'last' || f.prov === 'saved') && pos.mode !== 'none') return 'skip';
   const age = f.age > 0 ? f.age : 0;
@@ -796,6 +804,38 @@ function onGps(f) {
   trimJournal();
 }
 function trimJournal() { const lim = Date.now() - J_MS; while (journal.length && (journal[0].rt < lim || journal.length > 6000)) journal.shift(); }
+/* (1.1.68, журнал водія 05.12: поганий GPS на трасі, позначка десятки разів відскакувала на 5–15 км НАЗАД і стояла там хвилинами)
+   Мережа без даних — Android віддає ЗАПАМ'ЯТОВАНЕ місце: «network» — ті самі координати ще й ще (точка 10–15-хвилинної давнини),
+   «fused» — останню точку GPS, лише з дедалі гіршою точністю (422 → 6059 м). Обидві чергувались, тож правило 1.1.53 «ті самі
+   координати, що й попередня точка» не спрацьовувало: попередня щоразу була «інша». А дві однакові застарілі точки за 2 хв ставали
+   «близнюками» — і позначку переставляло назад, хоч справжній GPS був 10–20 с тому за 15 км уперед (а «Штурман» — правий).
+   Тепер не вимірювання (не правлять розрахунок, не стають «другою згодною», не йдуть «Штурману» й у швидкість за вишками):
+   • точка, далі від останньої справжньої точки GPS, ніж фура могла доїхати (як правило 1.1.51 для самого GPS) — netFar;
+   • ті самі координати, що вже бачили, а справжній GPS ПІСЛЯ того показав нас далеко від них — «спростована» (netDisprove);
+   • ті самі координати, що вже бачили, але з гіршою точністю — це «старіє» запам'ятоване: позначку ним не правимо (для протоколу
+     «Де я?» лишається, як і було).
+   Ті самі координати без GPS-спростування — не відкидаємо: так буває й насправді (місце за однією вишкою — щоразу те саме,
+   журнал 03.12: точка вишки поверталась кожні 40 с, і вона була правильна). */
+export const NETSTALE = { keep: 1800000, max: 400, worse: 1.1, dis: 1500 };
+function netStale(f, now) {
+  const k = f.lat + ',' + f.lon, s0 = netSeen.get(k), acc = f.acc || 2000;
+  if (!s0 || now - s0.t > NETSTALE.keep) {
+    if (netSeen.size >= NETSTALE.max) for (const [kk, v] of netSeen) if (now - v.t > NETSTALE.keep || netSeen.size >= NETSTALE.max) netSeen.delete(kk); else break;
+    netSeen.delete(k); netSeen.set(k, { t: now, acc, lat: f.lat, lon: f.lon, dis: false }); return '';
+  }
+  if (s0.dis) return 'disproved';
+  return acc > s0.acc * NETSTALE.worse + 20 ? 'aging' : '';
+}
+// справжній GPS прийнято: мережеві координати, бачені раніше, від яких ми зараз далі, ніж їхня точність, — уже не про нас
+function netDisprove(f, now) {
+  if (!netSeen.size || simOn || now - pos.spoofAt < 1800000) return;
+  for (const v of netSeen.values()) if (!v.dis && v.t < now - 2000 && hav(v, f) > Math.max(NETSTALE.dis, 3 * v.acc)) v.dis = true;
+}
+function netFar(f, now) {
+  const g = lastGpsMem; if (!g || simOn || now - pos.spoofAt < 1800000) return false;   // у зоні підміни «останній GPS» сам під сумнівом
+  const dt = (now - g.t) / 1000; if (!(dt >= 0) || dt > 1800) return false;
+  return hav(g, f) > 1.25 * VMAX() * dt + 3 * Math.max(f.acc || 0, 100) + 1000;
+}
 function judge(f) {
   if (simOn && !f.sim) return 'sim-skip';
   const now = Date.now();
@@ -812,9 +852,17 @@ function judge(f) {
       // це тримало на місці: відстала на 10 км. Ті самі координати В РУСІ — не нове вимірювання: вдруге не враховуємо зовсім
       // (ні поправка, ні «друга згодна точка», ні швидкість за вишками; і «свіжою» така точка не стає). На стоянці — як і було.
       const same = !!net && net.lat === f.lat && net.lon === f.lon;
-      if (same && moving) return approx(f);
+      if (same && moving) return approx(f, true);
+      // (1.1.68) недосяжна від останньої справжньої точки GPS чи вже спростована нею — не про нас зовсім (див. вище, netFar / netDisprove)
+      const st = netStale(f, now), gone = st === 'disproved' ? st : netFar(f, now) ? 'far' : '';
+      if (gone) { bus.emit('netStale', { why: gone, acc: Math.round(f.acc || 0), prov: f.prov }); return approx(f, true); }
+      // запам'ятоване, що «старіє» (ті самі координати, гірша точність), — позначку ним не правимо й «Штурману» не даємо;
+      // для протоколу «Де я?» (ключ «вишки») лишається, як і було
+      const aging = st === 'aging';
       const fresh = !net || net.t !== f.t || !same;
-      net = { lat: f.lat, lon: f.lon, acc: f.acc || 2000, rt: now, t: f.t }; netSpeed(net);
+      net = { lat: f.lat, lon: f.lon, acc: f.acc || 2000, rt: now, t: f.t };
+      if (aging) { bus.emit('netStale', { why: 'aging', acc: Math.round(f.acc || 0), prov: f.prov }); return approx(f, true); }
+      netSpeed(net);
       if (fresh) bus.emit('netFix', { lat: net.lat, lon: net.lon, acc: net.acc });        // (1.1.54) «Штурману»: кожна нова точка вишок і Wi-Fi
       if (fresh && !netOffCheck(now)) netCorrect();
     }
@@ -839,7 +887,9 @@ function judge(f) {
     if (bad) { cand = []; return 'dr:rej:' + bad; }
     f.rt = now;
     const last = cand[cand.length - 1];
-    if (last && !f.sim && hav(last, f) / Math.max((now - last.rt) / 1000, 0.5) > 55) cand = [];
+    // (1.1.68) «стрибок, якого фура не зробить» — з поправкою на точність обох точок: при слабкому GPS (±48 м) сусідні точки за 1 с
+    // бувають за 60–70 м, і раніше це щоразу скидало лічильник (журнал 05.12: повернення на GPS відкладалось на хвилину й довше)
+    if (last && !f.sim && hav(last, f) > 55 * Math.max((now - last.rt) / 1000, 0.5) + (last.acc || 0) + (f.acc || 0)) cand = [];
     cand.push(f); if (cand.length > 6) cand.shift();
     if (cand.length < 4) return 'dr:cand' + cand.length;
     const tol = Math.max(400, 0.25 * pos.drDist + 150), dEst = hav(pos, f);
@@ -861,7 +911,12 @@ function judge(f) {
     // у ручному режимі GPS повертає лише водій — але тільки в зоні підміни (останні 10 хв). (1.1.50) Раніше будь-який дотик
     // («На рейс», «Де ви?», «Я тут», ±100) назавжди вимикав автоматичне повернення на GPS, і програма «зависала» без GPS.
     const manualHold = pos.reason === 'manual' && now - pos.spoofAt < 600000;
-    if ((dEst <= tol || netOk || !S.spoof) && !jam && !manualHold) { exitDR(f); return 'back'; }
+    // (1.1.68, журнал 05.12) Водій сам поставив «Я тут» (до 10 хв тому), а точні точки GPS лежать там, куди фура від тієї точки
+    // могла доїхати, — це два ключі (людина й супутники): повертаємось. Раніше GPS за 1,4 км від розрахунку чекав «Прийняти GPS»,
+    // бо розрахунок без GPS недооцінив швидкість (40 км/год замість 65) і позначка відстала. У зоні підміни — як і було (sus).
+    const manOk = !sus && !!manPt && now - manPt.t < 600000 && cand.every(c => c.acc != null && c.acc <= 60) &&
+      hav(manPt, f) <= 1.25 * VMAX() * (now - manPt.t) / 1000 + 300 + (f.acc || 0);
+    if ((dEst <= tol || netOk || manOk || !S.spoof) && !jam && !manualHold) { exitDR(f); return manOk && dEst > tol && !netOk ? 'back-man' : 'back'; }
     if (!pos.pending || Math.abs(pos.pending.d - dEst) > 200) { pos.pending = { lat: f.lat, lon: f.lon, d: Math.round(dEst) }; bus.emit('pos', pos); }
     return 'dr:pending';
   }
@@ -880,7 +935,7 @@ function judge(f) {
 
 // «Я тут»: водій сам ставить точку на карті (GPS підмінено, а вишки мовчать). Далі — розрахунок і кнопки ±100.
 export function setManual(p) {
-  manualAt = Date.now();
+  manualAt = Date.now(); manPt = { lat: +p.lat, lon: +p.lon, t: manualAt };
   bus.emit('drAct', { k: 'here', lat: +(+p.lat).toFixed(5), lon: +(+p.lon).toFixed(5) });
   humanVsGps(p);
   if (route) { const l = route.locate(p, pos.rd); if (l && l.off < 300) { placeOnRoute(l.d, 50, 'manual'); saveGood(); return; } }
@@ -1249,7 +1304,7 @@ function restoreSaved() {
 export function benchRestart(opts = {}) {
   if (opts.noDrState) { try { localStorage.removeItem(DR_KEY); } catch (_) {} } else saveDr(true);
   startT = Date.now(); lastFixT = 0; lockT = 0; kf.on = false; cand = []; badRun = 0; carry = 0; resumeDr = null; drStored = false;
-  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0; netOffRun = []; netOffAt = 0; netOffHold = false;
+  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0; netOffRun = []; netOffAt = 0; netOffHold = false; netSeen = new Map(); manPt = null;
   Object.assign(pos, { mode: 'none', lat: null, lon: null, acc: null, spd: 0, hdg: 0, raw: null, pending: null, rd: null, onRoute: false, off: 0,
     reason: '', drDist: 0, accRef: 0, accBase: 15, unconf: null });
   arcLog = []; arcLast = 0; handBase = null; handUntil = 0;
