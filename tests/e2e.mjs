@@ -8197,13 +8197,19 @@ if (run('66')) try {
   // а) вишки: GPS зник біля 3 км; дві мережеві точки поспіль кажуть «13 км», точність 60 м — позначку переставлено туди
   { const p = await at(3000); await emitN('loc', { prov: 'gps', lat: p.lat, lon: p.lon, acc: 6, spd: 15, brg: p.brg, t: Date.now() }); }
   await page.waitForFunction(() => window.__app.nav.pos.mode === 'dr', null, { timeout: 12000 });
+  // (1.1.68) як у журналі власника 01.12, GPS пропав давно: годинник сторінки — на 12 хв уперед (розрахунок за цей час проїде
+  // до 7,5 км: крок обмежено 5 хв). Було: точки «13 км» за 5 с після втрати GPS біля 3 км — фізично неможливо (10 км за 5 с), і з
+  // 1.1.68 така точка недосяжна від останнього GPS і позначку не переставляє (прохід 76, «недосяжні»). Тепер точки — «23 км»:
+  // від останнього GPS за 12 хв досяжно, від позначки — далі 5 км
+  await app(page, () => { const real = Date.now; Date.now = () => real() + 720000; });
+  await sleep(1300);
   const r0 = await st();
-  for (let i = 0; i < 2; i++) { const p = await at(13000 + i * 30); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(5000); }
+  for (let i = 0; i < 2; i++) { const p = await at(23000 + i * 30); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(5000); }
   const r1 = await st(), ev1 = await app(page, () => window.__ev66.filter(e => e[0] === 'netReloc'));
   const tt1 = await app(page, () => document.getElementById('toasts').textContent);
-  ok('66: без GPS біля 3 км, а вишки/Wi-Fi двічі поспіль (±60 м) кажуть «13 км» — позначку переставлено туди, водієві сказано', r0.mode === 'dr' && r1.mode === 'dr' && Math.abs(r1.rd - 13030) < 400 && ev1.length === 1 && /Вишки й Wi-Fi: ви на [\d,]+ км далі, ніж була позначка/.test(tt1), JSON.stringify({ r0, r1, ev1, tt1 }));
+  ok(`66: без GPS (GPS пропав біля 3 км 12 хв тому, позначка на ${Math.round(r0.rd / 100) / 10} км), а вишки/Wi-Fi двічі поспіль (±60 м) кажуть «23 км» — позначку переставлено туди, водієві сказано`, r0.mode === 'dr' && r1.mode === 'dr' && r0.rd < 17000 && Math.abs(r1.rd - 23030) < 400 && ev1.length === 1 && /Вишки й Wi-Fi: ви на [\d,]+ км далі, ніж була позначка/.test(tt1), JSON.stringify({ r0, r1, ev1, tt1 }));
   // одна мережева точка далеко — ще не переставляємо (мережеве місце буває хибним на кілометри)
-  { const p = await at(22000); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(800); }
+  { const p = await at(14000); await emitN('loc', { prov: 'network', lat: p.lat, lon: p.lon, acc: 60, t: Date.now() }); await sleep(800); }   // (1.1.68) за 9 км позаду (було — попереду: «23 км» + 9 — за кінцем рейсу)
   const r2 = await st();
   ok('66: одна мережева точка за 9 км — позначку не переставляємо', Math.abs(r2.rd - r1.rd) < 2500, JSON.stringify({ r1, r2 }));
   // б) «чекаю» на повороті, а фура їде: похибка на позначці росте (раніше хмара стискалась об поворот до ±15 м)
