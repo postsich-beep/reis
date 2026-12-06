@@ -308,9 +308,14 @@ export async function requestRoute(pts, heading, costing = 'truck', alternates =
     for (const k in opts) { body.costing_options[k] = { ...opts[k] }; if (!noDirt) delete body.costing_options[k].exclude_unpaved; }
     if (alternates > 0 && pts.length === 2) body.alternates = alternates;      // запасні варіанти — лише для А → Б без проміжних
     // GET із параметром json — «простий» запит, сервер відповідає сторінкам без попередньої перевірки CORS.
-    const r = await http(S.routeUrl.replace(/\/+$/, '') + '/route?json=' + encodeURIComponent(JSON.stringify(body)), { timeout: 45000 });
-    let j; try { j = JSON.parse(r.text); } catch (_) { throw new Error('HTTP ' + r.status); }
-    if (r.status !== 200 || !j.trip) { const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.error_code; throw e; }
+    // (1.1.68) кожен запит до сервера маршрутів — у журнал розробника: скільки чекали й чим закінчилось (журнал 05.12: після «Я тут»
+    // новий рейс прийшов за 5,5 хв, а чому — не видно; поганий зв'язок чи сервер — тепер буде видно)
+    const t0 = Date.now(), done = (ok, x = {}) => bus.emit('routeReq', { ok: ok ? 1 : 0, ms: Date.now() - t0, costing, noDirt: noDirt ? 1 : 0, ...x });
+    let r; try { r = await http(S.routeUrl.replace(/\/+$/, '') + '/route?json=' + encodeURIComponent(JSON.stringify(body)), { timeout: 45000 }); }
+    catch (e) { done(false, { err: String(e && e.message || e).slice(0, 60) }); throw e; }
+    let j; try { j = JSON.parse(r.text); } catch (_) { done(false, { code: r.status }); throw new Error('HTTP ' + r.status); }
+    if (r.status !== 200 || !j.trip) { done(false, { code: j.error_code || r.status }); const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.error_code; throw e; }
+    done(true);
     const main = truckTime(parseTrip(j.trip));
     main.alts = [];
     for (const a of j.alternates || []) { try { if (a && a.trip) main.alts.push(truckTime(parseTrip(a.trip))); } catch (_) {} }

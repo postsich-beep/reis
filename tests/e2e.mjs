@@ -9512,6 +9512,108 @@ if (run('75')) try {
   }
 } catch (e) { ok('прохід 75 дійшов до кінця', false, String(e && e.stack || e)); }
 
+/* ============ прохід 76 (1.1.68): вишки — запам'ятовані, спростовані GPS і недосяжні точки; повернення на GPS при слабкому сигналі й після «Я тут» ============ */
+// Журнал водія 05.12 (дані тут нейтральні — рейс тестового довідника): мережа без даних, Android віддає запам'ятоване місце — позначку
+// десятки разів кидало на 5–15 км назад; слабкий GPS (±48 м) не міг повернутись, бо сусідні точки «стрибали» на 60–70 м; після «Я тут»
+// добрий GPS за 1,4 км від розрахунку чекав «Прийняти GPS».
+if (run('76')) try {
+  const { page, ctx, errors } = await newPage(true);
+  const n = coords.length;
+  const mkTrip = id => ({ id, a: { lat: coords[0][0], lon: coords[0][1], label: 'Харків' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Полтава' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700 } });
+  // у сторінці: час під керуванням тесту (window.__off), точка рейсу з відступом убік, точка «звідки завгодно»
+  const prep = pg => app(pg, () => {
+    window.__realNow = Date.now; window.__off = 0; Date.now = () => window.__realNow() + window.__off;
+    window.__ev76 = []; for (const k of ['netReloc', 'netStale', 'netFix', 'gpsLost', 'gpsBack', 'gpsV']) window.__app.bus.on(k, e => window.__ev76.push([k, e]));
+    const R = window.__app.core.RouteIndex, ix = new R(window.__app.guide.g.route.coords);
+    window.__at76 = (d, side = 0) => { const p = ix.at(Math.max(0, Math.min(d, 26700))), b = (p.brg + 90) * Math.PI / 180;
+      return { lat: +(p.lat + Math.cos(b) * side / 111320).toFixed(7), lon: +(p.lon + Math.sin(b) * side / (111320 * Math.cos(p.lat * Math.PI / 180))).toFixed(7), brg: p.brg }; };
+    window.__loc76 = (prov, p, o = {}) => window.__reis('loc', { prov, lat: p.lat, lon: p.lon, acc: o.acc ?? 6, spd: o.spd, brg: o.brg, t: Date.now() });
+  });
+  const st = pg => app(pg, () => { const P = window.__app.nav.pos; return { mode: P.mode, rd: P.rd == null ? null : Math.round(P.rd), onRoute: P.onRoute, reason: P.reason, pend: !!P.pending }; });
+  const evs = (pg, k) => app(pg, k => window.__ev76.filter(e => e[0] === k).map(e => e[1]), k);
+  const tick = async (pg, ms, wait = 1150) => { await app(pg, ms => { window.__off += ms; }, ms); await sleep(wait); };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-76'));
+  await prep(page);
+  // а) GPS їде рейсом від 1 до 6,5 км (25 м/с); на 1,25 км приходить мережева точка N1 — справжня в ту мить
+  for (let k = 0; k <= 44; k++) {
+    await app(page, k => { window.__off += 5000; const d = 1000 + 125 * k, p = window.__at76(d); window.__loc76('gps', p, { acc: 6, spd: 25, brg: p.brg });
+      if (k === 2) { window.__N1 = window.__at76(1250); window.__loc76('network', window.__N1, { acc: 500 }); } }, k);
+    if (k % 11 === 0) await sleep(150);
+  }
+  await sleep(400);
+  const a0 = await st(page);
+  await tick(page, 12000, 1400);                                     // GPS замовк — розрахунок без GPS
+  const a1 = await st(page);
+  // далі — як у журналі: «network» щоразу ТА САМА N1 (точка 1,25 км), «fused» — остання точка GPS із дедалі гіршою точністю
+  const lastG = await app(page, () => window.__at76(1000 + 125 * 44));
+  let minRd = 1e9;
+  for (let i = 0; i < 6; i++) {
+    await tick(page, 8000, 250); await app(page, () => window.__loc76('network', window.__N1, { acc: 500 }));
+    await tick(page, 8000, 250); await app(page, ([p, a]) => window.__loc76('fused', p, { acc: a }), [lastG, Math.round(422 * 1.5 ** i)]);
+    await sleep(500); const s = await st(page); if (s.rd != null) minRd = Math.min(minRd, s.rd);
+  }
+  const a2 = await st(page), rel = await evs(page, 'netReloc'), stl = await evs(page, 'netStale');
+  // «fused» з тими самими координатами в розрахунок іде лише раз (далі — «старіє» чи «та сама, що щойно», правило 1.1.53)
+  const fusedFix = (await evs(page, 'netFix')).filter(x => x.lat === lastG.lat && x.lon === lastG.lon).length;
+  ok(`76: без GPS на ${Math.round(a1.rd / 100) / 10} км — запам'ятована точка вишок (місце 1,25 км, ±500 м) повторюється, а з нею «fused» зі зростаючою похибкою: позначку назад не кинуло (найменше ${Math.round(minRd / 100) / 10} км, тепер ${Math.round(a2.rd / 100) / 10} км), спростовано GPS — ${stl.filter(x => x.why === 'disproved').length} з 6, «fused» у розрахунку — ${fusedFix} раз`,
+    a0.mode === 'gps' && a1.mode === 'dr' && a1.rd > 6000 && minRd > 6000 && a2.rd >= a1.rd && !rel.some(r => r.to < 4000) && stl.filter(x => x.why === 'disproved').length >= 5 && fusedFix === 1,
+    JSON.stringify({ a0, a1, a2, minRd, rel, stl: stl.map(x => x.why), fusedFix }));
+  // б) щойно після втрати GPS дві різні мережеві точки «за 15 км уперед» — фура туди не доїхала б: позначку не переставляємо
+  const b0 = await st(page);
+  await app(page, d => { window.__N2 = window.__at76(d); window.__loc76('network', window.__N2, { acc: 200 }); }, b0.rd + 15000);
+  await tick(page, 8000, 300);
+  await app(page, d => window.__loc76('network', window.__at76(d, 40), { acc: 200 }), b0.rd + 15000);
+  await sleep(500);
+  const b1 = await st(page), rel2 = (await evs(page, 'netReloc')).filter(r => r.to > b0.rd + 5000), far = (await evs(page, 'netStale')).filter(x => x.why === 'far').length;
+  ok(`76: дві згодні мережеві точки за 15 км попереду через хвилину після останнього GPS — недосяжні, позначка не стрибає (${Math.round(b0.rd / 100) / 10} → ${Math.round(b1.rd / 100) / 10} км), відкинуто як недосяжні — ${far}`,
+    b1.mode === 'dr' && Math.abs(b1.rd - b0.rd) < 1500 && rel2.length === 0 && far >= 2, JSON.stringify({ b0, b1, rel2, far }));
+  // в) слабкий GPS (±48 м) повертається: сусідні точки за 1 с лежать за 90 м одна від одної (шум убік) — раніше кожна скидала лічильник
+  const c0 = await st(page);
+  const v0 = (await evs(page, 'gpsV')).length;
+  for (let k = 0; k < 5; k++) { await app(page, ([d, k]) => { window.__off += 1000; const p = window.__at76(d + 25 * k, k % 2 ? -45 : 45); window.__loc76('gps', p, { acc: 48, spd: 25, brg: p.brg }); }, [c0.rd, k]); await sleep(120); }
+  await sleep(500);
+  const c1 = await st(page), cv = (await evs(page, 'gpsV')).slice(v0);
+  ok(`76: слабкий GPS (±48 м, точки «скачуть» на 90 м за секунду) — повернулись на GPS (${cv.join(', ')})`, c0.mode === 'dr' && c1.mode === 'gps' && cv.filter(v => /cand1$/.test(v)).length === 1, JSON.stringify({ c0, c1, cv }));
+  // г) знову без GPS; водій ставить «Я тут» за 800 м убік від рейсу (їде іншою дорогою); за 1,5 хв добрий GPS — ще на 1,8 км далі
+  //    від рейсу, там, куди фура від «Я тут» якраз доїхала б. Раніше GPS чекав «Прийняти GPS», бо розрахунок відстав
+  await tick(page, 12000, 1400);
+  const d0 = await st(page);
+  const man = await app(page, d => { const p = window.__at76(d, 800); window.__app.nav.setManual({ lat: p.lat, lon: p.lon }); return p; }, d0.rd + 300);
+  for (let i = 0; i < 9; i++) await tick(page, 10000, 300);
+  const d1 = await st(page), v1 = (await evs(page, 'gpsV')).length;
+  for (let k = 0; k < 6; k++) { await app(page, ([d, k]) => { window.__off += 1000; const p = window.__at76(d, 2600 + 20 * k); window.__loc76('gps', p, { acc: 32, spd: 20, brg: (p.brg + 90) % 360 }); }, [d0.rd + 300, k]); await sleep(150); }
+  await sleep(500);
+  const d2 = await st(page), dv = (await evs(page, 'gpsV')).slice(v1);
+  ok(`76: «Я тут» за 800 м від рейсу, через 1,5 хв добрий GPS за 1,8 км від тієї точки (фура туди доїжджає) — прийнято одразу, без «Прийняти GPS» (${dv.join(', ')})`,
+    d1.mode === 'dr' && d1.reason === 'manual' && d2.mode === 'gps' && dv.includes('back-man') && !dv.includes('dr:pending'), JSON.stringify({ d0, d1, d2, dv, man }));
+  ok('прохід 76 (вишки, GPS) — без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  // ґ) без GPS зовсім: дві вишки по черзі повертають ті самі свої координати (так буває насправді — журнал 03.12) — це не «запам'ятоване»,
+  //    кожна точка йде в розрахунок; і журнал розробника: запити до сервера маршрутів, пауза програми — не «без GPS»
+  {
+    const { page: p2, ctx: c2, errors: e2 } = await newPage(true);
+    await app(p2, tr => window.__app.guide.startTrip(tr, { onRoute: true }), mkTrip('t-76b'));
+    await prep(p2);
+    for (let i = 0; i < 4; i++) { await tick(p2, 40000, 200); await app(p2, i => window.__loc76('network', window.__at76(i % 2 ? 4200 : 4000), { acc: 400 }), i); }
+    await sleep(400);
+    const fx = await evs(p2, 'netFix'), sl = await evs(p2, 'netStale');
+    ok(`76: без GPS дві вишки по черзі дають ті самі свої координати — усі чотири точки йдуть у розрахунок (${fx.length}), відкинутих немає (${sl.length})`, fx.length === 4 && sl.length === 0, JSON.stringify({ fx: fx.length, sl }));
+    const dl = await app(p2, async () => {
+      const m = await import('/js/devlog.js'); await m.devlogStart(); await new Promise(r => setTimeout(r, 1200));
+      const c = window.__app.guide.g.route.coords;
+      try { await window.__app.route.requestRoute([{ lat: c[0][0], lon: c[0][1] }, { lat: c[c.length - 1][0], lon: c[c.length - 1][1] }], null, 'truck'); } catch (_) {}
+      window.__off += 90000; await new Promise(r => setTimeout(r, 2300));
+      const j = JSON.parse(m.devlogFile(0).text); m.devlogStop();
+      return { rq: j.rows.filter(r => r[0] === 'e' && r[2] === 'routeReq').map(r => r[3]), gaps: j.sum && j.sum.gaps, noGps: j.sum && j.sum.noGps };
+    });
+    ok(`76: журнал розробника — запит до сервера маршрутів записано (${JSON.stringify(dl.rq).slice(0, 80)}); пауза програми 1,5 хв — окремо «пауза» (${(dl.gaps || []).length}), а не «без GPS»`,
+      dl.rq.length >= 1 && dl.rq[0].ok === 1 && dl.rq[0].ms >= 0 && Array.isArray(dl.gaps) && dl.gaps.length >= 1 && dl.gaps[0].min >= 1, JSON.stringify(dl));
+    ok('прохід 76 (без GPS, журнал) — без помилок JS', e2.length === 0, e2.join(' | '));
+    await c2.close();
+  }
+} catch (e) { ok('прохід 76 дійшов до кінця', false, String(e && e.stack || e)); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
