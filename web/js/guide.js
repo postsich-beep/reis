@@ -3,7 +3,7 @@ import { bus, log, S, RouteIndex, hav, clamp, db } from './core.js';
 import { pos, setRoute, holdRejoin } from './nav.js';
 import { speak, stopSpeak, online } from './platform.js';
 import { buildRoute, viasOf, setVias, viaSlot, VIA_MAX } from './route.js';
-import { gateAhead, scoreRoutes, loopsAt } from './gates.js';
+import { gateAhead, scoreRoutes, loopsAt, roadsAround, classIndex, rankByClass, minorRun, aheadOnRoad, KEEP } from './gates.js';
 import { record as wayRecord } from './myways.js';
 import { t } from './i18n.js';
 
@@ -330,6 +330,36 @@ export function cancelChoice(why = 'no') {
   if (why === 'timeout') say(t('rrStayVoice'));
 }
 
+/* (1.1.69) Не дворами (gates.js, KEEP): їдемо головною дорогою, а шлях «звідси» одразу звертає на дрібні вулиці — питаємо ще шлях
+   «далі цією ж дорогою» (точка «через» попереду на ній) і беремо його, якщо за оцінкою класу доріг він не гірший більш ніж на KEEP.TOL
+   (і не більш ніж на KEEP.MAX_S). → null — ми не на головній дорозі чи квадратів карти немає; інакше { ix, run, r }: індекс класів доріг
+   довкола, скільки метрів дворами поспіль у шляху сервера і шлях «далі цією дорогою» (r = null — не питали чи не підійшов: теж
+   дворами, з розворотом чи помітно гірший). Квадрати карти — ті самі, що для «воріт» (офлайн-карта чи мережа), не довше 2,5 с. */
+async function keepRoad(tr, F, from, heading, alive) {
+  if (S.gates === false || heading == null || !F || !F.coords) return null;
+  let R = null; try { R = await Promise.race([roadsAround([[from.lat, from.lon]], KEEP.FIRST_M), new Promise(res => setTimeout(() => res(null), 2500))]); } catch (_) {}
+  if (!R || !R.roads.length || !alive()) return null;
+  const ix = classIndex(R);
+  if (ix.classAt([from.lat, from.lon]) === 'minor') return null;          // самі на дрібній вулиці — водій, мабуть, туди й їде
+  const out = { ix, run: Math.round(minorRun(F, ix)), r: null };
+  if (out.run < KEEP.MINOR_M) return out;
+  const ah = aheadOnRoad(R, from, heading); if (!ah) return out;
+  await new Promise(r => setTimeout(r, 1100));                            // публічний сервер — не частіше запиту на секунду
+  if (!alive()) return out;
+  const through = [{ lat: ah.lat, lon: ah.lon, brg: ah.brg, cls: ah.cls, rad: ah.rad }];
+  if (!g.passedA && tr.a) through.push(tr.a);
+  through.push(...viasOf(tr).slice(g.passedN));
+  let K; try { K = await buildRoute(tr, { from, heading, through }); } catch (e) { log('warn', 'шлях далі цією дорогою: ' + e.message); return out; }
+  if (!K || !alive()) return out;
+  const runK = minorRun(K, ix);
+  if (runK >= KEEP.MINOR_M || loopsAt(K, [ah.lat, ah.lon])) { log('info', `не дворами: «далі цією дорогою» теж дрібними вулицями (${Math.round(runK)} м) чи з розворотом — лишаю шлях сервера`); return out; }
+  rankByClass([F, K], ix);
+  const ok = K.gate.score <= F.gate.score + Math.min(F.gate.score * KEEP.TOL, KEEP.MAX_S);
+  log('info', `не дворами: шлях звідси — ${out.run} м дрібними вулицями (оцінка ${Math.round(F.gate.score / 60)} хв), далі ${ah.cls} — ${Math.round(K.gate.score / 60)} хв: ${ok ? 'веду головною дорогою' : 'лишаю шлях сервера'}`);
+  if (ok) out.r = K;
+  return out;
+}
+
 /* (1.1.37) Сама перебудова після з'їзду. Рахуємо шлях звідси вперед (за курсом). Якщо водій ще не «з'їжджав удруге» й має вибраний рейс —
    рахуємо ще й повернення на нього та порівнюємо: повернення беремо, лише коли воно довше не більш як на 2 хв (чи 3 %) — так АЗС
    і стоянка не «з'їдають» варіант, який водій вибрав перед рейсом, а справжня інша дорога дає новий шлях уперед.
@@ -363,6 +393,9 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
       else if (F) log('info', `з'їзд: шлях звідси — крізь ворота (${gThr.filter(p => p.cls).map(p => p.cls).join(', ')})`);
     }
     if (!F) F = await buildRoute(tr, { from, heading, skipA: g.passedA, skipVia: g.passedN });
+    // (1.1.69) не дворами: з головної дороги шлях звідси звертає на дрібні вулиці — спершу спитати «далі цією ж дорогою»
+    let keep = null;
+    if (!force && pos.mode === 'gps' && heading != null && alive()) { try { keep = await keepRoad(tr, F, from, heading, alive); } catch (e) { log('warn', 'не дворами: ' + e.message); } if (keep && keep.r) F = keep.r; }
     let pick = F, kind = 'fresh';
     if (through && alive()) {
       await new Promise(r => setTimeout(r, 1100));                     // публічний сервер — не частіше запиту на секунду
@@ -372,7 +405,11 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
         // Немає даних карти — як раніше, часом.
         let extra = C.time - F.time, how = 'за часом';
         try { const ix = await scoreRoutes([F, C], from, tr.b, { ms: 2000 }); if (ix && F.gate && C.gate && F.gate.score != null && C.gate.score != null) { extra = C.gate.score - F.gate.score; how = 'за оцінкою'; } } catch (_) {}
-        if (extra <= Math.max(AUTO_BACK_S, 0.03 * F.time)) { pick = C; kind = 'chosen'; }
+        // (1.1.69) з головної дороги повернення на вибраний рейс — теж не дворами, якщо шлях «звідси» (чи «далі цією дорогою») без них
+        // (журнал 07.12: перша перебудова — саме повернення на вибраний 430 м житловими вулицями)
+        const cRun = keep ? minorRun(C, keep.ix) : 0, fRun = keep ? (keep.r ? 0 : keep.run) : 0;
+        if (cRun >= KEEP.MINOR_M && fRun < KEEP.MINOR_M) log('info', `з'їзд: повернення на вибраний рейс — ${Math.round(cRun)} м дрібними вулицями, веду головною дорогою`);
+        else if (extra <= Math.max(AUTO_BACK_S, 0.03 * F.time)) { pick = C; kind = 'chosen'; }
         log('info', `з'їзд: шлях звідси ${Math.round(F.dist / 1000)} км / ${Math.round(F.time / 60)} хв, повернення на вибраний рейс ${extra >= 0 ? '+' : '−'}${Math.round(Math.abs(extra) / 60)} хв (${how}) — ${kind === 'chosen' ? 'повертаю на вибраний' : 'веду новим шляхом'}`);
       } catch (e) { log('warn', 'повернення на вибраний маршрут: ' + e.message); }
     }
@@ -388,7 +425,7 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
       if (extraMin != null) log('info', `перебудова: прибуття ${extraMin >= 0 ? '+' : '−'}${Math.abs(extraMin)} хв проти того, яким їхали`);
       // (ідея 1) водій справді поїхав своєю дорогою (за GPS) — запам'ятовуємо місце: двічі так само — наступного разу запропонуємо його шлях
       if (kind === 'fresh' && !force && pos.mode === 'gps' && lastOnPos && Date.now() - lastOnPos.t < 120000) try { wayRecord(lastOnPos, from); } catch (_) {}
-      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin });
+      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin, ...(keep && keep.r && pick === keep.r ? { keep: keep.run } : {}) });
     }
   } catch (e) {
     log('warn', 'перебудова після з\'їзду: ' + e.message);
