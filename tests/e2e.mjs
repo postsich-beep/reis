@@ -9625,8 +9625,8 @@ if (run('76')) try {
    Сервер (як для «auto»: дрібних вулиць не штрафує) на шлях «звідси» звертає праворуч на дрібні вулиці (≈1,2 км паралельно
    магістралі) і повертає на неї; на запит із точкою «через» попереду на магістралі (радіус 40 м, лише дорогою її класу) — далі нею.
    а) веде магістраллю: запит «далі цією дорогою» пішов, перебудова — на нього, «повернення на вибраний» дворами — ні;
-   б) «далі цією дорогою» помітно гірше (гак 6 км за перші 3 км) — лишається шлях сервера;
-   в) шлях сервера без дрібних вулиць — зайвого запиту немає;
+   в) шлях сервера без дрібних вулиць — зайвого запиту немає, а повернення на вибраний дворами — не беремо;
+   б) «далі цією дорогою» помітно гірше (гак 6 км після перших 3 км) — лишається шлях сервера;
    г) на дрібній вулиці (не на головній) — «попереду цією дорогою» не шукаємо. */
 if (run('77')) try {
   const FXD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates');
@@ -9693,24 +9693,26 @@ if (run('77')) try {
   ok(`77.3 «повернення на вибраний» теж дворами — не беремо: «${(l1.find(m => /повернення на вибраний рейс — \d+ м дрібними/.test(m)) || '').slice(0, 120)}»`,
     s1.some(x => x.kind === 'chosen') && l1.some(m => /^з'їзд: повернення на вибраний рейс — \d+ м дрібними вулицями, веду головною дорогою$/.test(m)), JSON.stringify(l1));
   await drive(4);
+  // в) шлях сервера — магістраллю, без дрібних вулиць: зайвого запиту немає; повернення на вибраний рейс — дворами (600 м праворуч), не беремо
+  await startOn('t-77c'); await gpsOn(); G77.fPlain = true;
+  await drive(70, async () => (await auto()).length > 0); await sleep(3000); G77.fPlain = false;
+  const a3 = await auto(), s3 = G77.seen.slice(), l3 = await logs();
+  ok(`77.4 шлях сервера без дрібних вулиць — «далі цією дорогою» не питаємо (запити: ${s3.map(x => x.kind).join(' → ')}), подія ${JSON.stringify(a3)}`,
+    a3.length === 1 && !s3.some(x => x.kind === 'keep') && a3[0].keep == null && !l3.some(m => /^не дворами/.test(m)), JSON.stringify({ s3, a3, l3 }));
+  ok(`77.5 а повернення на вибраний рейс — дрібними вулицями: не беремо, хоч за часом воно й годилося б («${(l3.find(m => /повернення на вибраний рейс — \d+ м дрібними/.test(m)) || '').slice(0, 120)}»), подія «${a3[0] && a3[0].kind}»`,
+    s3.some(x => x.kind === 'chosen') && a3.length === 1 && a3[0].kind === 'fresh' && l3.some(m => /^з'їзд: повернення на вибраний рейс — \d+ м дрібними вулицями, веду головною дорогою$/.test(m)), JSON.stringify(l3));
+  await drive(4);
   // б) «далі цією дорогою» з гаком 6 км (за 3 км попереду) — помітно гірше за оцінкою: лишається шлях сервера
   await startOn('t-77b'); await gpsOn(); G77.kBad = true; G77.cFail = true;
   await drive(70, async () => (await auto()).length > 0); await sleep(3000); G77.kBad = false; G77.cFail = false;
   const a2 = await auto(), l2 = await logs(), r2 = await routeNow(), s2 = G77.seen.slice();
-  ok(`77.4 «далі цією дорогою» з великим гаком — лишаю шлях сервера (запити: ${s2.map(x => x.kind).join(' → ')}): «${(l2.find(m => /^не дворами/.test(m)) || '').slice(0, 150)}»; подія ${JSON.stringify(a2)}; шлях відходить від магістралі на ${r2 ? offMain(r2) : '—'} м`,
+  ok(`77.6 «далі цією дорогою» з великим гаком — лишаю шлях сервера (запити: ${s2.map(x => x.kind).join(' → ')}): «${(l2.find(m => /^не дворами/.test(m)) || '').slice(0, 150)}»; подія ${JSON.stringify(a2)}; шлях відходить від магістралі на ${r2 ? offMain(r2) : '—'} м`,
     s2.some(x => x.kind === 'keep') && a2.length === 1 && a2[0].kind === 'fresh' && a2[0].keep == null && l2.some(m => /^не дворами: шлях звідси .* лишаю шлях сервера$/.test(m)) && !!r2 && offMain(r2) >= 200, JSON.stringify({ s2, l2, a2 }));
-  await drive(4);
-  // в) шлях сервера — магістраллю, без дрібних вулиць: зайвого запиту немає
-  await startOn('t-77c'); await gpsOn(); G77.fPlain = true;
-  await drive(70, async () => (await auto()).length > 0); await sleep(3000); G77.fPlain = false;
-  const a3 = await auto(), s3 = G77.seen.slice(), l3 = await logs();
-  ok(`77.5 шлях сервера без дрібних вулиць — «далі цією дорогою» не питаємо (запити: ${s3.map(x => x.kind).join(' → ')}), подія ${JSON.stringify(a3)}`,
-    a3.length === 1 && !s3.some(x => x.kind === 'keep') && a3[0].keep == null && !l3.some(m => /^не дворами/.test(m)), JSON.stringify({ s3, a3, l3 }));
   // г) карта: магістраль — «попереду цією дорогою» є (той самий клас, ≈1,5 км); на дрібній вулиці за 250 м від неї — немає
   const gm = await app(page, async ([p, q, h]) => { const Gm = await import('/js/gates.js'); const Rr = await Gm.roadsAround([p], 3000), ix = Gm.classIndex(Rr);
     const a = Gm.aheadOnRoad(Rr, { lat: p[0], lon: p[1] }, h), b = Gm.aheadOnRoad(Rr, { lat: q[0], lon: q[1] }, h);
     return { onMain: ix.classAt(p), onMinor: ix.classAt(q), a: a && { cls: a.cls, walked: a.walked }, b }; }, [SD[iAt(8000)], east(SD[iAt(8000)], 250), brgAt(8000)]);
-  ok(`77.6 на магістралі (${gm.onMain}) — точка попереду тією ж дорогою: ${JSON.stringify(gm.a)}; на дрібній вулиці (${gm.onMinor}) — немає (${JSON.stringify(gm.b)})`,
+  ok(`77.7 на магістралі (${gm.onMain}) — точка попереду тією ж дорогою: ${JSON.stringify(gm.a)}; на дрібній вулиці (${gm.onMinor}) — немає (${JSON.stringify(gm.b)})`,
     gm.onMain !== 'minor' && !!gm.a && gm.a.cls === gm.onMain && gm.a.walked >= 1400 && gm.onMinor === 'minor' && gm.b === null, JSON.stringify(gm));
   await app(page, () => window.__app.guide.stopTrip());
   ok('прохід 77 без помилок JS', errors.length === 0, errors.join(' | '));
