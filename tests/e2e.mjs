@@ -9620,6 +9620,104 @@ if (run('76')) try {
   }
 } catch (e) { ok('прохід 76 дійшов до кінця', false, String(e && e.stack || e)); }
 
+/* ============ прохід 77 (1.1.69): не дворами — з головної дороги перебудова «звідси» не звертає на дрібні вулиці ============
+   Дані «воріт» (проходи 49, 59): водій їде на північ магістраллю (trunk / primary) з вибраного варіанта, що звертає праворуч.
+   Сервер (як для «auto»: дрібних вулиць не штрафує) на шлях «звідси» звертає праворуч на дрібні вулиці (≈1,2 км паралельно
+   магістралі) і повертає на неї; на запит із точкою «через» попереду на магістралі (радіус 40 м, лише дорогою її класу) — далі нею.
+   а) веде магістраллю: запит «далі цією дорогою» пішов, перебудова — на нього, «повернення на вибраний» дворами — ні;
+   б) «далі цією дорогою» помітно гірше (гак 6 км за перші 3 км) — лишається шлях сервера;
+   в) шлях сервера без дрібних вулиць — зайвого запиту немає;
+   г) на дрібній вулиці (не на головній) — «попереду цією дорогою» не шукаємо. */
+if (run('77')) try {
+  const FXD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates');
+  const FX = JSON.parse(readFileSync(join(FXD, 'routes.json'), 'utf8')), cors = { 'access-control-allow-origin': '*' };
+  const hv = (a, b) => { const x = (b[1] - a[1]) * D2R * Math.cos((a[0] + b[0]) / 2 * D2R), y = (b[0] - a[0]) * D2R; return Math.hypot(x, y) * R; };
+  const mkTc = (c, km, secs, name) => { const n = c.length; return { legs: [{ shape: enc6(c), maneuvers: [{ type: 1, instruction: 'Рушайте.', street_names: [name], length: km, time: secs, begin_shape_index: 0, end_shape_index: n - 1 }, { type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n - 1, end_shape_index: n - 1 }], summary: { length: km, time: secs } }], summary: { length: km, time: secs }, status: 0 }; };
+  // Стрийська з варіанта «stry» — густо, кожні 25 м (на ній магістраль від ≈7 км і до ≈12,5 км)
+  const SD = []; { const c = FX.routes.stry.coords; SD.push(c[0]); for (let i = 1; i < c.length; i++) { const n = Math.max(1, Math.ceil(hv(c[i - 1], c[i]) / 25)); for (let k = 1; k <= n; k++) SD.push([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * k / n, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * k / n]); } }
+  const cum = [0]; for (let i = 1; i < SD.length; i++) cum.push(cum[i - 1] + hv(SD[i - 1], SD[i]));
+  const iAt = d => { const i = cum.findIndex(x => x >= d); return i < 0 ? SD.length - 1 : i; };
+  const near = p => { let bi = 0, bd = 1e9; SD.forEach((q, i) => { const d = hv(p, q); if (d < bd) { bd = d; bi = i; } }); return bi; };
+  const east = (q, m) => [q[0], q[1] + m / (111320 * Math.cos(q[0] * D2R))];
+  const lenOf = c => c.reduce((s, q, i) => i ? s + hv(c[i - 1], q) : 0, 0);
+  const between = (d0, d1, m) => SD.filter((q, i) => cum[i] > d0 && cum[i] < d1).map(q => m ? east(q, m) : q);
+  const rest = d => SD.slice(iAt(d));
+  // вибраний варіант: магістраллю до db, далі праворуч (600 м на схід) паралельно 3 км і назад на неї
+  const chosenOf = db => [...SD.slice(0, iAt(db) + 1), east(SD[iAt(db + 300)], 600), ...between(db + 400, db + 3500, 600), ...rest(db + 3800)];
+  const G77 = { seen: [], db: 0, kBad: false, fPlain: false, cFail: false };
+  ROUTE.fn = q => { const L = q.locations, p = [L[0].lat, L[0].lon], d0 = cum[near(p)], mid = L.slice(1, -1);
+    const out = (c, v, name) => { const m = lenOf(c); return { body: { trip: mkTc(c, m / 1000, Math.round(m / v), name) } }; };
+    const kl = mid.find(l => l.radius === 40 && l.search_filter && l.search_filter.min_road_class);
+    if (kl) { G77.seen.push({ kind: 'keep', l: kl, d0 });
+      if (G77.kBad) { const t = SD[iAt(d0 + 3200)], w = east(t, -3000); return out([p, ...between(d0 + 20, d0 + 3200), t, w, t, ...rest(d0 + 3225)], 12, 'Магістраль'); }
+      return out([p, ...rest(d0 + 20)], 12, 'Магістраль'); }
+    if (mid.length) { G77.seen.push({ kind: 'chosen', n: L.length, d0 }); if (G77.cFail) return { status: 400, body: { error: 'test', error_code: 999 } };
+      return out([p, east(SD[iAt(d0 + 300)], 600), ...between(d0 + 400, G77.db + 3500, 600), ...rest(G77.db + 3800)], 12, 'Вибраний'); }
+    G77.seen.push({ kind: 'plain', hdg: L[0].heading, d0 });
+    if (G77.fPlain) return out([p, ...rest(d0 + 20)], 13, 'Магістраль');
+    // «звідси» за сервером: праворуч на дрібні вулиці (250 м на схід), паралельно ≈1 км і назад на магістраль — коротше й «швидше» за сервером
+    return out([p, east(SD[iAt(d0 + 100)], 250), ...between(d0 + 150, d0 + 1100, 250), SD[iAt(d0 + 1300)], ...rest(d0 + 1325)], 14, 'Бічна вулиця'); };
+  const { page, ctx, errors } = await newPage(true, { googleDefault: true, viewport: { width: 393, height: 800 } });
+  await page.route('https://tiles.openfreemap.org/planet', r => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/G1/{z}/{x}/{y}.pbf'] }) }));
+  await page.route('https://tiles.openfreemap.org/planet/**', r => { const m = /planet\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(r.request().url()); if (!m) return r.abort();
+    const f = join(FXD, `${m[2]}_${m[3]}_${m[4]}.pbf`); r.fulfill({ status: 200, contentType: 'application/x-protobuf', headers: cors, body: existsSync(f) ? readFileSync(f) : Buffer.alloc(0) }); });
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  let D = 6900, lastT = 0;
+  const brgAt = d => { const a = SD[iAt(d)], b = SD[Math.min(SD.length - 1, iAt(d) + 1)]; return (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * D2R), b[0] - a[0]) / D2R + 360) % 360; };
+  const fix = async () => { const now = Date.now(); if (lastT) D += Math.min(40, 15 * (now - lastT) / 1000); lastT = now; const p = SD[iAt(D)]; await emitN('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 5, spd: 15, brg: brgAt(D), t: Date.now() }); };
+  const auto = () => app(page, () => window.__auto.slice());
+  const drive = async (secs, stop) => { for (let i = 0; i < secs; i++) { await fix(); await sleep(1000); if (stop && await stop()) return i + 1; } return secs; };
+  const gpsOn = async () => { for (let k = 0; k < 8; k++) { await fix(); await sleep(400); if (await app(page, () => window.__app.nav.pos.mode === 'gps' && window.__app.nav.pos.onRoute)) return true; if (k >= 2) await app(page, () => window.__app.nav.acceptPending()); } return false; };
+  const startOn = async (id) => { G77.db = D + 350; const c = chosenOf(G77.db), m = lenOf(c), n = c.length;
+    await app(page, async ([id, c, m, a, b]) => { const G = window.__app.guide; G.stopTrip();
+      const tr = { id, a: { lat: a[0], lon: a[1], label: 'Старт' }, b: { lat: b[0], lon: b[1], label: 'Фініш' }, costing: 'auto', free: true,
+        route: { coords: c, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: c.length - 1, len: m, time: m / 12 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: c.length - 1, i1: c.length - 1, len: 0, time: 0 }], dist: m, time: m / 12, aD: null, viaD: null } };
+      await G.startTrip(tr, { onRoute: true }); window.__auto = []; document.getElementById('toasts').innerHTML = ''; window.__app.core.getLog().length = 0; }, [id, c, m, SD[0], SD[SD.length - 1]]);
+    G77.seen.length = 0; return n; };
+  const logs = () => app(page, () => window.__app.core.getLog().map(x => x.msg).filter(m => /не дворами|з'їзд|перебудова/.test(m)));
+  const routeNow = () => app(page, () => { const g = window.__app.guide.g; return g.route && g.route.coords ? g.route.coords.slice(0, 80) : null; });
+  // найдальше від магістралі на перших ~1,3 км нового шляху (м)
+  const offMain = c => { let s = 0, mx = 0; for (let i = 0; i < c.length && s < 1300; i++) { if (i) s += hv(c[i - 1], c[i]); mx = Math.max(mx, hv(c[i], SD[near(c[i])])); } return Math.round(mx); };
+  await app(page, () => { window.__auto = []; window.__app.bus.on('autoRoute', e => window.__auto.push(e)); });
+  await gpsOn(); await drive(2);
+  // а) магістраллю: з'їзд → «звідси» сервер веде дворами → запит «далі цією дорогою» → веде магістраллю
+  await startOn('t-77a'); await gpsOn();
+  await drive(70, async () => (await auto()).length > 0); await sleep(3000);
+  const a1 = await auto(), l1 = await logs(), r1 = await routeNow(), s1 = G77.seen.slice();
+  const k1 = s1.find(x => x.kind === 'keep');
+  await shot(page, '77-keep');
+  ok(`77.1 з'їхали з рейсу на магістралі: шлях «звідси» сервера звертає дрібними вулицями — пішов запит «далі цією дорогою» (запити: ${s1.map(x => x.kind).join(' → ')}); точка «через» — на магістралі за ${k1 ? Math.round(cum[near([k1.l.lat, k1.l.lon])] - k1.d0) : '—'} м попереду, лише дорогою класу «${k1 && k1.l.search_filter.min_road_class}», курс ${k1 && k1.l.heading}°, радіус ${k1 && k1.l.radius} м`,
+    !!k1 && s1[0].kind === 'plain' && ['trunk', 'primary'].includes(k1.l.search_filter.min_road_class) && hv([k1.l.lat, k1.l.lon], SD[near([k1.l.lat, k1.l.lon])]) < 30 && Math.abs(cum[near([k1.l.lat, k1.l.lon])] - k1.d0 - 1500) < 200 && (k1.l.heading < 30 || k1.l.heading > 330) && k1.l.heading_tolerance === 45, JSON.stringify({ s1, l1 }));
+  ok(`77.2 перебудова — магістраллю: подія ${JSON.stringify(a1)}; журнал: «${(l1.find(m => /^не дворами: шлях звідси/.test(m)) || '').slice(0, 150)}»; новий шлях відходить від магістралі щонайбільше на ${r1 ? offMain(r1) : '—'} м (дворами було б 250)`,
+    a1.length === 1 && a1[0].kind === 'fresh' && a1[0].keep >= 900 && a1[0].keep <= 1600 && l1.some(m => /^не дворами: шлях звідси — \d+ м дрібними вулицями .* веду головною дорогою$/.test(m)) && !!r1 && offMain(r1) <= 30, JSON.stringify({ a1, l1, off: r1 && offMain(r1) }));
+  ok(`77.3 «повернення на вибраний» теж дворами — не беремо: «${(l1.find(m => /повернення на вибраний рейс — \d+ м дрібними/.test(m)) || '').slice(0, 120)}»`,
+    s1.some(x => x.kind === 'chosen') && l1.some(m => /^з'їзд: повернення на вибраний рейс — \d+ м дрібними вулицями, веду головною дорогою$/.test(m)), JSON.stringify(l1));
+  await drive(4);
+  // б) «далі цією дорогою» з гаком 6 км (за 3 км попереду) — помітно гірше за оцінкою: лишається шлях сервера
+  await startOn('t-77b'); await gpsOn(); G77.kBad = true; G77.cFail = true;
+  await drive(70, async () => (await auto()).length > 0); await sleep(3000); G77.kBad = false; G77.cFail = false;
+  const a2 = await auto(), l2 = await logs(), r2 = await routeNow(), s2 = G77.seen.slice();
+  ok(`77.4 «далі цією дорогою» з великим гаком — лишаю шлях сервера (запити: ${s2.map(x => x.kind).join(' → ')}): «${(l2.find(m => /^не дворами/.test(m)) || '').slice(0, 150)}»; подія ${JSON.stringify(a2)}; шлях відходить від магістралі на ${r2 ? offMain(r2) : '—'} м`,
+    s2.some(x => x.kind === 'keep') && a2.length === 1 && a2[0].kind === 'fresh' && a2[0].keep == null && l2.some(m => /^не дворами: шлях звідси .* лишаю шлях сервера$/.test(m)) && !!r2 && offMain(r2) >= 200, JSON.stringify({ s2, l2, a2 }));
+  await drive(4);
+  // в) шлях сервера — магістраллю, без дрібних вулиць: зайвого запиту немає
+  await startOn('t-77c'); await gpsOn(); G77.fPlain = true;
+  await drive(70, async () => (await auto()).length > 0); await sleep(3000); G77.fPlain = false;
+  const a3 = await auto(), s3 = G77.seen.slice(), l3 = await logs();
+  ok(`77.5 шлях сервера без дрібних вулиць — «далі цією дорогою» не питаємо (запити: ${s3.map(x => x.kind).join(' → ')}), подія ${JSON.stringify(a3)}`,
+    a3.length === 1 && !s3.some(x => x.kind === 'keep') && a3[0].keep == null && !l3.some(m => /^не дворами/.test(m)), JSON.stringify({ s3, a3, l3 }));
+  // г) карта: магістраль — «попереду цією дорогою» є (той самий клас, ≈1,5 км); на дрібній вулиці за 250 м від неї — немає
+  const gm = await app(page, async ([p, q, h]) => { const Gm = await import('/js/gates.js'); const Rr = await Gm.roadsAround([p], 3000), ix = Gm.classIndex(Rr);
+    const a = Gm.aheadOnRoad(Rr, { lat: p[0], lon: p[1] }, h), b = Gm.aheadOnRoad(Rr, { lat: q[0], lon: q[1] }, h);
+    return { onMain: ix.classAt(p), onMinor: ix.classAt(q), a: a && { cls: a.cls, walked: a.walked }, b }; }, [SD[iAt(8000)], east(SD[iAt(8000)], 250), brgAt(8000)]);
+  ok(`77.6 на магістралі (${gm.onMain}) — точка попереду тією ж дорогою: ${JSON.stringify(gm.a)}; на дрібній вулиці (${gm.onMinor}) — немає (${JSON.stringify(gm.b)})`,
+    gm.onMain !== 'minor' && !!gm.a && gm.a.cls === gm.onMain && gm.a.walked >= 1400 && gm.onMinor === 'minor' && gm.b === null, JSON.stringify(gm));
+  await app(page, () => window.__app.guide.stopTrip());
+  ok('прохід 77 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+  ROUTE.fn = null;
+} catch (e) { ROUTE.fn = null; ok('прохід 77 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);

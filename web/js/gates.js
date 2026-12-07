@@ -329,6 +329,56 @@ export function gateAhead(G, p, b) {
   if (G.brg != null && dPG > 150 && adiff(brg(P, Q), G.brg) > 75) return false;      // під'їжджаємо з іншого боку — крюк із розворотом
   return dPG + dGB <= 1.25 * dPB + 800;
 }
+/* ---------- (1.1.69) не дворами: з головної дороги перебудова не звертає на дрібні вулиці ----------
+   Журнал водія 07.12 (місто, «вело як попало, навіть через гаражі»): фура їхала головною дорогою, а кожна перебудова «звідси» (шість
+   за 3 хв) звертала праворуч на нову бічну вулицю й вела 0,5–1,7 км житловими вулицями назад на рейс — сервер для легкової рахує
+   такі вулиці швидкими й короткими, а дрібних вулиць не штрафує (для «auto» в Valhalla такого параметра немає). Водій щоразу їхав
+   прямо, і за пів хвилини звучала нова бічна вулиця. Тепер, коли ми на головній дорозі, а шлях звідси одразу йде дрібними вулицями,
+   питаємо ще шлях «далі цією ж дорогою» (точка «через» за ~1,5 км попереду на ній, лише дорогою її класу) і беремо кращий за
+   оцінкою класу доріг (та сама, що в порядку варіантів: дрібна вулиця — 22 км/год, різкий поворот — +20 с).
+   MINOR_M — скільки метрів дрібними вулицями поспіль на перших FIRST_M метрах шляху вважаємо «дворами»; AHEAD_M — як далеко точка
+   «через»; TOL — наскільки «далі цією ж дорогою» може бути гіршим за оцінкою і все одно взяте (водій уже на ній), але не більше MAX_S
+   секунд (у далекому рейсі 8 % — це вже півгодини гака). */
+export const KEEP = { MINOR_M: 250, FIRST_M: 3000, AHEAD_M: 1500, STEP_M: 25, NEAR_M: 30, ANG: 40, TOL: 0.08, MAX_S: 300, RAD: 40 };
+/** Найдовший відрізок дрібними вулицями поспіль (м) на перших upto метрах варіанта r — там, де карта покрита квадратами. */
+export function minorRun(r, ix, upto = KEEP.FIRST_M) {
+  const c = r && r.coords; if (!c || c.length < 2 || !ix) return 0;
+  let s = 0, run = 0, best = 0;
+  for (let i = 1; i < c.length && s < upto; i++) {
+    const a = c[i - 1], b = c[i], d = dist(a, b); s += d; if (!d) continue;
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (!ix.covered(m)) { run = 0; continue; }
+    if (ix.classAt(m) === 'minor') { run += d; if (run > best) best = run; } else run = 0;
+  }
+  return best;
+}
+/** Точка попереду на головній дорозі, якою їдемо: від p за курсом hdg уздовж дороги класу tertiary і вище (квадрати R) на len метрів.
+ *  → { lat, lon, brg, cls, rad, walked } або null — поруч головної дороги в цьому напрямку немає (ми на дрібній вулиці) чи вона скінчилась. */
+export function aheadOnRoad(R, p, hdg, len = KEEP.AHEAD_M) {
+  if (!R || !R.roads || !R.roads.length || !p || hdg == null) return null;
+  let cur = [p.lat, p.lon], h = hdg, walked = 0, cls = null;
+  for (let step = 0; step < 400 && walked < len; step++) {
+    let best = null;
+    for (const r of R.roads) for (let i = 1; i < r.c.length; i++) {
+      const a = r.c[i - 1], b = r.c[i], d = segDist(cur, a, b); if (d > (step ? KEEP.NEAR_M / 2 : KEEP.NEAR_M)) continue;
+      let bg = brg(a, b), A = a, B = b; if (adiff(bg, h) > 90) { bg = (bg + 180) % 360; A = b; B = a; }
+      const da = adiff(bg, h); if (da > KEEP.ANG) continue;
+      // проєкція на відрізок: скільки ще лишилось до його кінця в напрямку руху (на самому кінці — це вже наступний відрізок)
+      const KX = kx(A[0]), bx = (B[1] - A[1]) * KX, by = (B[0] - A[0]) * KY, L = Math.hypot(bx, by); if (L < 0.5) continue;
+      const px = (cur[1] - A[1]) * KX, py = (cur[0] - A[0]) * KY, t0 = Math.max(0, Math.min(1, (px * bx + py * by) / (L * L))), left = (1 - t0) * L;
+      if (left < 0.5) continue;
+      const sc = d + da * 0.5 - RANK[r.cls] * 3;
+      if (!best || sc < best.sc) best = { sc, A, B, cls: r.cls, bg, t0, L, left };
+    }
+    if (!best) break;
+    if (!cls) cls = best.cls;
+    const { A, B } = best, stp = Math.min(KEEP.STEP_M, best.left), t1 = Math.min(1, best.t0 + stp / best.L);
+    cur = [A[0] + (B[0] - A[0]) * t1, A[1] + (B[1] - A[1]) * t1]; h = best.bg; walked += stp;
+  }
+  if (walked < len * 0.6) return null;                     // головна дорога скоро скінчилась (чи її немає) — «далі нею» не буває
+  return { lat: cur[0], lon: cur[1], brg: Math.round(h), cls, rad: KEEP.RAD, walked: Math.round(walked) };
+}
+
 /** Оцінити варіанти тією самою оцінкою, що й під час побудови (rankByClass: r.gate.score, cov, turns). a — звідки, b — фініш.
  *  → ix (індекс класів доріг) або null — даних карти немає чи рейс короткий (тоді лишається час сервера). */
 export async function scoreRoutes(list, a, b, { ms = 2500 } = {}) {
