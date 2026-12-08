@@ -9720,6 +9720,70 @@ if (run('77')) try {
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 77 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
 
+/* ============ прохід 78 (1.1.70): повідомлення по одному — ≤5 с, по черзі, без стосу однакових ============
+   Знімок водія 08.12: три однакові «Не знаю, де ви» стосом закрили пів карти й не прибирались. Тепер: на виду одне, не довше 5 с
+   (з кнопками-відповідями — 8 с), інші чекають черги; те саме вдруге не ставимо; стан місця (ключ «loc») — новіше заміняє старіше,
+   той самий текст — не частіше ніж раз на хвилину; відповідь на дотик — одразу, поверх черги. */
+if (run('78')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  const n = coords.length;
+  const trip = { id: 't-toast', a: { lat: coords[0][0], lon: coords[0][1], label: 'Старт' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Фініш' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  await sleep(1500);
+  const clear = () => app(page, async () => { document.getElementById('toasts').innerHTML = ''; });
+  const T = (text, level, ms, o) => app(page, async ([text, level, ms, o]) => { const m = await import('/js/ui_base.js'); m.toast(text, level, ms, undefined, o); }, [text, level, ms, o || {}]);
+  // що на виду: повідомлення без .q, і ті, що чекають
+  const st = () => app(page, () => { const all = [...document.querySelectorAll('#toasts .toast')]; const vis = all.filter(x => getComputedStyle(x).display !== 'none');
+    return { vis: vis.map(x => x.textContent), q: all.filter(x => x.classList.contains('q')).map(x => x.textContent), h: vis.length ? Math.round(vis[0].getBoundingClientRect().height) : 0 }; });
+  await clear();
+  // 1) три повідомлення з дороги поспіль — на виду одне, решта по черзі
+  await T('Перше повідомлення', 'yellow', 15000, { reply: false }); await T('Друге повідомлення', 'green', 9000, { reply: false }); await T('Третє повідомлення', '', 7000, { reply: false });
+  const s1 = await st();
+  ok(`78.1 три повідомлення з дороги — на виду одне («${s1.vis.join(' | ')}»), ${s1.q.length} чекають черги`, s1.vis.length === 1 && s1.vis[0] === 'Перше повідомлення' && s1.q.length === 2, JSON.stringify(s1));
+  await sleep(4300); const s2 = await st(); await sleep(1200); const s3 = await st();
+  ok(`78.2 перше — 5 с, хоч просили 15: на 4,3 с ще «${s2.vis[0] || '—'}», на 5,5 с уже «${s3.vis[0] || '—'}»`, s2.vis[0] === 'Перше повідомлення' && s3.vis.length === 1 && s3.vis[0] === 'Друге повідомлення', JSON.stringify({ s2, s3 }));
+  await sleep(10500); const s4 = await st();
+  ok(`78.3 за 15 с черга пройшла вся — на карті нічого (${JSON.stringify(s4.vis)})`, s4.vis.length === 0 && s4.q.length === 0, JSON.stringify(s4));
+  // 2) однакове тричі — одне
+  await clear();
+  for (let i = 0; i < 3; i++) await T('Однакове повідомлення', 'red', 15000, { reply: false });
+  const s5 = await app(page, () => document.querySelectorAll('#toasts .toast').length);
+  ok(`78.4 однакове повідомлення тричі — у плашці одне (${s5})`, s5 === 1);
+  // 3) стан місця під час рейсу (як на знімку): «Не знаю, де ви» тричі — одне, ~5 с; знову за хвилину — не повторюється; «Місце підтверджене» — одразу на його місці
+  await clear();
+  const lost = () => app(page, () => window.__app.bus.emit('locState', { st: 'lost', prev: 'check', why: 'turns' }));
+  await lost(); await sleep(300); await lost(); await sleep(300); await lost();
+  const s6 = await st();
+  await shot(page, '78-lost');
+  ok(`78.5 «Не знаю, де ви» тричі поспіль — на карті одне повідомлення (${s6.vis.length} на виду, ${s6.q.length} чекають; ${s6.h} px заввишки)`, s6.vis.length === 1 && /^Не знаю, де ви/.test(s6.vis[0]) && s6.q.length === 0, JSON.stringify(s6));
+  await sleep(5300); const s7 = await st();
+  await lost(); const s8 = await st();
+  ok(`78.6 за 5 с зникло саме (${JSON.stringify(s7.vis)}); те саме знову за хвилину — не показуємо (${JSON.stringify(s8.vis)})`, s7.vis.length === 0 && s8.vis.length === 0 && s8.q.length === 0, JSON.stringify({ s7, s8 }));
+  await app(page, () => window.__app.bus.emit('locState', { st: 'check', prev: 'lost', why: 'net' })); const s9 = await st();
+  await app(page, () => window.__app.bus.emit('locState', { st: 'ok', prev: 'check', why: 'gps' })); const s10 = await st();
+  ok(`78.7 стан змінився — нове заміняє старе одразу: «${(s9.vis[0] || '').slice(0, 40)}» → «${(s10.vis[0] || '').slice(0, 40)}», черги немає`, s9.vis.length === 1 && /перевіряю/.test(s9.vis[0]) && s10.vis.length === 1 && /^Місце підтверджене/.test(s10.vis[0]) && s10.q.length === 0, JSON.stringify({ s9, s10 }));
+  // 4) відповідь на дотик — одразу, поверх; витіснене (показане менше 2,5 с) повертається в чергу
+  await clear(); await sleep(5200); await clear();
+  await T('Повідомлення з дороги', 'yellow', 9000, { reply: false });
+  await T('Видалено. Торкніться — повернути', '', 7000, { reply: true });
+  const s11 = await st();
+  ok(`78.8 відповідь на дотик — одразу («${s11.vis[0] || '—'}»), повідомлення з дороги чекає (${s11.q.length})`, s11.vis.length === 1 && /Видалено/.test(s11.vis[0]) && s11.q.join() === 'Повідомлення з дороги', JSON.stringify(s11));
+  await app(page, () => document.querySelector('#toasts .toast:not(.q)').click()); const s12 = await st();
+  ok(`78.9 дотик ховає повідомлення — далі наступне з черги («${s12.vis[0] || '—'}»)`, s12.vis.length === 1 && s12.vis[0] === 'Повідомлення з дороги', JSON.stringify(s12));
+  // 5) черга — не більше 3; кнопки-відповіді — 8 с
+  await clear(); await sleep(5200); await clear();
+  for (let i = 1; i <= 6; i++) await T('Подія ' + i, '', 9000, { reply: false });
+  const s13 = await st();
+  ok(`78.10 шість подій — одна на виду, у черзі лише три найновіші (${s13.q.join(', ')})`, s13.vis.length === 1 && s13.vis[0] === 'Подія 1' && s13.q.join() === 'Подія 4,Подія 5,Подія 6', JSON.stringify(s13));
+  await clear(); await sleep(5200); await clear();
+  await app(page, async () => { const m = await import('/js/ui_base.js'); m.toast('Чому позначка не там?', 'green', 12000, undefined, { reply: true, chips: [['Відповідь', () => {}]] }); });
+  await sleep(6000); const s14 = await st(); await sleep(2500); const s15 = await st();
+  ok(`78.11 з кнопками-відповідями — 8 с (на 6 с ще на виду, на 8,5 с — ні)`, s14.vis.length === 1 && s15.vis.length === 0, JSON.stringify({ s14, s15 }));
+  ok('прохід 78 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 78 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
