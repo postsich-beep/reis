@@ -515,6 +515,21 @@ async function truckRoute(pts, heading, alternates, soft = 0) {
   }
   throw first;
 }
+/* (1.1.71) ЗАБОРОНА ДЛЯ ФУР ПОСЕРЕДИНІ ШЛЯХУ — «Фура: як Google» (журнал водія 08.12, велике місто: «така сама ситуація»). Сервер для
+   легковика (costing auto) знаків для вантажівок не знає: шлях через місто він вів центральними проспектами, де в OSM стоїть
+   hgv=destination («вантажівкам — лише під'їзд») чи hgv=no; водій їхав об'їзною й трасою (шлях на ~40 % довший), не повертав на
+   жодну з підказок, і за 28 хв маршрут перебудувався 10 разів — щоразу знову в центр. Червоні місця (п. 28) раніше лише ставили
+   нижче серед варіантів, а «лише під'їзд» (жовте) і перебудову в дорозі не чіпали.
+   Тепер: шлях легковика має знак заборони для фур посередині (далі BAN.START_M від початку й раніше BAN.END_M до кінця — у кінці й на
+   початку «лише під'їзд» — це якраз під'їзд) — питаємо ще шлях для ФУРИ (costing truck: сервер сам дотримується hgv=no і «лише
+   під'їзд») і ставимо його першим, якщо в ньому таких знаків посередині немає і він не довший за BAN.MAX_X × шлях легковика + BAN.ADD_M.
+   Вид рейсу лишається «як Google» (trip.costing не міняємо) — це лише один шлях, узятий для фури. */
+export const BAN = { START_M: 150, END_M: 2500, MAX_X: 2, ADD_M: 3000 };
+export function bansMid(r) {
+  if (!hz.ready || !r || !r.coords) return [];
+  const tot = r.dist || 0;
+  return hazardsAlong(r).filter(h => h.kind === 'g' && h.d0 > BAN.START_M && h.d0 < tot - BAN.END_M);
+}
 // Будує маршрут рейсу. from — поточна позиція; skipA/skipVia — точки, які вже пройдено (skipVia — скільки контрольних точок: true — усі).
 // altsFrom — просити запасні варіанти й тоді, коли маршрут будується від поточного місця (1.1.28: «новий маршрут» у дорозі — на вибір)
 export async function buildRoute(trip, { from = null, heading = null, skipA = false, skipVia = false, through = null, alternates = 0, altsFrom = false } = {}) {
@@ -580,6 +595,20 @@ export async function buildRoute(trip, { from = null, heading = null, skipA = fa
     try { await Promise.race([loadHazards(), sleep(3000)]); } catch (_) {}            // довідник місць — у самій програмі; не чекаємо довше 3 с
     for (const x of list) x.red = redCount(x);
     if (free && list.length > 1 && list.some(x => x.red)) list = list.map((x, i) => ({ x, i })).sort((p, q) => ((p.x.red || 0) - (q.x.red || 0)) || (p.i - q.i)).map(o => o.x);
+  }
+  // (1.1.71) знак «вантажівкам заборонено / лише під'їзд» посередині шляху легковика — питаємо шлях для фури (див. BAN вище)
+  if (free && S.vehicle !== 'auto' && !(through && through.length) && hz.ready) {
+    const b0 = bansMid(list[0]);
+    if (b0.length) {
+      const what = b0.slice(0, 3).map(h => (h.value === 0 ? 'заборона' : 'лише під\'їзд') + (h.name ? ' (' + h.name + ')' : '') + ' на ' + (h.d0 / 1000).toFixed(1) + ' км').join(', ');
+      await sleep(1100);                                                  // публічний сервер — не частіше запиту на секунду
+      let T = null; try { T = await requestRoute(pts, heading, 'truck', 0, null, 0); } catch (e) { log('warn', 'шлях для фури в обхід заборони: ' + (e.code || e.message)); }
+      if (T) {
+        const bT = bansMid(T), okLen = T.dist <= list[0].dist * BAN.MAX_X + BAN.ADD_M;
+        log('info', `заборона для фур посередині шляху: ${what}; шлях для фури ${(T.dist / 1000).toFixed(1)} км проти ${(list[0].dist / 1000).toFixed(1)} км${bT.length ? ', і в ньому заборона' : ''} — ${!bT.length && okLen ? 'беру шлях для фури' : 'лишаю шлях легковика'}`);
+        if (!bT.length && okLen) { dress(T); T.costing = r.costing; T.hgvOk = b0.length; T.red = redCount(T); list = [T, ...list]; }
+      }
+    }
   }
   const shown = list.slice(0, 3);                                       // (1.1.31) до трьох варіантів, як у Google
   // (п. 27) Час на картці й до кожного маневру — та сама оцінка, за якою стоїть порядок (клас доріг + 20 с за різкий поворот), якщо карта

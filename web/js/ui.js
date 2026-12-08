@@ -1054,6 +1054,7 @@ function softWarnHtml(r, cls = 'rp-warn soft') {
 }
 function pickWarnHtml() {
   const r = plan.routes[plan.sel] || plan.trip.route;
+  if (r && r.hgvOk && plan.trip.free) return `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeHgvOk')}</div>`;   // (1.1.71) шлях для фури в обхід заборони
   if (r && r.costing === 'auto' && !r.truckFail && plan.trip.free) return `<div class="rp-warn soft"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`;
   return r && r.truckFail ? `<div class="rp-warn red"><b>${t('truckFailTitle')}.</b> ${t('truckFailShort')}</div>` : softWarnHtml(r) || (r && r.snapped ? `<div class="rp-warn">${t('truckSnapped')}</div>` : '');
 }
@@ -1489,7 +1490,7 @@ function planSumHtml() {
       <div class="muted" style="margin-top:4px">${t('detourText')}</div>
       <div class="btns"><button class="btn" data-act="useAlt">${t('useAlt', fmtDist(alt.dist))}</button></div></div>`
     : r.truckFail ? `<div class="card" style="margin-top:8px;border:2px solid var(--red)"><div style="font-weight:700;color:var(--red)">${t('truckFailTitle')}</div><div class="muted" style="margin-top:4px">${t('truckFailText')}</div></div>`
-    : r.costing === 'auto' ? (S.vehicle === 'auto' ? '' : `<div class="card softcard"><b>${t('freeTitle')}.</b> ${t('freeText')}</div>`)
+    : r.costing === 'auto' ? (S.vehicle === 'auto' ? '' : `<div class="card softcard"><b>${t('freeTitle')}.</b> ${t(r.hgvOk ? 'freeHgvOk' : 'freeText')}</div>`)
     : softWarnHtml(r, 'card softcard') || (r.snapped ? `<div class="muted" style="margin-top:8px">${t('truckSnapped')}</div>` : '');
   return `<div class="sec">${t('routeReady')}${plan.routes.length > 1 ? ' · ' + t('altCount', plan.routes.length) : ''}</div>${altCardsHtml()}${orderWhyHtml()}<div class="card"><div style="font-weight:600">${placeLine(tr.a)}</div><div style="font-weight:600;margin:2px 0 10px">→ ${placeLine(tr.b)}</div>${S.vehicle === 'auto' ? '' : `<div class="tprof">${ICON.truck}<span>${t('truckProfLine', truckProf())}</span></div>`}${summaryHtml(tr)}${offlineHtml()}</div>${warn}
     <div class="btns"><button class="btn dark" data-act="go">${ICON.go}${t('go')}</button><button class="btn" data-act="save">${t('saveLater')}</button></div>

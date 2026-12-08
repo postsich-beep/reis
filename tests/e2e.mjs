@@ -9790,6 +9790,86 @@ if (run('78')) try {
   await ctx.close();
 } catch (e) { ok('прохід 78 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
 
+/* ============ прохід 79 (1.1.71): «Фура: як Google» — не через знак «вантажівкам заборонено / лише під'їзд» посередині шляху ============
+   Дані «воріт» (Львів): варіант «byp» проходить знак «вантажівкам заборонено» (hgv=no у web/data/hazards.json) за ~9,7 км із 14,6, а
+   «stry» — без нього. Сервер для легковика (auto) дає «byp»; для фури (truck) — «stry».
+   а) планування: шлях легковика з забороною посередині → ще запит для фури → першим «stry», «byp» — другим;
+   б) шлях для фури довший за 2 × + 3 км — лишається шлях легковика; в) і в ньому заборона — теж; г) сервер для фури не дав шляху — теж;
+   ґ) легковик (вид машини «легкова») і «Фура: суворо» — зайвого запиту немає;
+   д) у дорозі: з'їхали з вибраного «byp» на «stry» — «повернення на вибраний» через заборону не беремо, хоч воно й «швидше». */
+if (run('79')) try {
+  const FX = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'gates', 'routes.json'), 'utf8'));
+  const hv = (a, b) => { const x = (b[1] - a[1]) * D2R * Math.cos((a[0] + b[0]) / 2 * D2R), y = (b[0] - a[0]) * D2R; return Math.hypot(x, y) * R; };
+  const lenOf = c => c.reduce((s, q, i) => i ? s + hv(c[i - 1], q) : 0, 0);
+  const mkTc = (c, secs, name) => { const n = c.length, km = lenOf(c) / 1000; return { legs: [{ shape: enc6(c), maneuvers: [{ type: 1, instruction: 'Рушайте.', street_names: [name], length: km, time: secs, begin_shape_index: 0, end_shape_index: n - 1 }, { type: 4, instruction: 'Ви прибули.', street_names: [], length: 0, time: 0, begin_shape_index: n - 1, end_shape_index: n - 1 }], summary: { length: km, time: secs } }], summary: { length: km, time: secs }, status: 0 }; };
+  const dens = (c, st = 25) => { const o = [c[0]]; for (let i = 1; i < c.length; i++) { const n = Math.max(1, Math.ceil(hv(c[i - 1], c[i]) / st)); for (let k = 1; k <= n; k++) o.push([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * k / n, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * k / n]); } return o; };
+  const ST = dens(FX.routes.stry.coords), BY = dens(FX.routes.byp.coords);
+  const near = (C, p) => { let bi = 0, bd = 1e9; C.forEach((q, i) => { const d = hv(p, q); if (d < bd) { bd = d; bi = i; } }); return bi; };
+  const from = (C, p) => [p, ...C.slice(near(C, p) + 1)];
+  const LONG = [...ST, ...ST.slice().reverse(), ...ST];                 // утричі довший за «stry»: «шлях для фури задовгий»
+  const G79 = { seen: [], truck: 'stry' };
+  ROUTE.fn = q => { const L = q.locations, p = [L[0].lat, L[0].lon]; G79.seen.push(q.costing + (L.length > 2 ? '+' + (L.length - 2) : ''));
+    if (q.costing === 'truck') { if (G79.truck === 'fail') return { status: 400, body: { error: 'No path could be found for input', error_code: 442 } };
+      const c = G79.truck === 'long' ? LONG : from(G79.truck === 'byp' ? BY : ST, p); return { body: { trip: mkTc(c, Math.round(lenOf(c) / 13), 'Шлях фури') } }; }
+    if (L.length > 2) { const c = from(BY, p); return { body: { trip: mkTc(c, Math.round(lenOf(c) / 25), 'Вибраний') } }; }     // повернення на вибраний — «швидке»
+    const c = from(G79.auto === 'stry' ? ST : BY, p); return { body: { trip: mkTc(c, Math.round(lenOf(c) / 14), 'Легковик') } }; };
+  // знак «вантажівкам заборонено» — посередині «byp» (як у web/data/hazards.json, формат 2; так само, як у проході 52)
+  const bg = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * D2R), b[0] - a[0]) / D2R + 360) % 360;
+  const HZ79 = (() => { const c = FX.routes.byp.coords; let i = Math.floor(c.length * 0.55), bl = 0;
+    for (let j = Math.floor(c.length * 0.45); j < Math.floor(c.length * 0.65) && j + 1 < c.length; j++) { const l = hv(c[j], c[j + 1]); if (l > bl) { bl = l; i = j; } }
+    const m = [(c[i][0] + c[i + 1][0]) / 2, (c[i][1] + c[i + 1][1]) / 2];
+    return { v: 2, date: '20261208', groups: [['g', 0, 'Вулиця з забороною', 300, 0]], pts: [Math.round(m[0] * 1e5), Math.round(m[1] * 1e5), Math.floor(bg(c[i], c[i + 1]) / 5), 0] }; })();
+  const { page, ctx, errors } = await newPage(true, { googleDefault: true, viewport: { width: 393, height: 800 }, before: p => p.route('**/data/hazards.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HZ79) })) });
+  await app(page, () => window.__app.roads.load());
+  const trip = { id: 't-79', a: { lat: FX.a[0], lon: FX.a[1], label: 'Старт' }, b: { lat: FX.b[0], lon: FX.b[1], label: 'Фініш' }, costing: 'auto', free: true };
+  const build = (tr, o) => app(page, async ([tr, o]) => { const r = await window.__app.route.buildRoute(tr, o); const hz = (await import('/js/route.js')).bansMid;
+    return { n: r.coords.length, km: Math.round(r.dist / 100) / 10, ok: r.hgvOk || 0, bans: hz(r).length, alts: (r.alts || []).map(a => ({ km: Math.round(a.dist / 100) / 10, bans: hz(a).length })), costing: r.costing }; }, [tr, o]);
+  const logs = () => app(page, () => window.__app.core.getLog().map(x => x.msg).filter(m => /заборона для фур|через заборону/.test(m)));
+  const clr = () => app(page, () => { window.__app.core.getLog().length = 0; });
+  // а) планування
+  G79.seen.length = 0; await clr();
+  const a1 = await build(trip, { alternates: 2 }), l1 = await logs(), s1 = G79.seen.slice();
+  ok(`79.1 шлях легковика (${a1.alts[0] ? a1.alts[0].km : '—'} км) іде через знак «вантажівкам заборонено» посередині — спитали шлях для фури (запити: ${s1.join(' → ')}), першим — він: ${a1.km} км без заборони; «${(l1[0] || '').slice(0, 140)}»`,
+    s1.join() === 'auto,truck' && a1.ok >= 1 && a1.bans === 0 && Math.abs(a1.km - FX.routes.stry.km) < 0.6 && a1.alts.length === 1 && a1.alts[0].bans >= 1 && a1.costing === 'auto' && /беру шлях для фури/.test(l1[0] || ''), JSON.stringify({ a1, s1, l1 }));
+  // б) задовгий, в) теж із забороною, г) немає шляху для фури
+  for (const [k, why] of [['long', 'задовгий (утричі)'], ['byp', 'і в ньому заборона'], ['fail', 'для фури шляху немає']]) {
+    G79.seen.length = 0; G79.truck = k; await clr();
+    const r = await build(trip, { alternates: 2 }), l = await logs();
+    ok(`79.${{ long: 2, byp: 3, fail: 4 }[k]} шлях для фури ${why} — лишається шлях легковика (${r.km} км, запити: ${G79.seen.join(' → ')})`, G79.seen.join() === 'auto,truck' && !r.ok && r.bans >= 1 && (k === 'fail' || /лишаю шлях легковика/.test(l[0] || '')), JSON.stringify({ r, l, s: G79.seen }));
+  }
+  G79.truck = 'stry';
+  // ґ) легкова машина та «Фура: суворо» — зайвих запитів немає
+  G79.seen.length = 0; await app(page, () => { window.__app.S.vehicle = 'auto'; });
+  const c1 = await build({ ...trip, id: 't-79c' }, { alternates: 2 }); const sCar = G79.seen.slice();
+  await app(page, () => { window.__app.S.vehicle = 'truck'; });
+  G79.seen.length = 0; const c2 = await build({ ...trip, id: 't-79s', costing: 'truck', free: false }, { alternates: 2 }); const sStrict = G79.seen.slice();
+  ok(`79.5 легкова — лише запит легковика (${sCar.join(' → ')}); «Фура: суворо» — лише запит фури (${sStrict.join(' → ')})`, sCar.join() === 'auto' && !c1.ok && sStrict.every(x => x === 'truck'), JSON.stringify({ sCar, sStrict }));
+  // у дорозі: так само й для шляху «звідси»
+  G79.seen.length = 0; await clr();
+  const p6 = ST[160]; const r6 = await build(trip, { from: { lat: p6[0], lon: p6[1] }, heading: 330, skipA: true });
+  ok(`79.6 у дорозі шлях «звідси» теж — для фури, коли в легковика заборона посередині (запити: ${G79.seen.join(' → ')}, ${r6.km} км, заборон ${r6.bans})`, G79.seen.join() === 'auto,truck' && r6.ok >= 1 && r6.bans === 0, JSON.stringify({ r6, s: G79.seen }));
+  // д) з'їхали з вибраного «byp» на «stry»: повернення на вибраний — через заборону, не беремо
+  const n = BY.length;
+  await app(page, ([c, a, b]) => { const tr = { id: 't-79d', a: { lat: a[0], lon: a[1], label: 'Старт' }, b: { lat: b[0], lon: b[1], label: 'Фініш' }, costing: 'auto', free: true,
+    route: { coords: c, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: c.length - 1, len: 14590, time: 1100 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: c.length - 1, i1: c.length - 1, len: 0, time: 0 }], dist: 14590, time: 1100, aD: null, viaD: null } };
+    window.__auto = []; window.__app.bus.on('autoRoute', e => window.__auto.push(e)); return window.__app.guide.startTrip(tr, { onRoute: true }); }, [BY, BY[0], BY[n - 1]]);
+  G79.auto = 'stry'; G79.seen.length = 0; await clr();
+  const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
+  let D = 5200, lastT = 0; const cum = [0]; for (let i = 1; i < ST.length; i++) cum.push(cum[i - 1] + hv(ST[i - 1], ST[i]));
+  const iAt = d => { const i = cum.findIndex(x => x >= d); return i < 0 ? ST.length - 1 : i; };
+  const fix = async () => { const now = Date.now(); if (lastT) D += Math.min(40, 15 * (now - lastT) / 1000); lastT = now; const i = iAt(D), p = ST[i], q = ST[Math.min(ST.length - 1, i + 1)];
+    await emitN('loc', { prov: 'gps', lat: p[0], lon: p[1], acc: 5, spd: 15, brg: (Math.atan2((q[1] - p[1]) * Math.cos(p[0] * D2R), q[0] - p[0]) / D2R + 360) % 360, t: Date.now() }); };
+  for (let k = 0; k < 8; k++) { await fix(); await sleep(400); if (k >= 2) await app(page, () => window.__app.nav.acceptPending()); }
+  for (let i = 0; i < 90; i++) { await fix(); await sleep(1000); if ((await app(page, () => window.__auto.length)) > 0) break; }
+  await sleep(2500);
+  const a7 = await app(page, () => window.__auto.slice()), l7 = await app(page, () => window.__app.core.getLog().map(x => x.msg).filter(m => /з'їзд/.test(m)));
+  ok(`79.7 з'їхали з вибраного (через заборону) на шлях без неї: «повернення на вибраний», хоч і «швидше», — не беремо («${(l7.find(m => /через заборону/.test(m)) || '').slice(0, 110)}»), подія ${JSON.stringify(a7)} (запити: ${G79.seen.join(' → ')})`,
+    a7.length === 1 && a7[0].kind === 'fresh' && G79.seen.some(x => /^auto\+/.test(x)) && l7.some(m => /^з'їзд: повернення на вибраний рейс — через заборону для фур \(\d+\), веду шляхом без неї$/.test(m)), JSON.stringify({ a7, l7, s: G79.seen }));
+  await app(page, () => window.__app.guide.stopTrip());
+  ok('прохід 79 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close(); ROUTE.fn = null;
+} catch (e) { ROUTE.fn = null; ok('прохід 79 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
