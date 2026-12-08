@@ -27,7 +27,7 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 
 ## Карта модулей (`web/js`, строк)
 - **Основа:** `core` 316 — шина `bus`, настройки `S` (`DEFAULTS`), база, геометрия, `VERSION`; `platform` 256 — мост к оболочке
-  (`window.ReisNative`); `main` 70 — запуск; `i18n` 932 — надписи; `ui_base` 175 — значки, панели; `csp` 34 — политика защиты страницы.
+  (`window.ReisNative`); `main` 70 — запуск; `i18n` 932 — надписи; `ui_base` 232 — значки, панели, сообщения (`toast`, 1.1.70: по одному, ≤5 с, очередь, ключи — `TOAST`); `csp` 34 — политика защиты страницы.
 - **Экраны:** `ui` 2441 — главный экран, быстрые плитки (`quickHtml`/`quickClick`), рейс, события, места; `ui_lab` 723 — настройки,
   GPS, голос, плашка обновления; `ui_search` 568 — поиск (обычный «как Google» и отметка «Поруч», 1.1.62; под городом «Показати на карті» и «Вказати вулицю», 1.1.64); `ui_onboard` 80 — первый запуск и «Немає доступу до місця»; `ui_sec` 206 —
   экраны безопасности; `ui_journey` 157; `ui_calib` 212; `ui_obd` 116 — экран модуля; `ui_offer` 58; `lab` 237; `review` 513 — «Огляд
@@ -131,6 +131,7 @@ OpenStreetMap (`osm-data.yml`, 2-го числа и вручную) сам по�
 | `obd.js`, `ui_obd.js`, `firmware/**` | 41, 54, 59 + `node tests/fw-roundtrip.mjs`, `make -C firmware/test` |
 | `feed.js`, `chat.js`, `ai.js`, `poi.js`, `weather.js` / `vplaces.js`, `links.js` | 1 (≈ 4 мин) / 57, 1 |
 | `core.js`, `platform.js` | дым + 1 |
+| `ui_base.js` (`toast`), ключи сообщений в `ui.js` | 78 + полный прогон (сообщения проверяют почти все проходы) |
 | `tests/fixtures/gates`, `tools/gates-fixture` | 49, 52, 59, 77 |
 
 ## Выпуск

@@ -106,10 +106,39 @@ export function manIcon(type) {
 // (повідомлення з дороги). Не сказано — відповідь лише тоді, коли toast() викликано прямо з обробника дотику (браузер саме розносить
 // дотик), а не «будь-що впродовж 1,5 с після дотику», як було: тривога, що прийшла одразу після відкриття «Рейсу», лягала поверх поля.
 // { head: true } — перший рядок тексту стає жирним заголовком (коротке повідомлення в дорозі: заголовок і один рядок).
+// (1.1.70) ПО ОДНОМУ (власник 08.12, знімок водія: три однакові «Не знаю, де ви» стосом закрили пів карти й не прибирались):
+// на виду одне повідомлення, не довше TOAST.MS (з кнопками-відповідями — CHIPS_MS); наступні чекають черги в тому ж #toasts,
+// приховані (.q), і показуються по черзі. Те саме (той самий текст чи той самий o.key — тоді новіше заміняє старіше) вдруге не
+// ставимо; повідомлення з ключем — і не частіше ніж раз на AGAIN_MS тим самим текстом. Відповідь на дотик — одразу, поверх
+// черги. У черзі — не більше QUEUE, що чекало понад STALE_MS — застаріло й викидається.
+export const TOAST = { MS: 5000, CHIPS_MS: 8000, QUEUE: 3, STALE_MS: 20000, AGAIN_MS: 60000, BACK_MS: 2500 };
 const inTap = () => { const e = window.event; return !!(e && e.isTrusted && /^(click|pointerup|mouseup|touchend|keydown|keyup|change|input|submit)$/.test(e.type)); };
+let tCur = null, tTimer = 0, tSeq = 0, tFront = 0;      // tSeq — порядок черги; tFront — витіснені стають у неї першими
+const tQueue = box => [...box.querySelectorAll('.toast.q')].sort((a, b) => a._seq - b._seq);
+const tShown = new Map();                  // текст повідомлення з ключем → коли показали востаннє
+function toastShow(el) {
+  tCur = el; el.classList.remove('q'); el._on = Date.now();
+  if (el.parentNode && el.nextSibling) el.parentNode.appendChild(el);     // на виду — завжди останнє в #toasts (найсвіжіше — внизу, як було)
+  if (el._key) { tShown.set(el._txt, el._on); if (tShown.size > 60) tShown.delete(tShown.keys().next().value); }
+  clearTimeout(tTimer); tTimer = setTimeout(() => { if (tCur === el) { el.remove(); toastNext(); } }, el._ms);
+}
+function toastNext() {
+  const box = $('toasts'); tCur = null; clearTimeout(tTimer); if (!box) return;
+  const now = Date.now();
+  for (const el of tQueue(box)) { if (now - el._at > TOAST.STALE_MS) { el.remove(); continue; } toastShow(el); break; }
+  toastSync();
+}
+const toastGone = el => { const was = tCur === el; el.remove(); if (was) toastNext(); else toastSync(); };
 export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   const box = $('toasts'); if (!box) return;
+  if (tCur && !tCur.isConnected) { tCur = null; clearTimeout(tTimer); }
+  const reply = o.reply != null ? !!o.reply : inTap();
+  const txt = level + '|' + text;
+  const same = [...box.querySelectorAll('.toast')].filter(x => (o.key && x._key === o.key) || x._txt === txt);
+  if (!o.key && same.length) return;                                     // те саме вже на виду чи чекає — вдруге не ставимо
+  if (o.key && !reply && same.every(x => x._txt === txt) && (same.length || Date.now() - (tShown.get(txt) || 0) < TOAST.AGAIN_MS)) return;
   const el = document.createElement('div'); el.className = 'toast ' + level;
+  el._txt = txt; el._key = o.key || ''; el._at = Date.now(); el._seq = ++tSeq; el._ms = Math.min(ms, o.chips && o.chips.length ? TOAST.CHIPS_MS : TOAST.MS);
   const nl = o.head ? String(text).indexOf('\n') : -1;
   if (nl > 0) { const h = document.createElement('b'); h.className = 'toast-h'; h.textContent = text.slice(0, nl); el.append(h, document.createTextNode(text.slice(nl + 1))); }
   else el.textContent = text;
@@ -117,16 +146,25 @@ export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   if (o.chips && o.chips.length) {
     const row = document.createElement('div'); row.className = 'toast-chips';
     for (const [lbl, fn] of o.chips) { const b = document.createElement('button'); b.type = 'button'; b.textContent = lbl;
-      b.onclick = e => { e.stopPropagation(); el.remove(); toastSync(); try { fn(); } catch (_) {} }; row.appendChild(b); }
+      b.onclick = e => { e.stopPropagation(); toastGone(el); try { fn(); } catch (_) {} }; row.appendChild(b); }
     el.appendChild(row);
   }
-  const reply = o.reply != null ? !!o.reply : inTap();
   const P = $('panel'); if (reply && P && !P.hidden && P.classList.contains('full')) el.classList.add('over');
-  el.onclick = () => { el.remove(); toastSync(); if (onTap) onTap(); };
-  box.appendChild(el);
-  while (box.children.length > 3) box.firstChild.remove();
+  el.onclick = () => { toastGone(el); if (onTap) onTap(); };
+  // з тим самим ключем: новіше заміняє старіше (на виду — одразу на його місці)
+  let swap = false;
+  for (const x of same) { if (x === tCur) swap = true; x.remove(); }
+  if (swap) tCur = null;
+  if (reply || swap || !tCur) {
+    const old = tCur;
+    if (old) { if (Date.now() - old._on < TOAST.BACK_MS) { old.classList.add('q'); old._at = Date.now(); old._seq = --tFront; } else old.remove(); }
+    box.appendChild(el);
+    toastShow(el);
+  } else {
+    el.classList.add('q'); box.insertBefore(el, tCur && tCur.parentNode === box ? tCur : null);
+    const q = tQueue(box); for (let i = 0; i < q.length - TOAST.QUEUE; i++) q[i].remove();
+  }
   toastSync();
-  setTimeout(() => { el.remove(); toastSync(); }, ms);
 }
 /** Де стоять повідомлення: є відповідь на дотик — поверх усього; відкрита панель на весь екран — під її заголовком, і лише відповіді. */
 function toastSync() {

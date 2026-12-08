@@ -301,15 +301,15 @@ function locEvents() {
     if (d.st === 'ok' && d.prev !== 'ok') {
       const by = String(d.why || '').split('+').filter(x => LOC_BY[x]).map(x => t(LOC_BY[x]));
       if (d.why === 'noroute') return;
-      toast(by.length ? t('locOk', by.join(' + ')) : t('locOkGone'), 'green', 7000, () => openWhere(), { reply: false });
+      toast(by.length ? t('locOk', by.join(' + ')) : t('locOkGone'), 'green', 7000, () => openWhere(), { reply: false, key: 'loc' });
       if (d.prev === 'lost') say(t('voiceLocOk'));
     } else if (d.st === 'check') {
       const k = 'locCheck_' + d.why;
-      if (d.why === 'net' || d.why === 'seek' || d.why === 'agent' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false });
+      if (d.why === 'net' || d.why === 'seek' || d.why === 'agent' || d.why === 'turns' || d.why === 'gps' || d.why === 'wait') toast(t(k), 'yellow', d.why === 'wait' ? 14000 : 9000, () => openWhere(true), { reply: false, key: 'loc' });
       // 'off' — своє повідомлення (netOff нижче): з відстанню й тим, що програма робить далі
     } else if (d.st === 'lost') {
       if (d.why === 'start' || d.why === 'nowhere' || d.why === 'claim') return;       // своя плашка (posUnconf) чи вже відкритий екран
-      toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openFindMe(), { reply: false, head: true });
+      toast(t('locLost', t(LOC_WHY[d.why] || 'whyGrow')), 'red', 15000, () => openFindMe(), { reply: false, head: true, key: 'loc' });
       if (Date.now() - locVoiceT > 180000) { locVoiceT = Date.now(); say(t('voiceLocLost'), { urgent: true }); }
     }
   });
@@ -317,14 +317,14 @@ function locEvents() {
   bus.on('netOff', d => {
     if (!g.active) return;
     const auto = S.offMode !== 'ask', dist = fmtDist(d.off);
-    if (auto) toast(t('netOffAuto', dist), 'yellow', 12000, () => openWhere(), { reply: false, head: true });
-    else toast(t('netOffAsk', dist), 'yellow', 30000, () => { rerouteFromNet(true); }, { reply: false, head: true });
+    if (auto) toast(t('netOffAuto', dist), 'yellow', 12000, () => openWhere(), { reply: false, head: true, key: 'netOff' });
+    else toast(t('netOffAsk', dist), 'yellow', 30000, () => { rerouteFromNet(true); }, { reply: false, head: true, key: 'netOff' });
     say(t('voiceNetOff'), { urgent: true });
   });
   bus.on('locAsk', () => {
     if (!g.active || currentPanel() === 'where') return;
     if (fmIsOpen()) return;                                  // (1.1.57) водій уже шукає себе на карті — не питаємо поверх
-    toast(t('locAskToast'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
+    toast(t('locAskToast'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true, key: 'locAsk' });
     if (Date.now() - locAskVoiceT > 170000) { locAskVoiceT = Date.now(); say(t('voiceLocAsk'), { urgent: true }); }
   });
   bus.on('locClaim', d => {
@@ -2173,8 +2173,8 @@ export function initUI() {
   // (1.1.52) місце не підтверджене: остання справжня точка давня — позначку без GPS не ведемо; дотик — «Де ви зараз?»
   bus.on('posUnconf', d => {
     const ago = d.age == null ? t('unconfLong') : d.age >= 5400 ? t('unconfH', Math.round(d.age / 3600)) : t('unconfM', Math.max(1, Math.round(d.age / 60)));
-    if (d.src === 'none') toast(t('posNowhere'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
-    else toast(t('posUnconf', ago), 'yellow', 20000, () => openFindMe(), { reply: false, head: true });
+    if (d.src === 'none') toast(t('posNowhere'), 'yellow', 20000, () => openFindMe(), { reply: false, head: true, key: 'pos' });
+    else toast(t('posUnconf', ago), 'yellow', 20000, () => openFindMe(), { reply: false, head: true, key: 'pos' });
     say(t('voicePosUnconf'), { urgent: true });
   });
   // (1.1.52) вишки/Wi-Fi двічі поспіль показали, що позначка далеко, — переставили

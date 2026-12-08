@@ -285,6 +285,7 @@ body[data-theme="night"] .strip[data-level="none"] .c-red::before{background:var
 .toast-chips{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 3px}
 .toast-chips button{min-height:40px;padding:0 13px;border-radius:20px;border:1px solid var(--edge);background:rgba(var(--glass-rgb),.55);color:var(--ink);font-size:var(--fs-m);font-weight:600}
 .toast-chips button:active{transform:scale(.95)}
+.toast.q{display:none}   /* (1.1.70) чекає своєї черги: на виду — одне повідомлення */
 body.trip-on .toast{font-size:18px;line-height:1.22;padding-top:6px;padding-bottom:6px}
 @keyframes slide{from{transform:translateY(-10px);opacity:0}}
 #pick{position:absolute;left:10px;right:10px;bottom:calc(var(--bh,150px) + 130px);background:var(--panel);border-radius:var(--rad-m);box-shadow:var(--shadow);padding:10px;z-index:9}

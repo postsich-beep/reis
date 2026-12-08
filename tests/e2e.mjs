@@ -277,6 +277,12 @@ async function newPage(native, opts = {}) {
     sugHide: true })); } catch (_) {} }, !!opts.googleDefault);
   // (1.1.40) екран згоди «Безпечний шлях» (після першої поїздки > 20 км) старі проходи не чекають — «водій уже відповів»; opts.safeAsk — як на новому телефоні
   if (!opts.safeAsk) await page.addInitScript(() => { try { const r = localStorage.getItem('reis.settings'); if (!r) return; const s = JSON.parse(r); if (!('safeAsked' in s)) { s.safeAsked = 1; localStorage.setItem('reis.settings', JSON.stringify(s)); } } catch (_) {} });
+  // (1.1.70) повідомлення тепер на виду не довше 5 с і по одному — що показувалось, перевірки читають і з журналу __tseen
+  // (кожне повідомлення — раз, коли воно з'явилось у #toasts; перевірка, що чистить плашку, чистить і журнал)
+  await page.addInitScript(() => { window.__tseen = []; const seen = new WeakSet();
+    const hook = () => { const box = document.getElementById('toasts'); if (!box) return setTimeout(hook, 50);
+      new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('toast') && !seen.has(n)) { seen.add(n); window.__tseen.push(n.textContent); } }).observe(box, { childList: true }); };
+    document.addEventListener('DOMContentLoaded', hook); });
   if (opts.oldSettings) await page.addInitScript(o => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify(o)); } catch (_) {} }, opts.oldSettings);
   if (opts.motion) await page.addInitScript(m => { try { localStorage.setItem('reis.motion', JSON.stringify(m)); } catch (_) {} }, opts.motion);
   if (native) await page.addInitScript(({ tg, air, offline }) => {
@@ -3512,7 +3518,7 @@ if (run('30')) for (const sc of SCREENS.filter(x => ['S10', 'tiny', 'land', 'tab
       attr: (document.getElementById('attr') || { dataset: {} }).dataset.full || '', cur: (b.querySelector('.mt-seg.on') || { dataset: {} }).dataset.k || '', segs: [...b.querySelectorAll('.mt-seg')].map(x => x.dataset.k + ':' + (x.querySelector('svg') ? Math.round(x.querySelector('svg').getBoundingClientRect().width) : 0) + ':' + Math.round(x.getBoundingClientRect().height)).join(), satDim: (x => x ? +getComputedStyle(x).opacity : 1)(b.querySelector('.mt-seg[data-k="sat"]')), nonet: b.classList.contains('nonet'), pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'),
       popup: !document.getElementById('quick').hidden, ext: window.__nativeCalls.filter(x => /^openUrl:/.test(x)).length,
       net: window.__app.map.cacheStats().net, filter: getComputedStyle(document.querySelector('.maplibregl-canvas')).filter, toast: document.getElementById('toasts').textContent }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // а) кнопка справа вгорі — під швидкими налаштуваннями (кнопки «Шари» з 1.1.20 немає)
   const order = await app(page, () => [...document.querySelectorAll('#rail > button')].map(b => b.id)), bm = await R('#bMap'), s0 = await st();
   const railComp = await app(page, () => document.body.classList.contains('rail-compact'));     // (1.1.35) стовпчик стиснуто, щоб не ділити на два: кнопки 42…48 px, значки відповідно менші
@@ -5189,7 +5195,7 @@ if (run('42')) for (const sc of SCREENS.filter(x => ['xiaomi', 'tiny', 'S10'].in
   const card = (st, k) => st.cards.find(c => c.k === k) || { btn: [], acts: [], r: {} };
   const srState = () => app(page, () => ({ open: !document.getElementById('search').hidden, ph: (document.getElementById('srIn') || {}).placeholder || '', hint: (document.querySelector('#srBody .sr-set') || { textContent: '' }).textContent.trim(), me: !!document.querySelector('#srBody [data-srme]'), tiles: !!document.querySelector('#srBody .sr-hws') }));
   const pickFirst = async q => { await page.fill('#srIn', q); await page.waitForSelector('#srBody .sr-row[data-sri]', { timeout: 6000 }); await sleep(250); await page.click('#srBody .sr-row[data-sri]'); await page.waitForSelector('#panelBody .fv-card', { timeout: 5000 }); await sleep(350); };
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // б) екран: три рядки зі значками — Дім, Робота, Улюблені місця; у кожного праворуч «Додати»
   await openFavs();
   const e0 = await fv(); await shot(page, '70-favs-empty-' + sc.n);
@@ -5422,7 +5428,7 @@ if (run('44')) try {
   const C = await app(page, () => window.__app.nav.routeCps().map(c => ({ d: c.d, d0: c.d0, d1: c.d1, ang: c.ang, cls: c.cls, sgn: c.sgn })));
   const dots = () => app(page, () => { const s = window.__app.map.map.getSource('cps'), d = s.serialize ? s.serialize().data : s._data; return (d && d.features || []).map(f => f.properties); });
   const st = () => app(page, () => { const P = window.__app.nav.pos; return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: P.cp.d, state: P.cp.state, cls: P.cp.cls } : null, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '), btn: document.getElementById('bTurn').textContent.trim() }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   const red = C[0], yel = C.find(c => c.cls === 'yellow' && c.sgn), red2 = C[1];
   // а) без GPS на карті — УСІ повороти рейсу (не лише найближчі), наступний виділено, пройдених ще немає
   const d0 = await dots();
@@ -5831,10 +5837,10 @@ if (run('47')) try {
   const [cp0, cp1, arc, cp3] = C;
   const dots = () => app(page, () => { const s = window.__app.map.map.getSource('cps'), d = s.serialize ? s.serialize().data : s._data; return (d && d.features || []).map(f => f.properties); });
   const st = () => app(page, () => { const P = window.__app.nav.pos, b = document.getElementById('bTurn'), g = getComputedStyle(b);
-    return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: Math.round(P.cp.d), state: P.cp.state, cls: P.cp.cls, ask: P.cp.ask } : null, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '),
+    return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: Math.round(P.cp.d), state: P.cp.state, cls: P.cp.cls, ask: P.cp.ask } : null, toast: [...new Set([...(window.__tseen || []), ...[...document.querySelectorAll('#toasts .toast')].map(x => x.textContent)])].join(' | '),   // (1.1.70) і ті, що вже зникли (5 с)
       // (1.1.57) кнопка — обрис-плитка вістрям угору (SVG .sh): колір стану — заливка обрису, а не тло кнопки (воно тепер прозоре)
       btn: b.textContent.trim(), cl: b.className, bg: (sh => sh ? getComputedStyle(sh).fill : g.backgroundColor)(b.querySelector('.sh path')), bd: g.borderTopColor, anim: g.animationName, hidden: b.hidden }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // б) кольори: різкий — бордовий (точка на карті й кнопка), затяжний — жовтий
   const paint = await app(page, () => { const m = window.__app.map.map; return JSON.stringify([m.getPaintProperty('cps-dot', 'circle-color'), m.getPaintProperty('cps-dot', 'circle-stroke-color')]); });
   const d0 = await dots();
@@ -9719,6 +9725,70 @@ if (run('77')) try {
   await ctx.close();
   ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 77 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
+/* ============ прохід 78 (1.1.70): повідомлення по одному — ≤5 с, по черзі, без стосу однакових ============
+   Знімок водія 08.12: три однакові «Не знаю, де ви» стосом закрили пів карти й не прибирались. Тепер: на виду одне, не довше 5 с
+   (з кнопками-відповідями — 8 с), інші чекають черги; те саме вдруге не ставимо; стан місця (ключ «loc») — новіше заміняє старіше,
+   той самий текст — не частіше ніж раз на хвилину; відповідь на дотик — одразу, поверх черги. */
+if (run('78')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  const n = coords.length;
+  const trip = { id: 't-toast', a: { lat: coords[0][0], lon: coords[0][1], label: 'Старт' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Фініш' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  await sleep(1500);
+  const clear = () => app(page, async () => { document.getElementById('toasts').innerHTML = ''; });
+  const T = (text, level, ms, o) => app(page, async ([text, level, ms, o]) => { const m = await import('/js/ui_base.js'); m.toast(text, level, ms, undefined, o); }, [text, level, ms, o || {}]);
+  // що на виду: повідомлення без .q, і ті, що чекають
+  const st = () => app(page, () => { const all = [...document.querySelectorAll('#toasts .toast')]; const vis = all.filter(x => getComputedStyle(x).display !== 'none');
+    return { vis: vis.map(x => x.textContent), q: all.filter(x => x.classList.contains('q')).map(x => x.textContent), h: vis.length ? Math.round(vis[0].getBoundingClientRect().height) : 0 }; });
+  await clear();
+  // 1) три повідомлення з дороги поспіль — на виду одне, решта по черзі
+  await T('Перше повідомлення', 'yellow', 15000, { reply: false }); await T('Друге повідомлення', 'green', 9000, { reply: false }); await T('Третє повідомлення', '', 7000, { reply: false });
+  const s1 = await st();
+  ok(`78.1 три повідомлення з дороги — на виду одне («${s1.vis.join(' | ')}»), ${s1.q.length} чекають черги`, s1.vis.length === 1 && s1.vis[0] === 'Перше повідомлення' && s1.q.length === 2, JSON.stringify(s1));
+  await sleep(4300); const s2 = await st(); await sleep(1200); const s3 = await st();
+  ok(`78.2 перше — 5 с, хоч просили 15: на 4,3 с ще «${s2.vis[0] || '—'}», на 5,5 с уже «${s3.vis[0] || '—'}»`, s2.vis[0] === 'Перше повідомлення' && s3.vis.length === 1 && s3.vis[0] === 'Друге повідомлення', JSON.stringify({ s2, s3 }));
+  await sleep(10500); const s4 = await st();
+  ok(`78.3 за 15 с черга пройшла вся — на карті нічого (${JSON.stringify(s4.vis)})`, s4.vis.length === 0 && s4.q.length === 0, JSON.stringify(s4));
+  // 2) однакове тричі — одне
+  await clear();
+  for (let i = 0; i < 3; i++) await T('Однакове повідомлення', 'red', 15000, { reply: false });
+  const s5 = await app(page, () => document.querySelectorAll('#toasts .toast').length);
+  ok(`78.4 однакове повідомлення тричі — у плашці одне (${s5})`, s5 === 1);
+  // 3) стан місця під час рейсу (як на знімку): «Не знаю, де ви» тричі — одне, ~5 с; знову за хвилину — не повторюється; «Місце підтверджене» — одразу на його місці
+  await clear();
+  const lost = () => app(page, () => window.__app.bus.emit('locState', { st: 'lost', prev: 'check', why: 'turns' }));
+  await lost(); await sleep(300); await lost(); await sleep(300); await lost();
+  const s6 = await st();
+  await shot(page, '78-lost');
+  ok(`78.5 «Не знаю, де ви» тричі поспіль — на карті одне повідомлення (${s6.vis.length} на виду, ${s6.q.length} чекають; ${s6.h} px заввишки)`, s6.vis.length === 1 && /^Не знаю, де ви/.test(s6.vis[0]) && s6.q.length === 0, JSON.stringify(s6));
+  await sleep(5300); const s7 = await st();
+  await lost(); const s8 = await st();
+  ok(`78.6 за 5 с зникло саме (${JSON.stringify(s7.vis)}); те саме знову за хвилину — не показуємо (${JSON.stringify(s8.vis)})`, s7.vis.length === 0 && s8.vis.length === 0 && s8.q.length === 0, JSON.stringify({ s7, s8 }));
+  await app(page, () => window.__app.bus.emit('locState', { st: 'check', prev: 'lost', why: 'net' })); const s9 = await st();
+  await app(page, () => window.__app.bus.emit('locState', { st: 'ok', prev: 'check', why: 'gps' })); const s10 = await st();
+  ok(`78.7 стан змінився — нове заміняє старе одразу: «${(s9.vis[0] || '').slice(0, 40)}» → «${(s10.vis[0] || '').slice(0, 40)}», черги немає`, s9.vis.length === 1 && /перевіряю/.test(s9.vis[0]) && s10.vis.length === 1 && /^Місце підтверджене/.test(s10.vis[0]) && s10.q.length === 0, JSON.stringify({ s9, s10 }));
+  // 4) відповідь на дотик — одразу, поверх; витіснене (показане менше 2,5 с) повертається в чергу
+  await clear(); await sleep(5200); await clear();
+  await T('Повідомлення з дороги', 'yellow', 9000, { reply: false });
+  await T('Видалено. Торкніться — повернути', '', 7000, { reply: true });
+  const s11 = await st();
+  ok(`78.8 відповідь на дотик — одразу («${s11.vis[0] || '—'}»), повідомлення з дороги чекає (${s11.q.length})`, s11.vis.length === 1 && /Видалено/.test(s11.vis[0]) && s11.q.join() === 'Повідомлення з дороги', JSON.stringify(s11));
+  await app(page, () => document.querySelector('#toasts .toast:not(.q)').click()); const s12 = await st();
+  ok(`78.9 дотик ховає повідомлення — далі наступне з черги («${s12.vis[0] || '—'}»)`, s12.vis.length === 1 && s12.vis[0] === 'Повідомлення з дороги', JSON.stringify(s12));
+  // 5) черга — не більше 3; кнопки-відповіді — 8 с
+  await clear(); await sleep(5200); await clear();
+  for (let i = 1; i <= 6; i++) await T('Подія ' + i, '', 9000, { reply: false });
+  const s13 = await st();
+  ok(`78.10 шість подій — одна на виду, у черзі лише три найновіші (${s13.q.join(', ')})`, s13.vis.length === 1 && s13.vis[0] === 'Подія 1' && s13.q.join() === 'Подія 4,Подія 5,Подія 6', JSON.stringify(s13));
+  await clear(); await sleep(5200); await clear();
+  await app(page, async () => { const m = await import('/js/ui_base.js'); m.toast('Чому позначка не там?', 'green', 12000, undefined, { reply: true, chips: [['Відповідь', () => {}]] }); });
+  await sleep(6000); const s14 = await st(); await sleep(2500); const s15 = await st();
+  ok(`78.11 з кнопками-відповідями — 8 с (на 6 с ще на виду, на 8,5 с — ні)`, s14.vis.length === 1 && s15.vis.length === 0, JSON.stringify({ s14, s15 }));
+  ok('прохід 78 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 78 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
 
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
