@@ -2,7 +2,7 @@
 import { bus, log, S, RouteIndex, hav, clamp, db } from './core.js';
 import { pos, setRoute, holdRejoin } from './nav.js';
 import { speak, stopSpeak, online } from './platform.js';
-import { buildRoute, viasOf, setVias, viaSlot, VIA_MAX } from './route.js';
+import { buildRoute, viasOf, setVias, viaSlot, VIA_MAX, bansMid } from './route.js';
 import { gateAhead, scoreRoutes, loopsAt, roadsAround, classIndex, rankByClass, minorRun, aheadOnRoad, KEEP } from './gates.js';
 import { record as wayRecord } from './myways.js';
 import { t } from './i18n.js';
@@ -352,6 +352,7 @@ async function keepRoad(tr, F, from, heading, alive) {
   let K; try { K = await buildRoute(tr, { from, heading, through }); } catch (e) { log('warn', 'шлях далі цією дорогою: ' + e.message); return out; }
   if (!K || !alive()) return out;
   const runK = minorRun(K, ix);
+  if (tr.free && S.vehicle !== 'auto' && bansMid(K).length > bansMid(F).length) { log('info', 'не дворами: «далі цією дорогою» — через заборону для фур, лишаю шлях сервера'); return out; }
   if (runK >= KEEP.MINOR_M || loopsAt(K, [ah.lat, ah.lon])) { log('info', `не дворами: «далі цією дорогою» теж дрібними вулицями (${Math.round(runK)} м) чи з розворотом — лишаю шлях сервера`); return out; }
   rankByClass([F, K], ix);
   const ok = K.gate.score <= F.gate.score + Math.min(F.gate.score * KEEP.TOL, KEEP.MAX_S);
@@ -408,7 +409,11 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
         // (1.1.69) з головної дороги повернення на вибраний рейс — теж не дворами, якщо шлях «звідси» (чи «далі цією дорогою») без них
         // (журнал 07.12: перша перебудова — саме повернення на вибраний 430 м житловими вулицями)
         const cRun = keep ? minorRun(C, keep.ix) : 0, fRun = keep ? (keep.r ? 0 : keep.run) : 0;
-        if (cRun >= KEEP.MINOR_M && fRun < KEEP.MINOR_M) log('info', `з'їзд: повернення на вибраний рейс — ${Math.round(cRun)} м дрібними вулицями, веду головною дорогою`);
+        // (1.1.71) повернення на вибраний рейс через знак «вантажівкам заборонено / лише під'їзд» — ні, якщо шлях звідси без нього
+        // (журнал 08.12: двічі за 6 хв «повернення на вибраний» тягло фуру назад у центр міста, де їй лише під'їзд)
+        const cBan = (tr.free && S.vehicle !== 'auto') ? bansMid(C).length : 0, fBan = cBan ? bansMid(F).length : 0;
+        if (cBan && !fBan) log('info', `з'їзд: повернення на вибраний рейс — через заборону для фур (${cBan}), веду шляхом без неї`);
+        else if (cRun >= KEEP.MINOR_M && fRun < KEEP.MINOR_M) log('info', `з'їзд: повернення на вибраний рейс — ${Math.round(cRun)} м дрібними вулицями, веду головною дорогою`);
         else if (extra <= Math.max(AUTO_BACK_S, 0.03 * F.time)) { pick = C; kind = 'chosen'; }
         log('info', `з'їзд: шлях звідси ${Math.round(F.dist / 1000)} км / ${Math.round(F.time / 60)} хв, повернення на вибраний рейс ${extra >= 0 ? '+' : '−'}${Math.round(Math.abs(extra) / 60)} хв (${how}) — ${kind === 'chosen' ? 'повертаю на вибраний' : 'веду новим шляхом'}`);
       } catch (e) { log('warn', 'повернення на вибраний маршрут: ' + e.message); }
@@ -425,7 +430,7 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
       if (extraMin != null) log('info', `перебудова: прибуття ${extraMin >= 0 ? '+' : '−'}${Math.abs(extraMin)} хв проти того, яким їхали`);
       // (ідея 1) водій справді поїхав своєю дорогою (за GPS) — запам'ятовуємо місце: двічі так само — наступного разу запропонуємо його шлях
       if (kind === 'fresh' && !force && pos.mode === 'gps' && lastOnPos && Date.now() - lastOnPos.t < 120000) try { wayRecord(lastOnPos, from); } catch (_) {}
-      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin, ...(keep && keep.r && pick === keep.r ? { keep: keep.run } : {}) });
+      bus.emit('autoRoute', { kind, force, km: Math.round(pick.dist / 1000), extra: extraMin, ...(keep && keep.r && pick === keep.r ? { keep: keep.run } : {}), ...(pick.hgvOk ? { hgv: pick.hgvOk } : {}) });
     }
   } catch (e) {
     log('warn', 'перебудова після з\'їзду: ' + e.message);
