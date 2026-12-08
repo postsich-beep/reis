@@ -113,17 +113,19 @@ export function manIcon(type) {
 // черги. У черзі — не більше QUEUE, що чекало понад STALE_MS — застаріло й викидається.
 export const TOAST = { MS: 5000, CHIPS_MS: 8000, QUEUE: 3, STALE_MS: 20000, AGAIN_MS: 60000, BACK_MS: 2500 };
 const inTap = () => { const e = window.event; return !!(e && e.isTrusted && /^(click|pointerup|mouseup|touchend|keydown|keyup|change|input|submit)$/.test(e.type)); };
-let tCur = null, tTimer = 0;
+let tCur = null, tTimer = 0, tSeq = 0, tFront = 0;      // tSeq — порядок черги; tFront — витіснені стають у неї першими
+const tQueue = box => [...box.querySelectorAll('.toast.q')].sort((a, b) => a._seq - b._seq);
 const tShown = new Map();                  // текст повідомлення з ключем → коли показали востаннє
 function toastShow(el) {
   tCur = el; el.classList.remove('q'); el._on = Date.now();
+  if (el.parentNode && el.nextSibling) el.parentNode.appendChild(el);     // на виду — завжди останнє в #toasts (найсвіжіше — внизу, як було)
   if (el._key) { tShown.set(el._txt, el._on); if (tShown.size > 60) tShown.delete(tShown.keys().next().value); }
   clearTimeout(tTimer); tTimer = setTimeout(() => { if (tCur === el) { el.remove(); toastNext(); } }, el._ms);
 }
 function toastNext() {
   const box = $('toasts'); tCur = null; clearTimeout(tTimer); if (!box) return;
   const now = Date.now();
-  for (const el of [...box.querySelectorAll('.toast.q')]) { if (now - el._at > TOAST.STALE_MS) { el.remove(); continue; } toastShow(el); break; }
+  for (const el of tQueue(box)) { if (now - el._at > TOAST.STALE_MS) { el.remove(); continue; } toastShow(el); break; }
   toastSync();
 }
 const toastGone = el => { const was = tCur === el; el.remove(); if (was) toastNext(); else toastSync(); };
@@ -136,7 +138,7 @@ export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   if (!o.key && same.length) return;                                     // те саме вже на виду чи чекає — вдруге не ставимо
   if (o.key && !reply && same.every(x => x._txt === txt) && (same.length || Date.now() - (tShown.get(txt) || 0) < TOAST.AGAIN_MS)) return;
   const el = document.createElement('div'); el.className = 'toast ' + level;
-  el._txt = txt; el._key = o.key || ''; el._at = Date.now(); el._ms = Math.min(ms, o.chips && o.chips.length ? TOAST.CHIPS_MS : TOAST.MS);
+  el._txt = txt; el._key = o.key || ''; el._at = Date.now(); el._seq = ++tSeq; el._ms = Math.min(ms, o.chips && o.chips.length ? TOAST.CHIPS_MS : TOAST.MS);
   const nl = o.head ? String(text).indexOf('\n') : -1;
   if (nl > 0) { const h = document.createElement('b'); h.className = 'toast-h'; h.textContent = text.slice(0, nl); el.append(h, document.createTextNode(text.slice(nl + 1))); }
   else el.textContent = text;
@@ -155,12 +157,12 @@ export function toast(text, level = '', ms = 7000, onTap, o = {}) {
   if (swap) tCur = null;
   if (reply || swap || !tCur) {
     const old = tCur;
-    if (old) { if (Date.now() - old._on < TOAST.BACK_MS) { old.classList.add('q'); old._at = Date.now(); } else old.remove(); }
-    box.insertBefore(el, box.firstChild);
+    if (old) { if (Date.now() - old._on < TOAST.BACK_MS) { old.classList.add('q'); old._at = Date.now(); old._seq = --tFront; } else old.remove(); }
+    box.appendChild(el);
     toastShow(el);
   } else {
-    el.classList.add('q'); box.appendChild(el);
-    const q = box.querySelectorAll('.toast.q'); for (let i = 0; i < q.length - TOAST.QUEUE; i++) q[i].remove();
+    el.classList.add('q'); box.insertBefore(el, tCur && tCur.parentNode === box ? tCur : null);
+    const q = tQueue(box); for (let i = 0; i < q.length - TOAST.QUEUE; i++) q[i].remove();
   }
   toastSync();
 }
