@@ -277,6 +277,12 @@ async function newPage(native, opts = {}) {
     sugHide: true })); } catch (_) {} }, !!opts.googleDefault);
   // (1.1.40) екран згоди «Безпечний шлях» (після першої поїздки > 20 км) старі проходи не чекають — «водій уже відповів»; opts.safeAsk — як на новому телефоні
   if (!opts.safeAsk) await page.addInitScript(() => { try { const r = localStorage.getItem('reis.settings'); if (!r) return; const s = JSON.parse(r); if (!('safeAsked' in s)) { s.safeAsked = 1; localStorage.setItem('reis.settings', JSON.stringify(s)); } } catch (_) {} });
+  // (1.1.70) повідомлення тепер на виду не довше 5 с і по одному — що показувалось, перевірки читають і з журналу __tseen
+  // (кожне повідомлення — раз, коли воно з'явилось у #toasts; перевірка, що чистить плашку, чистить і журнал)
+  await page.addInitScript(() => { window.__tseen = []; const seen = new WeakSet();
+    const hook = () => { const box = document.getElementById('toasts'); if (!box) return setTimeout(hook, 50);
+      new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('toast') && !seen.has(n)) { seen.add(n); window.__tseen.push(n.textContent); } }).observe(box, { childList: true }); };
+    document.addEventListener('DOMContentLoaded', hook); });
   if (opts.oldSettings) await page.addInitScript(o => { try { if (!localStorage.getItem('reis.settings')) localStorage.setItem('reis.settings', JSON.stringify(o)); } catch (_) {} }, opts.oldSettings);
   if (opts.motion) await page.addInitScript(m => { try { localStorage.setItem('reis.motion', JSON.stringify(m)); } catch (_) {} }, opts.motion);
   if (native) await page.addInitScript(({ tg, air, offline }) => {
@@ -3512,7 +3518,7 @@ if (run('30')) for (const sc of SCREENS.filter(x => ['S10', 'tiny', 'land', 'tab
       attr: (document.getElementById('attr') || { dataset: {} }).dataset.full || '', cur: (b.querySelector('.mt-seg.on') || { dataset: {} }).dataset.k || '', segs: [...b.querySelectorAll('.mt-seg')].map(x => x.dataset.k + ':' + (x.querySelector('svg') ? Math.round(x.querySelector('svg').getBoundingClientRect().width) : 0) + ':' + Math.round(x.getBoundingClientRect().height)).join(), satDim: (x => x ? +getComputedStyle(x).opacity : 1)(b.querySelector('.mt-seg[data-k="sat"]')), nonet: b.classList.contains('nonet'), pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'),
       popup: !document.getElementById('quick').hidden, ext: window.__nativeCalls.filter(x => /^openUrl:/.test(x)).length,
       net: window.__app.map.cacheStats().net, filter: getComputedStyle(document.querySelector('.maplibregl-canvas')).filter, toast: document.getElementById('toasts').textContent }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // а) кнопка справа вгорі — під швидкими налаштуваннями (кнопки «Шари» з 1.1.20 немає)
   const order = await app(page, () => [...document.querySelectorAll('#rail > button')].map(b => b.id)), bm = await R('#bMap'), s0 = await st();
   const railComp = await app(page, () => document.body.classList.contains('rail-compact'));     // (1.1.35) стовпчик стиснуто, щоб не ділити на два: кнопки 42…48 px, значки відповідно менші
@@ -5189,7 +5195,7 @@ if (run('42')) for (const sc of SCREENS.filter(x => ['xiaomi', 'tiny', 'S10'].in
   const card = (st, k) => st.cards.find(c => c.k === k) || { btn: [], acts: [], r: {} };
   const srState = () => app(page, () => ({ open: !document.getElementById('search').hidden, ph: (document.getElementById('srIn') || {}).placeholder || '', hint: (document.querySelector('#srBody .sr-set') || { textContent: '' }).textContent.trim(), me: !!document.querySelector('#srBody [data-srme]'), tiles: !!document.querySelector('#srBody .sr-hws') }));
   const pickFirst = async q => { await page.fill('#srIn', q); await page.waitForSelector('#srBody .sr-row[data-sri]', { timeout: 6000 }); await sleep(250); await page.click('#srBody .sr-row[data-sri]'); await page.waitForSelector('#panelBody .fv-card', { timeout: 5000 }); await sleep(350); };
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // б) екран: три рядки зі значками — Дім, Робота, Улюблені місця; у кожного праворуч «Додати»
   await openFavs();
   const e0 = await fv(); await shot(page, '70-favs-empty-' + sc.n);
@@ -5422,7 +5428,7 @@ if (run('44')) try {
   const C = await app(page, () => window.__app.nav.routeCps().map(c => ({ d: c.d, d0: c.d0, d1: c.d1, ang: c.ang, cls: c.cls, sgn: c.sgn })));
   const dots = () => app(page, () => { const s = window.__app.map.map.getSource('cps'), d = s.serialize ? s.serialize().data : s._data; return (d && d.features || []).map(f => f.properties); });
   const st = () => app(page, () => { const P = window.__app.nav.pos; return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: P.cp.d, state: P.cp.state, cls: P.cp.cls } : null, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '), btn: document.getElementById('bTurn').textContent.trim() }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   const red = C[0], yel = C.find(c => c.cls === 'yellow' && c.sgn), red2 = C[1];
   // а) без GPS на карті — УСІ повороти рейсу (не лише найближчі), наступний виділено, пройдених ще немає
   const d0 = await dots();
@@ -5831,10 +5837,10 @@ if (run('47')) try {
   const [cp0, cp1, arc, cp3] = C;
   const dots = () => app(page, () => { const s = window.__app.map.map.getSource('cps'), d = s.serialize ? s.serialize().data : s._data; return (d && d.features || []).map(f => f.properties); });
   const st = () => app(page, () => { const P = window.__app.nav.pos, b = document.getElementById('bTurn'), g = getComputedStyle(b);
-    return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: Math.round(P.cp.d), state: P.cp.state, cls: P.cp.cls, ask: P.cp.ask } : null, toast: [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '),
+    return { rd: P.rd, mode: P.mode, cp: P.cp ? { d: Math.round(P.cp.d), state: P.cp.state, cls: P.cp.cls, ask: P.cp.ask } : null, toast: [...new Set([...(window.__tseen || []), ...[...document.querySelectorAll('#toasts .toast')].map(x => x.textContent)])].join(' | '),   // (1.1.70) і ті, що вже зникли (5 с)
       // (1.1.57) кнопка — обрис-плитка вістрям угору (SVG .sh): колір стану — заливка обрису, а не тло кнопки (воно тепер прозоре)
       btn: b.textContent.trim(), cl: b.className, bg: (sh => sh ? getComputedStyle(sh).fill : g.backgroundColor)(b.querySelector('.sh path')), bd: g.borderTopColor, anim: g.animationName, hidden: b.hidden }; });
-  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; });
+  const clearToasts = () => app(page, () => { document.getElementById('toasts').innerHTML = ''; window.__tseen = []; });
   // б) кольори: різкий — бордовий (точка на карті й кнопка), затяжний — жовтий
   const paint = await app(page, () => { const m = window.__app.map.map; return JSON.stringify([m.getPaintProperty('cps-dot', 'circle-color'), m.getPaintProperty('cps-dot', 'circle-stroke-color')]); });
   const d0 = await dots();
