@@ -46,6 +46,43 @@ let netRel = [], waitMv = null, manualAt = 0, nowhereT = 0;
 let manPt = null;                               // (1.1.68) де водій сам сказав «я тут» (точка й час) — для повернення на GPS
 bus.on('drAct', a => { if (a && a.k !== 'speed' && a.k !== 'claim') manualAt = Date.now(); });     // водій сам поправив позначку — вишкам 5 хв не переставляти
 let turns = [], yawHist = [], lastTurnEv = 0, holdSince = 0, gyroSeen = 0, heldTurn = null, plan = [];
+/* (1.1.72) ТРЕТІЙ КЛЮЧ ДЛЯ ПОВЕРНЕННЯ GPS — ДАТЧИКИ ТЕЛЕФОНА (журнал водія 10.12, місто). Позначка без GPS стояла на рейсі за
+   5,8 км від фури (рейс почався з іншого місця), а точні точки GPS (±4–8 м, 14 супутників) 7 хв і більше чекали «Прийняти GPS»:
+   далеко від розрахунку, на рейсі не лежали, вишки не підтверджували. А телефон сам знав, що GPS правдивий: фура стояла — GPS
+   казав «0 км/год» і телефон не трусило; рушила — GPS дав швидкість і трусити почало; на повороті курс за GPS змінився на 41–46°,
+   гіроскоп — на 41–45°. Підміна GPS (чужий передавач) датчиків телефона не підробить. Тепер такий збіг — ключ: GPS повертаємо,
+   якщо за останні WIN_MS точні точки (до ACC м) збігаються з датчиками — або поворот (курс за GPS ≈ гіроскоп, від TURN°), або
+   «стоїть / їде» (вібрація телефона, коли GPS їде, у RATIO раз більша, ніж коли стоїть), і жодного розбіжного повороту. У зоні, де
+   за 30 хв бачили підміну, — лише два повороти. Позначка сама навпроти — не ключ (вона й помилилась). */
+export const SENSE = { WIN_MS: 150000, ACC: 25, VMOV: 4, VSTILL: 0.5, NVAR: 8, RATIO: 2.5, TURN: 35, DT0: 12000, DT1: 25000, TOL: 12, TOLK: 0.3, BAD: 40, YLAG: 1500 };
+let gtrack = [], vlog = [], ylog = [];
+// вікно останніх WIN_MS; годинник телефона пішов назад (переведення часу) — починаємо з чистого
+const winPush = (arr, x) => { if (arr.length && arr[arr.length - 1].t > x.t) arr.length = 0; arr.push(x); while (arr.length && x.t - arr[0].t > SENSE.WIN_MS) arr.shift(); };
+function senseKeys(now) {
+  const T = gtrack.filter(p => now - p.t <= SENSE.WIN_MS);
+  const near = (arr, t, max) => { let b = null, bd = max; for (const x of arr) { const d = Math.abs(x.t - t); if (d < bd) { bd = d; b = x; } } return b; };
+  // 1) стоїть / їде — вібрація телефона в ті самі секунди
+  const still = [], mov = [];
+  for (const p of T) { if (p.spd == null) continue; const v = near(vlog, p.t, 1500); if (!v) continue; if (p.spd < SENSE.VSTILL) still.push(v.v); else if (p.spd > SENSE.VMOV) mov.push(v.v); }
+  const med = a => { const x = a.slice().sort((m, n) => m - n); return x[Math.floor(x.length / 2)]; };
+  const motion = still.length >= SENSE.NVAR && mov.length >= SENSE.NVAR && med(mov) >= SENSE.RATIO * Math.max(med(still), 1e-4);
+  // 2) повороти — зміна курсу за GPS (за ~3 с руху) проти зміни курсу за гіроскопом (із запізненням YLAG на середину відрізка)
+  const yawAt = t => { let a = null, b = null; for (const y of ylog) { if (y.t <= t) a = y; else { b = y; break; } } if (!a || !b || b.t - a.t > 3000) return null; return a.yaw + (b.yaw - a.yaw) * (t - a.t) / Math.max(1, b.t - a.t); };
+  const cs = [];
+  for (let i = 3; i < T.length; i++) { const p = T[i], q = T[i - 3];
+    if (p.spd == null || p.spd <= SENSE.VMOV || p.t - q.t > 6000 || hav(q, p) < 15) continue;
+    const y = yawAt(p.t - SENSE.YLAG); if (y != null) cs.push({ t: p.t, c: bearing(q, p), y }); }
+  let turnsOk = 0, bad = 0, nextT = 0;
+  for (let i = 0; i < cs.length; i++) {
+    if (cs[i].t < nextT) continue;
+    const j = cs.findIndex((x, k) => k > i && x.t - cs[i].t >= SENSE.DT0 && x.t - cs[i].t <= SENSE.DT1); if (j < 0) continue;
+    const dc = ((cs[j].c - cs[i].c + 540) % 360) - 180; if (Math.abs(dc) < SENSE.TURN) continue;
+    const e = Math.abs((cs[j].y - cs[i].y) - dc);
+    if (e <= Math.max(SENSE.TOL, SENSE.TOLK * Math.abs(dc))) { turnsOk++; nextT = cs[j].t + 5000; } else if (e > SENSE.BAD) { bad++; nextT = cs[j].t; }
+  }
+  return { motion, turns: turnsOk, bad, nStill: still.length, nMov: mov.length };
+}
+export const senseState = () => ({ ...senseKeys(Date.now()), g: gtrack.length, y: ylog.length, v: vlog.length });   // для «Лабораторії» й перевірок
 // 1.1.8: без GPS по рейсу веде «хмара» можливих положень (drpf.js), звірена з гіроскопом на кожному повороті.
 // Старий фільтр (kf) лишився запасним: без рейсу і для порівняння на стенді (S.drAlgo = 'kf').
 let trk = null, trkFor = null, trkCal = null;
@@ -588,8 +625,9 @@ function onYaw(yaw, src = 'phone') {
   // починає з чистого аркуша. Гіроскоп модуля в роз'ємі руками не крутять.
   const hand = src !== 'mod' && now < handUntil, hint = src === 'mod' ? null : motionHint();
   if (trk) trk.addYaw(now / 1000, yaw, !moving, hand ? { ...(hint || {}), handled: true } : hint);
-  if (hand) { yawHist.length = 0; arcLog.length = 0; return; }
+  if (hand) { yawHist.length = 0; arcLog.length = 0; ylog.length = 0; return; }
   arcStep(now, yaw);
+  winPush(ylog, { t: now, yaw });     // (1.1.72) для звірки з GPS
   yawHist.push({ t: now, yaw }); while (yawHist.length && now - yawHist[0].t > 45000) yawHist.shift();
   const n = yawHist.length;
   if (n >= 4 && Math.abs(yaw - yawHist[n - 4].yaw) > 6 && !busNow(now)) { moving = true; stillT = 0; }     // машина крутиться — отже, їде (шина скаже точніше)
@@ -773,7 +811,7 @@ function approx(f, stale = false) {
 
 function enterDR(reason) {
   if (pos.lat == null || pos.mode === 'dr') return;
-  pos.mode = 'dr'; pos.reason = reason; pos.lostSince = Date.now(); kf.on = false;
+  pos.mode = 'dr'; pos.reason = reason; pos.lostSince = Date.now(); kf.on = false; gtrack = [];
   gpsMark(null, Date.now());                                // GPS зник — останню справжню точку записуємо одразу
   pos.drDist = 0; pos.accRef = 0; pos.manRef = 0; pos.accBase = clamp(pos.acc || 15, 15, 60);
   pos.pending = null; cand = []; badRun = 0;
@@ -787,7 +825,7 @@ function enterDR(reason) {
 
 function exitDR(f) {
   const info = { err: Math.round(hav(pos, f)), dur: Math.round((Date.now() - pos.lostSince) / 1000), drDist: Math.round(pos.drDist), reason: pos.reason };
-  pos.mode = 'gps'; pos.pending = null; cand = []; badRun = 0; pos.raw = null; pos.reason = ''; manualSpd = null; holdSince = 0; kf.on = false; pos.cp = null;
+  pos.mode = 'gps'; pos.pending = null; cand = []; gtrack = []; badRun = 0; pos.raw = null; pos.reason = ''; manualSpd = null; holdSince = 0; kf.on = false; pos.cp = null;
   log('info', 'GPS відновлено: похибка розрахунку ' + info.err + ' м за ' + info.dur + ' с');
   clearDr();                                                    // (1.1.50) GPS є — збережений розрахунок більше не потрібен
   accept(f);
@@ -884,13 +922,14 @@ function judge(f) {
     // (1.1.50) неточна точка (перші секунди після ввімкнення GPS) — не рахуємо, але й не скидаємо вже набрані точні: раніше кожна
     // така точка обнуляла лічильник, і повернення на GPS відкладалось, доки не прийдуть 4 точні поспіль
     if (bad === 'weak') return 'dr:weak';
-    if (bad) { cand = []; return 'dr:rej:' + bad; }
+    if (bad) { cand = []; gtrack = []; return 'dr:rej:' + bad; }
     f.rt = now;
     const last = cand[cand.length - 1];
     // (1.1.68) «стрибок, якого фура не зробить» — з поправкою на точність обох точок: при слабкому GPS (±48 м) сусідні точки за 1 с
     // бувають за 60–70 м, і раніше це щоразу скидало лічильник (журнал 05.12: повернення на GPS відкладалось на хвилину й довше)
-    if (last && !f.sim && hav(last, f) > 55 * Math.max((now - last.rt) / 1000, 0.5) + (last.acc || 0) + (f.acc || 0)) cand = [];
+    if (last && !f.sim && hav(last, f) > 55 * Math.max((now - last.rt) / 1000, 0.5) + (last.acc || 0) + (f.acc || 0)) { cand = []; gtrack = []; }
     cand.push(f); if (cand.length > 6) cand.shift();
+    if (f.acc != null && f.acc <= SENSE.ACC) winPush(gtrack, { t: now, lat: f.lat, lon: f.lon, spd: f.spd });
     if (cand.length < 4) return 'dr:cand' + cand.length;
     const tol = Math.max(400, 0.25 * pos.drDist + 150), dEst = hav(pos, f);
     const netOk = net && now - net.rt < 90000 && net.acc < 3000 && hav(net, f) < Math.max(3000, 3 * net.acc);
@@ -917,6 +956,11 @@ function judge(f) {
     const manOk = !sus && !!manPt && now - manPt.t < 600000 && cand.every(c => c.acc != null && c.acc <= 60) &&
       hav(manPt, f) <= 1.25 * VMAX() * (now - manPt.t) / 1000 + 300 + (f.acc || 0);
     if ((dEst <= tol || netOk || manOk || !S.spoof) && !jam && !manualHold) { exitDR(f); return manOk && dEst > tol && !netOk ? 'back-man' : 'back'; }
+    // (1.1.72) датчики телефона згодні з GPS (поворот чи «стоїть / їде») — GPS справжній, хоч би де стояла позначка (див. SENSE)
+    if (!manualHold && !(gq.verdict === 'spoof' && now - gq.t < 10000)) {
+      const sk = senseKeys(now);
+      if (sk.bad === 0 && (sus ? sk.turns >= 2 : (sk.turns >= 1 || sk.motion))) { bus.emit('gpsSense', { ...sk, d: Math.round(dEst), sus }); exitDR(f); return 'back-sens'; }
+    }
     if (!pos.pending || Math.abs(pos.pending.d - dEst) > 200) { pos.pending = { lat: f.lat, lon: f.lon, d: Math.round(dEst) }; bus.emit('pos', pos); }
     return 'dr:pending';
   }
@@ -1225,6 +1269,7 @@ function onSens(s) {
   }
   if (s.var == null) { accStep(s, false); yawStepEmit(s); return; }
   lastVar = s.var;
+  winPush(vlog, { t: Date.now(), v: s.var });     // (1.1.72) для звірки з GPS
   // Самокалібрування: запам'ятовуємо рівень вібрації на стоянці й у русі, поки GPS живий.
   if (pos.mode === 'gps' && Date.now() - lastFixT < 2500) {
     if (pos.spd < 0.5) varStop = ema(varStop, s.var); else if (pos.spd > 5) varMove = ema(varMove, s.var);
