@@ -9870,6 +9870,65 @@ if (run('79')) try {
   await ctx.close(); ROUTE.fn = null;
 } catch (e) { ROUTE.fn = null; ok('прохід 79 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
 
+/* ============ прохід 80 (1.1.72): GPS повертається, коли з ним згодні датчики телефона ============
+   Журнал водія 10.12: позначка без GPS стояла на рейсі за кілометри від фури, а точні точки GPS (±4–8 м) хвилинами чекали
+   «Прийняти GPS» — далеко від розрахунку й не на рейсі. Тепер — третій ключ (SENSE у nav.js): «стоїть / їде» за вібрацією телефона
+   чи поворот за гіроскопом збігаються з GPS. Усе в «стенд-часі» (годинник сторінки підмінено, ведення крокує benchTick):
+   а) стояла — GPS 0 км/год і телефон спокійний; рушила — GPS 10 м/с і трусить → GPS прийнято на ходу;
+   б) навпаки (GPS «стоїть», а телефон трусить; GPS «їде», а телефон спокійний — як підміна) → чекає «Прийняти GPS»;
+   в) поворот 60° за GPS і за гіроскопом → прийнято; г) за GPS праворуч, за гіроскопом ліворуч → чекає;
+   ґ) у зоні, де щойно бачили підміну, «стоїть / їде» мало → чекає. */
+if (run('80')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 393, height: 800 } });
+  const n = coords.length;
+  const trip = { id: 't-sense', a: { lat: coords[0][0], lon: coords[0][1], label: 'Старт' }, b: { lat: coords[n - 1][0], lon: coords[n - 1][1], label: 'Фініш' },
+    route: { coords, mans: [{ type: 1, ins: 'Рушайте', street: '', streets: [], i0: 0, i1: n - 1, len: 26800, time: 1700 }, { type: 4, ins: 'Прибуття', street: '', streets: [], i0: n - 1, i1: n - 1, len: 0, time: 0 }], dist: 26800, time: 1700, aD: null, viaD: null } };
+  await app(page, tr => window.__app.guide.startTrip(tr, { onRoute: true }), trip);
+  // сценарій: повернути GPS на рейс, 11 хв без GPS (позначка їде рейсом), далі точки GPS у 2,5 км від старту рейсу (не на ньому)
+  const run80 = (sc) => app(page, (sc) => {
+    const A = window.__app, N = A.nav, b = A.bus, C = A.core; const real = Date.now; let T = Math.max(real(), (window.__T80 || 0) + 1000); Date.now = () => T;   // годинник лише вперед, як на телефоні
+    const out = { back: null, v: {}, sense: null };
+    try {
+      const c0 = A.guide.g.route.coords[0], c1 = A.guide.g.route.coords[3], brg0 = C.bearing({ lat: c0[0], lon: c0[1] }, { lat: c1[0], lon: c1[1] });
+      const step = (g, sens) => { T += 1000; if (sens) b.emit('sens', sens); if (g) b.emit('gps', { prov: 'gps', acc: 5, t: T, ...g }); N.benchTick(); };
+      for (let i = 0; i < 4; i++) step({ lat: c0[0], lon: c0[1], spd: 10, brg: brg0 }, { var: 0.3, yaw: 0 });
+      for (let i = 0; i < 660; i++) step(null, { var: 0.3, yaw: 0 });
+      N.pos.spoofAt = sc.spoofNow ? T : 0;            // сценарії незалежні: «стрибок» від кінця попереднього сценарію до старту рейсу — не підміна
+      out.start = { mode: N.pos.mode, rd: Math.round(N.pos.rd || 0) };
+      const onB = e => { if (!out.back) out.back = { s: out.k, ...e }; }, onS = e => { out.sense = e; }, onV = v => { out.v[v] = (out.v[v] || 0) + 1; };
+      b.on('gpsBack', onB); b.on('gpsSense', onS); b.on('gpsV', onV);
+      let p = C.destPoint({ lat: c0[0], lon: c0[1] }, (brg0 + 90) % 360, 2500), hdg = 0, yaw = 0;
+      out.k = 0;
+      for (const ph of sc.phases) for (let i = 0; i < ph.n; i++) {
+        out.k++;
+        if (ph.turn) { hdg = (hdg + ph.turn + 360) % 360; yaw += ph.gyro != null ? ph.gyro : ph.turn; }
+        if (ph.spd) p = C.destPoint(p, hdg, ph.spd);
+        step({ lat: p.lat, lon: p.lon, spd: ph.spd, brg: hdg }, { var: ph.v, yaw });
+      }
+      b.off && (b.off('gpsBack', onB), b.off('gpsSense', onS), b.off('gpsV', onV));
+      out.end = N.pos.mode;
+      out.ss = N.senseState(); out.sp = { ago: Math.round((T - N.pos.spoofAt) / 1000), why: N.pos.spoofWhy, reason: N.pos.reason };
+    } finally { window.__T80 = T; Date.now = real; }
+    return out;
+  }, sc);
+  const still = (n, v = 0.05) => ({ n, spd: 0, v }), go = (n, v = 0.5) => ({ n, spd: 10, v });
+  const a = await run80({ phases: [still(20), go(20)] });
+  ok(`80.1 стояла (GPS 0 км/год, телефон спокійний), рушила (GPS 10 м/с, трусить) — GPS прийнято на ${a.back ? a.back.s - 20 : '—'}-й с руху (позначка була за ${a.back ? (a.back.err / 1000).toFixed(1) : '—'} км); раніше чекало б «Прийняти GPS»`,
+    a.start.mode === 'dr' && !!a.back && a.back.s > 20 && a.back.s <= 32 && a.sense && a.sense.motion === true && a.end === 'gps' && (a.v['back-sens'] || 0) === 1, JSON.stringify(a));
+  const b2 = await run80({ phases: [still(20, 0.5), go(20, 0.05)] });
+  ok(`80.2 GPS «стоїть», а телефон трусить; GPS «їде», а телефон спокійний (як підміна) — GPS не приймаємо (${b2.end}, «чекає» ${b2.v['dr:pending'] || 0} разів)`, !b2.back && b2.end === 'dr' && (b2.v['dr:pending'] || 0) > 20, JSON.stringify(b2));
+  const c = await run80({ phases: [go(16), { n: 4, spd: 10, v: 0.5, turn: 15 }, go(16)] });
+  ok(`80.3 поворот 60° — за GPS і за гіроскопом однаково: GPS прийнято (${c.sense ? 'поворотів ' + c.sense.turns : '—'}, на ${c.back ? c.back.s : '—'}-й с)`, !!c.back && c.sense && c.sense.turns >= 1 && c.sense.bad === 0 && c.end === 'gps', JSON.stringify(c));
+  const d = await run80({ phases: [go(16), { n: 4, spd: 10, v: 0.5, turn: 15, gyro: -15 }, go(16)] });
+  ok(`80.4 за GPS — праворуч на 60°, за гіроскопом — ліворуч: GPS не приймаємо (${d.end})`, !d.back && d.end === 'dr', JSON.stringify(d));
+  const e = await run80({ spoofNow: true, phases: [still(20), go(20)] });
+  ok(`80.5 щойно бачили підміну — «стоїть / їде» мало, потрібні два повороти: GPS не приймаємо (${e.end})`, !e.back && e.end === 'dr', JSON.stringify(e));
+  const f = await run80({ spoofNow: true, phases: [go(16), { n: 4, spd: 10, v: 0.5, turn: 15 }, go(16), { n: 4, spd: 10, v: 0.5, turn: -15 }, go(16)] });
+  ok(`80.6 …а два повороти, як у гіроскопа, — прийнято (${f.sense ? 'поворотів ' + f.sense.turns : '—'})`, !!f.back && f.sense && f.sense.turns >= 2 && f.end === 'gps', JSON.stringify(f));
+  ok('прохід 80 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 80 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);
