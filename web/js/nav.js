@@ -417,6 +417,9 @@ export const manualSpeed = () => manualSpd == null ? null : Math.round(manualSpd
 // уздовж рейсу нею нічого не виправляємо; три такі поспіль (за ≥ 20 с, згодні між собою з урахуванням руху) — фура не на рейсі:
 // позначка стає в мережеве місце, рейс прокладається звідти (guide.js), у режимі «питати» — повідомлення з кнопкою.
 // Точка знову на рейсі — тривогу знято, позначка сама повертається на рейс.
+// (1.1.73) точні точки Wi-Fi (±≤ acc м): переставляють позначку на рейсі від far м розбіжності (і k своїх точностей); після дотику водія
+// мовчать manMs; без рейсу — переставляють вільний розрахунок від max(free, freeK × точність)
+const NETFIX = { acc: 100, far: 1000, k: 10, manMs: 90000, free: 300, freeK: 4 };
 const NETOFF = { acc: 200, off: 500, k: 4, n: 3, span: 20000, keep: 120000, on: 400, onK: 3, again: 60000 };
 let netOffRun = [], netOffAt = 0, netOffHold = false;
 const netOnRoute = l => !!l && l.off <= Math.max(NETOFF.on, NETOFF.onK * net.acc);
@@ -457,10 +460,30 @@ function netOffCheck(now) {
   }
   return true;
 }
+// (1.1.73, журнал водія 12.12, Дніпро) Рейсу немає (новий ще не вибрали), GPS підмінено — точні точки Wi-Fi раніше не робили нічого:
+// позначка 8 хв стояла біля «Я тут», а фура поїхала на 3,5 км. Дві різні точні точки, згодні між собою з урахуванням руху, далеко від
+// позначки — ставимо позначку туди, далі — вільний розрахунок від неї. Не раніше NETFIX.manMs після дотику водія.
+let netFreeRun = [];
+function netFree(now) {
+  if (pos.mode !== 'dr' || !net || net.acc > NETFIX.acc || simOn) { netFreeRun = []; return; }
+  netFreeRun = netFreeRun.filter(x => now - x.t <= 120000 && !(x.lat === net.lat && x.lon === net.lon));
+  const ok = netFreeRun.some(x => now - x.t >= 4000 && hav(x, net) <= 1.25 * VMAX() * (now - x.t) / 1000 + 2 * Math.max(x.acc, net.acc) + 100);
+  netFreeRun.push({ t: now, lat: net.lat, lon: net.lon, acc: net.acc });
+  if (!ok || now - manualAt < NETFIX.manMs || pos.lat == null) return;
+  const d = hav(pos, net); if (d < Math.max(NETFIX.free, NETFIX.freeK * net.acc)) return;
+  log('warn', `без рейсу: позначку переставлено за Wi-Fi/вишками на ${Math.round(d)} м (±${Math.round(net.acc)} м)`);
+  const sig = clamp(Math.max(net.acc, 50), 50, 300);
+  pos.unconf = null; waitMv = null; pos.lat = net.lat; pos.lon = net.lon; pos.acc = Math.round(sig);
+  pos.reason = 'net'; pos.accRef = pos.drDist; pos.accBase = sig; pos.pending = null;
+  matchRoute(pos, 0); bus.emit('pos', pos);
+  bus.emit('netReloc', { from: null, to: null, acc: Math.round(net.acc), free: Math.round(d) });
+}
 function netCorrect() {
   if (pos.mode !== 'dr' || !route || !pos.onRoute || pos.rd == null || !kf.on) return;
   // водій щойно сам поставив точку — перші 1,5 км вишкам не перебивати (відлік від його точки, а не від останньої вишки)
-  if (pos.reason === 'manual' && pos.drDist - (pos.manRef ?? pos.accRef) < 1500) return;
+  // (1.1.73, журнал водія 12.12, Дніпро) …але не довше NETFIX.manMs: позначка чекала на повороті, розрахунковий шлях не ріс — і точні
+  // точки Wi-Fi (±20–60 м, рівно на лінії рейсу) 4 хв не могли її зрушити, поки водій не поставив сам.
+  if (pos.reason === 'manual' && pos.drDist - (pos.manRef ?? pos.accRef) < 1500 && Date.now() - manualAt < NETFIX.manMs) return;
   // (1.1.53) точна точка далі від рейсу, ніж її точність дозволяє, — не про місце ВЗДОВЖ рейсу (було: до 6 км убік — «на рейсі»)
   const l = route.locate(net, kf.d); if (!netOnRoute(l)) return;
   // (1.1.53) кожну мережеву точку на рейсі запам'ятовуємо: дві згодні між собою (через ≥ 4 с) — «близнюки», другий ключ для протоколу «Де я?»
@@ -487,9 +510,13 @@ function netCorrect() {
   // позначку туди. Мережеве місце буває хибним на 5–10 км (так було на М-03), тому — лише великий розрив і лише двічі поспіль;
   // і не в перші 5 хв після того, як водій сам поставив позначку (він бачить дорогу).
   { const now = Date.now();
-    const far = Math.abs(l.d - pos.rd) > Math.max(5000, 5 * net.acc) && net.acc <= 2000;
+    // (1.1.73, журнал водія 12.12, Дніпро) точні (±≤ NETFIX.acc м — це Wi-Fi, не вишки) згодні точки — поріг не 5 км, а
+    // max(NETFIX.far, NETFIX.k × точність): там 59 таких точок лягали рівно на лінію рейсу, а позначка 4 хв відставала на 2,5–4,8 км.
+    // Хибні на 5–10 км (М-03) були неточними — для них лишається 5 км і 5 хв після дотику водія.
+    const fine = net.acc <= NETFIX.acc;
+    const far = Math.abs(l.d - pos.rd) > (fine ? Math.max(NETFIX.far, NETFIX.k * net.acc) : Math.max(5000, 5 * net.acc)) && net.acc <= 2000;
     const twin = far && net.twin2;
-    if (twin && now - manualAt > 300000) {
+    if (twin && now - manualAt > (fine ? NETFIX.manMs : 300000)) {
       const was = pos.rd;
       log('warn', `розрахунок переставлено за вишками/Wi-Fi: ${Math.round((l.d - was) / 100) / 10} км (±${Math.round(net.acc)} м)`);
       placeOnRoute(l.d, clamp(3 * net.acc, 300, 3000), 'net');
@@ -902,7 +929,7 @@ function judge(f) {
       if (aging) { bus.emit('netStale', { why: 'aging', acc: Math.round(f.acc || 0), prov: f.prov }); return approx(f, true); }
       netSpeed(net);
       if (fresh) bus.emit('netFix', { lat: net.lat, lon: net.lon, acc: net.acc });        // (1.1.54) «Штурману»: кожна нова точка вишок і Wi-Fi
-      if (fresh && !netOffCheck(now)) netCorrect();
+      if (fresh && !netOffCheck(now)) { if (route) netCorrect(); else netFree(now); }
     }
     return approx(f);
   }
@@ -1349,7 +1376,7 @@ function restoreSaved() {
 export function benchRestart(opts = {}) {
   if (opts.noDrState) { try { localStorage.removeItem(DR_KEY); } catch (_) {} } else saveDr(true);
   startT = Date.now(); lastFixT = 0; lockT = 0; kf.on = false; cand = []; badRun = 0; carry = 0; resumeDr = null; drStored = false;
-  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0; netOffRun = []; netOffAt = 0; netOffHold = false; netSeen = new Map(); manPt = null;
+  waitMv = null; netRel = []; netHist = []; net = null; jamGoodT = 0; netOffRun = []; netOffAt = 0; netOffHold = false; netFreeRun = []; netSeen = new Map(); manPt = null;
   Object.assign(pos, { mode: 'none', lat: null, lon: null, acc: null, spd: 0, hdg: 0, raw: null, pending: null, rd: null, onRoute: false, off: 0,
     reason: '', drDist: 0, accRef: 0, accBase: 15, unconf: null });
   arcLog = []; arcLast = 0; handBase = null; handUntil = 0;

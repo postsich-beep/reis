@@ -53,7 +53,7 @@ const logged = new Map(); for (const r of rows) if (r[0] === 'p') logged.set(Mat
 let nextTick = rows.length ? rows[0][1] + 1000 : 0, k = 0, diff = [], firstI = true;
 const noDr = args.includes('--no-drstate');
 for (const ev of ['drStart', 'posUnconf', 'netReloc', 'netOff', 'drResume', 'locState', 'locHyp', 'locAsk', 'locClaim', 'agFound', 'agDrill', 'hand', 'feltTurn']) bus.on(ev, e => NOW >= from && NOW <= to && (ev !== 'feltTurn' || args.includes('--felt')) && console.log(hm(NOW), ev.toUpperCase(), JSON.stringify(e).slice(0, 200)));
-const act = a => { if (!a) return; if (a.k === 'claim') locate.declare(a.by || 'operator'); else if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
+const act = a => { if (!a) return; if (a.k === 'claim') locate.declare(a.by || 'operator'); else if (a.k === 'turn') nav.passTurn(); else if (a.k === 'place') nav.placeAtD(a.d); else if (a.k === 'here') nav.setManual({ lat: a.lat, lon: a.lon }); else if (a.k === 'cp') nav.jumpToCp(a.d); else if (a.k === 'nudge') nav.nudge(a.d); else if (a.k === 'speed') nav.setManualSpeed(a.kmh); else if (a.k === 'accept') nav.acceptPending(); };
 function tick() {
   nav.benchTick(); locate.locTick(NOW);
   const P = nav.pos, st = nav.debugState().pf, g = st && st.gate, sec = Math.round(NOW / 1000), L = logged.get(sec);
