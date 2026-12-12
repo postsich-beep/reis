@@ -204,6 +204,7 @@ export function initMap() {
     // супутникові знімки — напряму (власний кеш у IndexedDB без межі розміру розрісся б на сотні МБ; WebView кешує їх сам)
     transformRequest: url => /^https?:\/\//.test(url) && !url.startsWith(location.origin) && !isSatUrl(url) ? { url: 'fc://' + url } : undefined
   });
+  ecoApply();                                                               // (1.1.73) «Економний»: щільність карти
   const seenErr = new Set();
   map.on('error', e => {
     const m = (e && e.error && e.error.message) || 'map error';
@@ -907,6 +908,41 @@ function follow(force) {
   cam.blendUntil = performance.now() + 430; kick();
 }
 function kick() { if (!cam.raf) cam.raf = requestAnimationFrame(frame); }
+/* (1.1.73, водій: «телефон дуже гріється, на планшеті нормально — зробимо адаптацію для слабких чи старих») «Економний» режим.
+   Найбільше гріє карта: у русі вона перемальовується до ~45 кадрів/с (у 3D) на повній щільності екрана. В «Економному» — до ~15 кадрів/с
+   і щільність карти не більше 1,5 (на телефоні з екраном ×2,6–3 це втричі менше точок на кадр). Решта — ведення, датчики, голос — як було.
+   S.eco: 'auto' (за замовчуванням) — вмикається сам, коли телефон не встигає малювати (медіана кадру > slowMs) чи оболонка каже «гріється»
+   (подія native:thermal, Android PowerManager, з оболонкою №11); 'on' — завжди; 'off' — ніколи. Значок «ECO» — у заголовку швидких налаштувань. */
+export const ECO = { drawMs: 66, normMs: 22, dpr: 1.5, slowMs: 45, win: 150, hot: 2, coolMs: 180000 };
+let ecoAuto = '', ecoFr = [], coolT = 0;
+export const ecoOn = () => S.eco === 'on' || (S.eco !== 'off' && !!ecoAuto);
+/** Стан для значка: 'on' / 'off' / 'auto' (сам, зараз вимкнено) / 'auto-on' (сам, зараз увімкнено) і чому. */
+export const ecoState = () => ({ mode: S.eco === 'on' || S.eco === 'off' ? S.eco : 'auto', on: ecoOn(), why: ecoAuto });
+export function setEcoAuto(why) {
+  why = why || ''; if (ecoAuto === why) return;
+  ecoAuto = why; ecoFr = [];
+  if (why) log('info', `економний режим: увімкнено сам (${why === 'heat' ? 'телефон гріється' : 'телефон не встигає малювати карту'})`);
+  ecoApply(); bus.emit('eco', ecoState());
+}
+function ecoApply() {
+  if (!map) return;
+  const dpr = window.devicePixelRatio || 1, r = ecoOn() ? Math.min(dpr, ECO.dpr) : dpr;
+  try { if (map.getPixelRatio && Math.abs(map.getPixelRatio() - r) > 0.01) map.setPixelRatio(r); } catch (_) {}
+}
+// кадри, які телефон справді встиг (лише коли карта стежить і їде, програма на екрані, режим «сам» і ще не ввімкнено)
+function ecoFrame(dt) {
+  if (S.eco === 'on' || S.eco === 'off' || ecoAuto || document.hidden) return;
+  ecoFr.push(dt); if (ecoFr.length < ECO.win) return;
+  const m = ecoFr.slice().sort((a, b) => a - b)[ecoFr.length >> 1]; ecoFr = [];
+  if (m > ECO.slowMs) setEcoAuto('slow');
+}
+// оболонка №11: температурний стан Android (0 — норма, 1 — тепло, 2 — гріється, 3+ — гарячий); остигнув — повертаємо через coolMs
+bus.on('native:thermal', d => {
+  const st = d && +d.status; if (!Number.isFinite(st)) return;
+  if (st >= ECO.hot) { coolT = 0; if (ecoAuto !== 'slow') setEcoAuto('heat'); }
+  else if (ecoAuto === 'heat') { if (!coolT) coolT = Date.now(); else if (Date.now() - coolT > ECO.coolMs) { coolT = 0; setEcoAuto(''); } }
+});
+bus.on('settings', k => { if (k === 'eco') { ecoFr = []; ecoApply(); bus.emit('eco', ecoState()); } });
 function frame(ts) {
   cam.raf = 0;
   if (!map || !cam.cur) return;
@@ -946,7 +982,8 @@ function frame(ts) {
     if (!cam.pad) cam.pad = pad;
     let padMove = false;
     for (const k of ['top', 'bottom']) { const d = pad[k] - cam.pad[k]; if (Math.abs(d) > 0.5) { cam.pad = { ...cam.pad, [k]: cam.pad[k] + d * (1 - Math.exp(-dt / 250)) }; padMove = true; } else cam.pad = { ...cam.pad, [k]: pad[k] }; }
-    if (ts - cam.drawT >= 22 || !more) {          // не частіше ~45 кадрів/с — батарея
+    if (more && dt < 300) ecoFrame(dt);
+    if (ts - cam.drawT >= (ecoOn() ? ECO.drawMs : ECO.normMs) || !more) {          // не частіше ~45 кадрів/с — батарея; «Економний» — ~15
       cam.drawT = ts;
       map.jumpTo({ center: [cam.cur.lon, cam.cur.lat], zoom: cam.z, bearing: view.north ? 0 : cam.brg, pitch: pitchNow(), padding: cam.pad });
     }

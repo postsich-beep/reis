@@ -9929,6 +9929,34 @@ if (run('80')) try {
   await ctx.close();
 } catch (e) { ok('прохід 80 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
 
+// (1.1.73) «Економний»: значок «ECO» у заголовку швидких налаштувань (сам → завжди → ніколи), щільність карти ≤ 1,5 і ~15 кадрів/с;
+// «сам» вмикається від повільних кадрів і від температури з оболонки (native:thermal), остигнув — назад
+if (run('81')) try {
+  const { page, ctx, errors } = await newPage(true, { viewport: { width: 360, height: 760 }, dpr: 3 });
+  await sleep(800);
+  const st = () => app(page, async () => { const m = await import('/js/map.js'); const b = document.querySelector('#quick .q-eco');
+    return { s: window.__app.S.eco, es: m.ecoState(), on: !!(b && b.classList.contains('on')), auto: !!(b && b.classList.contains('auto')), lbl: b && b.getAttribute('aria-label'), canvas: (() => { const c = document.querySelector('#map canvas'); return c ? Math.round(c.width / c.getBoundingClientRect().width * 100) / 100 : null; })(), head: (() => { const h = document.querySelector('#quick .q-head'); return h ? { w: Math.round(h.scrollWidth), cw: Math.round(h.clientWidth) } : null; })() }; });
+  await page.click('#bQuick'); await sleep(250);
+  const a = await st();
+  ok(`81.1 у заголовку швидких налаштувань — «ECO», за замовчуванням «сам» (пунктир, не зелений), карта на повній щільності (${a.canvas})`, a.s === 'auto' && a.auto && !a.on && a.canvas >= 2.9 && /Економний режим/.test(a.lbl || '') && a.head && a.head.w <= a.head.cw + 1, JSON.stringify(a));
+  await page.click('#quick .q-eco'); await sleep(400);
+  const b = await st();
+  ok(`81.2 дотик — «завжди»: зелений, щільність карти ≤ 1,5 (${b.canvas})`, b.s === 'on' && b.on && !b.auto && b.canvas <= 1.51 && b.es.on, JSON.stringify(b));
+  await page.click('#quick .q-eco'); await sleep(400);
+  const c = await st();
+  ok(`81.3 ще дотик — «вимкнено»: сірий, повна щільність (${c.canvas})`, c.s === 'off' && !c.on && !c.auto && c.canvas >= 2.9, JSON.stringify(c));
+  await app(page, () => window.__reis('thermal', { status: 3 })); await sleep(300);
+  const d = await st();
+  ok('81.4 «вимкнено» — гарячий телефон режим не вмикає', !d.es.on, JSON.stringify(d.es));
+  await page.click('#quick .q-eco'); await sleep(400);
+  const e = await st();
+  ok(`81.5 ще дотик — знову «сам»; оболонка вже сказала «гарячий» — увімкнено (${e.canvas})`, e.s === 'auto' && e.auto && e.on && e.es.why === 'heat' && e.canvas <= 1.51, JSON.stringify(e));
+  const f = await app(page, async () => { const m = await import('/js/map.js'); const t0 = Date.now(); const real = Date.now; window.__reis('thermal', { status: 0 }); Date.now = () => t0 + 200000; window.__reis('thermal', { status: 1 }); Date.now = real; return m.ecoState(); });
+  ok('81.6 остигнув (3+ хв без «гріється») — «сам» вимикається', f.mode === 'auto' && !f.on && !f.why, JSON.stringify(f));
+  ok('прохід 81 без помилок JS', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+} catch (e) { ok('прохід 81 дійшов до кінця', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' ')); }
+
 if (run('mic')) try {
   const { page, ctx, errors } = await newPage(true);
   const emitN = (type, d) => app(page, ([type, d]) => window.__reis(type, d), [type, d]);

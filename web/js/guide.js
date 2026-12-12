@@ -25,6 +25,8 @@ let offerT = 0, offerSeq = 0, offAsked = false, onSince = 0, lastOfferEnd = 0, c
 // (заїхали на АЗС, стоянку); з'їхали вдруге поспіль — водій їде по-своєму: перебудовуємо одразу, без картки й без повернення.
 // S.offMode = 'ask' — як було в 1.1.28: спитати й чекати, без відповіді нічого не міняти.
 export const AUTO_SECS = 6, AUTO_STREAK_MS = 180000, AUTO_BACK_S = 120;
+// (1.1.73) відповідь сервера на перебудову «звідси», що прийшла пізніше AUTO_LATE_MS, а позначка відтоді зсунулась на AUTO_LATE_M, — не застосовуємо
+export const AUTO_LATE_MS = 30000, AUTO_LATE_M = 500;
 let autoAt = 0, autoBusy = false, wasOff = 0, lastOnT = 0;
 let lastOnEta = 0, lastOnAt = 0;                         // (ідея 9) час прибуття, коли востаннє йшли рейсом із GPS
 let lastOnPos = null;                                    // (ідея 1) останнє місце на рейсі за GPS і курс рейсу там
@@ -418,7 +420,14 @@ async function autoReroute(freshOnly = false, force = false, hdg = null) {
         log('info', `з'їзд: шлях звідси ${Math.round(F.dist / 1000)} км / ${Math.round(F.time / 60)} хв, повернення на вибраний рейс ${extra >= 0 ? '+' : '−'}${Math.round(Math.abs(extra) / 60)} хв (${how}) — ${kind === 'chosen' ? 'повертаю на вибраний' : 'веду новим шляхом'}`);
       } catch (e) { log('warn', 'повернення на вибраний маршрут: ' + e.message); }
     }
-    if (alive()) {
+    // (1.1.73, журнал водія 12.12, Дніпро) запит, що «завис» (програму в фоні заморозило — 289 с), достроївся від старого місця, а позначку
+    // тим часом уже переставили вишки на 2,4 км убік — новий рейс почався не там, де фура. Відповідь запізнилась і місце відтоді змінилось — будуємо заново.
+    const moved = pos.lat != null ? hav(pos, from) : 0;
+    if (alive() && Date.now() - lastReroute > AUTO_LATE_MS && moved > AUTO_LATE_M) {
+      log('warn', `перебудова: відповідь прийшла через ${Math.round((Date.now() - lastReroute) / 1000)} с, а місце відтоді змінилось на ${Math.round(moved)} м — прокладаю заново звідси`);
+      g.reroutePending = { lead: false, fresh: true, force: force || pos.mode !== 'gps', auto: true };
+      bus.emit('autoFail', { late: Math.round((Date.now() - lastReroute) / 1000), moved: Math.round(moved) });
+    } else if (alive()) {
       if (kind === 'fresh') tr.chosen = chosenOf(pick);
       holdRejoin(0);
       // (ідея 9 з розбору навігаторів: на Sygic скаржаться, що перебудова посеред дороги веде гіршим шляхом) — сама перебудова дала шлях
